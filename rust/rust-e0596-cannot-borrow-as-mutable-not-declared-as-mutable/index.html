@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0596]: cannot borrow `x` as mutable, as it is not declared as mutable (Rust) — how to fix</title>
+<meta name="description" content="You call a method that needs `&amp;mut` (like `push`, `insert`, `clear`) on a binding or reference that is immutable. Rust variables and references are immutable unless marked `mut`.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0596-cannot-borrow-as-mutable-not-declared-as-mutable/">
+<meta property="og:title" content="error[E0596]: cannot borrow `x` as mutable, as it is not declared as mutable (Rust) — how to fix"><meta property="og:description" content="You call a method that needs `&amp;mut` (like `push`, `insert`, `clear`) on a binding or reference that is immutable. Rust variables and references are immutable unless marked `mut`.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0596-cannot-borrow-as-mutable-not-declared-as-mutable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0596]: cannot borrow `x` as mutable, as it is not declared as mutable (Rust) \u2014 how to fix", "description": "You call a method that needs `&mut` (like `push`, `insert`, `clear`) on a binding or reference that is immutable. Rust variables and references are immutable unless marked `mut`.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/rust/rust-e0596-cannot-borrow-as-mutable-not-declared-as-mutable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0596]: cannot borrow `x` as mutable, as it is not declared as mutable", "item": "https://errorfix-hollis.github.io/rust/rust-e0596-cannot-borrow-as-mutable-not-declared-as-mutable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0596]: cannot borrow `x` as mutable, as it is not declared as mutable (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0596]: cannot borrow `v` as mutable, as it is not declared as mutable
+ --&gt; src/main.rs:3:5
+  |
+3 |     v.push(4);
+  |     ^ cannot borrow as mutable
+  |
+help: consider changing this to be mutable
+  |
+2 |     let mut v = vec![1, 2, 3];
+  |         +++
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Declare the variable mutable: <code>let mut v = Vec::new();</code>. For function parameters take <code>&amp;mut T</code> (<code>fn add(v: &amp;mut Vec&lt;i32&gt;)</code>) and pass <code>&amp;mut v</code>. In methods use <code>&amp;mut self</code>. For a closure that mutates captured state, write <code>let mut f = || ...</code>. Behind <code>Rc</code>/<code>Arc</code> use <code>RefCell</code>/<code>Mutex</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Methods like <code>Vec::push</code>, <code>String::push_str</code>, <code>HashMap::insert</code> and <code>Iterator::next</code> take <code>&amp;mut self</code>. To call them, Rust needs a mutable borrow, and you can only take one from something that is mutable. E0596 appears in a few forms:</p>
+<ul>
+<li><code>cannot borrow `v` as mutable, as it is not declared as mutable</code>: a <code>let</code> without <code>mut</code></li>
+<li><code>cannot borrow `*v` as mutable, as it is behind a `&amp;` reference</code>: you have <code>&amp;T</code>, not <code>&amp;mut T</code></li>
+<li><code>cannot borrow `self.items` as mutable, as it is behind a `&amp;` reference</code>: method takes <code>&amp;self</code></li>
+</ul>
+<h2 id="fix-1-let-mut">Fix 1: <code>let mut</code></h2>
+<pre><code class="language-rust">let mut v = vec![1, 2, 3];
+v.push(4);
+
+let mut it = v.iter();
+it.next();               // next() needs &amp;mut self too
+</code></pre>
+<p>The same goes for pattern bindings: <code>for mut x in ...</code>, <code>if let Some(mut s) = opt</code>, <code>let (mut a, b) = pair;</code>.</p>
+<h2 id="fix-2-function-parameters">Fix 2: function parameters</h2>
+<p>A parameter taken by value is immutable inside the function unless marked <code>mut</code>:</p>
+<pre><code class="language-rust">fn add_one(mut v: Vec&lt;i32&gt;) -&gt; Vec&lt;i32&gt; {
+    v.push(1);
+    v
+}
+</code></pre>
+<p>If the caller should see the change, take a mutable reference instead and pass one:</p>
+<pre><code class="language-rust">fn add_one(v: &amp;mut Vec&lt;i32&gt;) {
+    v.push(1);
+}
+
+let mut nums = vec![];
+add_one(&amp;mut nums);
+</code></pre>
+<p>Passing <code>&amp;nums</code> to a function that wants <code>&amp;mut Vec&lt;i32&gt;</code> gives E0308 (mismatched types); writing <code>&amp;mut nums</code> when <code>nums</code> isn't <code>mut</code> gives E0596.</p>
+<h2 id="fix-3-methods-with-self">Fix 3: methods with <code>&amp;self</code></h2>
+<pre><code class="language-rust">struct Cart { items: Vec&lt;String&gt; }
+
+impl Cart {
+    fn add(&amp;self, item: String) {
+        self.items.push(item);   // E0596: behind a `&amp;` reference
+    }
+}
+</code></pre>
+<p>Change the receiver to <code>&amp;mut self</code>, and make sure the caller's binding is mutable:</p>
+<pre><code class="language-rust">impl Cart {
+    fn add(&amp;mut self, item: String) {
+        self.items.push(item);
+    }
+}
+
+let mut cart = Cart { items: vec![] };
+cart.add(&quot;apple&quot;.into());
+</code></pre>
+<h2 id="fix-4-iterating-and-mutating-elements">Fix 4: iterating and mutating elements</h2>
+<pre><code class="language-rust">for x in v.iter() { *x += 1; }       // error: `x` is a `&amp;` reference
+</code></pre>
+<p>Use a mutable iterator:</p>
+<pre><code class="language-rust">for x in v.iter_mut() { *x += 1; }
+// or
+for x in &amp;mut v { *x += 1; }
+</code></pre>
+<p>The same with <code>HashMap</code>: use <code>get_mut</code>, <code>values_mut</code> or <code>entry(...)</code> instead of <code>get</code>.</p>
+<h2 id="fix-5-closures-that-mutate-captured-variables">Fix 5: closures that mutate captured variables</h2>
+<p>A closure that changes captured state is <code>FnMut</code>, and calling it requires a mutable binding:</p>
+<pre><code class="language-rust">let mut count = 0;
+let mut inc = || count += 1;   // needs `mut inc`
+inc();
+inc();
+</code></pre>
+<p>If a function takes <code>impl Fn()</code> and you pass a mutating closure you get a different error; change the bound to <code>impl FnMut()</code>.</p>
+<h2 id="fix-6-shared-ownership-rc-arc">Fix 6: shared ownership (<code>Rc</code>, <code>Arc</code>)</h2>
+<p><code>Rc&lt;T&gt;</code> and <code>Arc&lt;T&gt;</code> only give shared (<code>&amp;</code>) access, so <code>let mut</code> doesn't help. Use interior mutability:</p>
+<pre><code class="language-rust">use std::cell::RefCell;
+use std::rc::Rc;
+
+let shared = Rc::new(RefCell::new(Vec::new()));
+shared.borrow_mut().push(1);
+</code></pre>
+<p>Across threads use <code>Arc&lt;Mutex&lt;T&gt;&gt;</code>: <code>data.lock().unwrap().push(1);</code></p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li><li><a href="/rust/rust-e0384-cannot-assign-twice-to-immutable-variable/">error[E0384]: cannot assign twice to immutable variable</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-e0004-non-exhaustive-patterns/">error[E0004]: non-exhaustive patterns</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

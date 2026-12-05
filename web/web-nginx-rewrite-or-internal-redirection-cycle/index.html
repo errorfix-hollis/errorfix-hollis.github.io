@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rewrite or internal redirection cycle while internally redirecting to &quot;/index.html&quot; (nginx) — how to fix</title>
+<meta name="description" content="nginx kept internally redirecting a request (via try_files or rewrite) and gave up after 10 cycles, returning 500 Internal Server Error. Usually the fallback file in try_files does not exist under the configured root.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-nginx-rewrite-or-internal-redirection-cycle/">
+<meta property="og:title" content="rewrite or internal redirection cycle while internally redirecting to &quot;/index.html&quot; (nginx) — how to fix"><meta property="og:description" content="nginx kept internally redirecting a request (via try_files or rewrite) and gave up after 10 cycles, returning 500 Internal Server Error. Usually the fallback file in try_files does not exist under the configured root.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-nginx-rewrite-or-internal-redirection-cycle/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "rewrite or internal redirection cycle while internally redirecting to \"/index.html\" (nginx) \u2014 how to fix", "description": "nginx kept internally redirecting a request (via try_files or rewrite) and gave up after 10 cycles, returning 500 Internal Server Error. Usually the fallback file in try_files does not exist under the configured root.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/web/web-nginx-rewrite-or-internal-redirection-cycle/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "rewrite or internal redirection cycle while internally redirecting to \"/index.html\"", "item": "https://errorfix-hollis.github.io/web/web-nginx-rewrite-or-internal-redirection-cycle/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>rewrite or internal redirection cycle while internally redirecting to &quot;/index.html&quot; (nginx) — how to fix</h1>
+<pre class="err"><code>[error] 1234#1234: *1 rewrite or internal redirection cycle while internally redirecting to &quot;/index.html&quot;, client: 203.0.113.5, server: example.com, request: &quot;GET /about HTTP/1.1&quot;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make sure the fallback exists: <code>ls $root/index.html</code>. Fix <code>root</code> to point at the build folder (e.g. <code>root /var/www/app/dist;</code>), and use <code>try_files $uri $uri/ /index.html;</code> (or <code>=404</code> as the last argument). Remove rewrite rules that match their own target, then <code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>An <em>internal</em> redirect happens inside nginx without the browser seeing it: the last argument of <code>try_files</code>, an <code>error_page</code>, or <code>rewrite ... last</code> makes nginx restart location matching with a new URI. If that new URI leads back to another internal redirect, nginx loops. After 10 internal redirects it stops, logs this error and returns <strong>500 Internal Server Error</strong>.</p>
+<p>The message is in the error log, not the browser:</p>
+<pre><code class="language-bash">sudo tail -n 50 /var/log/nginx/error.log
+</code></pre>
+<h2 id="cause-1-the-try_files-fallback-does-not-exist">Cause 1: the try_files fallback does not exist</h2>
+<p>The typical SPA config:</p>
+<pre><code class="language-nginx">location / {
+    try_files $uri $uri/ /index.html;
+}
+</code></pre>
+<p>If <code>/index.html</code> is not present under <code>root</code>, nginx tries the fallback, which is processed by the same <code>location /</code>, which falls back to <code>/index.html</code> again: a cycle.</p>
+<p>Check what nginx is actually serving:</p>
+<pre><code class="language-bash">sudo nginx -T | grep -n &quot;root&quot;
+ls -l /var/www/app/dist/index.html
+</code></pre>
+<p>Fix the <code>root</code> to the folder that contains the built <code>index.html</code> (often <code>dist/</code> or <code>build/</code>, not the project folder), or run the build if the folder is empty.</p>
+<pre><code class="language-nginx">server {
+    root /var/www/app/dist;
+    index index.html;
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+</code></pre>
+<p>If you want nginx to return 404 instead of looping when a file is missing, end <code>try_files</code> with <code>=404</code>:</p>
+<pre><code class="language-nginx">location /assets/ {
+    try_files $uri =404;
+}
+</code></pre>
+<h2 id="cause-2-permissions-on-the-fallback-file">Cause 2: permissions on the fallback file</h2>
+<p>If nginx cannot read <code>index.html</code> (or a parent directory lacks the execute bit), the lookup also fails. Check that the nginx worker user (<code>www-data</code> on Debian/Ubuntu, <code>nginx</code> on RHEL) can read the path:</p>
+<pre><code class="language-bash">sudo -u www-data stat /var/www/app/dist/index.html
+</code></pre>
+<p>Fix with <code>chmod</code>/<code>chown</code> (the <a href="/tools/chmod-calculator/">chmod calculator</a> helps with modes). On SELinux systems, check <code>ls -Z</code> for the right context.</p>
+<h2 id="cause-3-a-rewrite-that-matches-its-own-result">Cause 3: a rewrite that matches its own result</h2>
+<pre><code class="language-nginx">location / {
+    rewrite ^/(.*)$ /index.php?q=$1 last;
+}
+</code></pre>
+<p>The rewritten <code>/index.php</code> matches <code>location /</code> again (if there is no <code>location ~ \.php$</code> that catches it) and is rewritten again. Use <code>break</code> instead of <code>last</code> to stop processing rewrites in the current location, add a separate location for the target, or make the regex exclude the target.</p>
+<h2 id="apply-the-change">Apply the change</h2>
+<pre><code class="language-bash">sudo nginx -t
+sudo systemctl reload nginx
+</code></pre>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-too-many-redirects/">ERR_TOO_MANY_REDIRECTS</a></li><li><a href="/web/web-nginx-403-forbidden/">403 Forbidden nginx</a></li><li><a href="/web/web-nginx-404-not-found-on-refresh-spa-routes/">404 Not Found on page refresh (React/Vue/Angular routes)</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

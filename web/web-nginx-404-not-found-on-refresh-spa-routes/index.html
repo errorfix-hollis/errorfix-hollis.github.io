@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>404 Not Found on page refresh (React/Vue/Angular routes) (nginx) — how to fix</title>
+<meta name="description" content="A single-page app works when you click links, but reloading or opening a deep URL like /dashboard gives 404, because the server looks for a file at that path instead of returning index.html.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-nginx-404-not-found-on-refresh-spa-routes/">
+<meta property="og:title" content="404 Not Found on page refresh (React/Vue/Angular routes) (nginx) — how to fix"><meta property="og:description" content="A single-page app works when you click links, but reloading or opening a deep URL like /dashboard gives 404, because the server looks for a file at that path instead of returning index.html.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-nginx-404-not-found-on-refresh-spa-routes/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "404 Not Found on page refresh (React/Vue/Angular routes) (nginx) \u2014 how to fix", "description": "A single-page app works when you click links, but reloading or opening a deep URL like /dashboard gives 404, because the server looks for a file at that path instead of returning index.html.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/web/web-nginx-404-not-found-on-refresh-spa-routes/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "404 Not Found on page refresh (React/Vue/Angular routes)", "item": "https://errorfix-hollis.github.io/web/web-nginx-404-not-found-on-refresh-spa-routes/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>404 Not Found on page refresh (React/Vue/Angular routes) (nginx) — how to fix</h1>
+<pre class="err"><code>404 Not Found
+nginx/1.24.0
+GET https://example.com/dashboard/settings 404 (Not Found)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make the server fall back to index.html for unknown paths. nginx: <code>location / { try_files $uri $uri/ /index.html; }</code>, then <code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code>. Apache: <code>FallbackResource /index.html</code>. Or switch the router to hash mode.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Client-side routers (React Router <code>BrowserRouter</code>, Vue Router history mode, Angular's default router) change the URL with the History API without asking the server. When you click a link, no request goes out. When you <strong>reload</strong> <code>/dashboard/settings</code>, the browser asks the server for that path, the server finds no such file, and returns 404.</p>
+<p>The fix is to serve <code>index.html</code> for any path that isn't a real file, so the app boots and the router renders the right page. See <a href="/tools/http-status-codes/">HTTP status codes</a> for what each response means.</p>
+<h2 id="fix-1-nginx">Fix 1: nginx</h2>
+<pre><code class="language-nginx">server {
+    listen 80;
+    server_name example.com;
+    root /var/www/app/dist;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+</code></pre>
+<p><code>try_files</code> checks for the file, then a directory, then falls back to <code>/index.html</code>. Test and reload:</p>
+<pre><code class="language-bash">sudo nginx -t &amp;&amp; sudo systemctl reload nginx
+</code></pre>
+<p>If the app lives under a sub-path (<code>/app/</code>):</p>
+<pre><code class="language-nginx">location /app/ {
+    try_files $uri $uri/ /app/index.html;
+}
+</code></pre>
+<p>and configure the same base in the app (<code>base: "/app/"</code> in Vite, <code>basename="/app"</code> for React Router, <code>&lt;base href="/app/"&gt;</code> in Angular).</p>
+<p>Keep API routes in their own <code>location /api/ { proxy_pass ...; }</code> block so they don't fall back to <code>index.html</code>.</p>
+<h2 id="fix-2-apache">Fix 2: Apache</h2>
+<p>In the site config or <code>.htaccess</code> in the document root:</p>
+<pre><code class="language-apache">FallbackResource /index.html
+</code></pre>
+<p>(<code>FallbackResource</code> needs <code>mod_dir</code>, which is enabled by default on most installs.)</p>
+<h2 id="fix-3-static-hosts">Fix 3: static hosts</h2>
+<ul>
+<li><strong>Netlify:</strong> file <code>public/_redirects</code> (copied into the build output) containing <code>/*  /index.html  200</code></li>
+<li><strong>Vercel:</strong> <code>vercel.json</code> with <code>{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }</code></li>
+<li><strong>GitHub Pages:</strong> has no rewrite rules. A common workaround is copying <code>index.html</code> to <code>404.html</code> in the build output; the page loads, but the HTTP status is still 404. Hash routing (Fix 5) avoids that.</li>
+</ul>
+<h2 id="fix-4-docker-images-serving-with-nginx">Fix 4: Docker images serving with nginx</h2>
+<p>The default <code>nginx</code> image config has no fallback. Copy your own config:</p>
+<pre><code class="language-dockerfile">FROM nginx:alpine
+COPY dist/ /usr/share/nginx/html/
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+</code></pre>
+<p>with a <code>server</code> block like Fix 1 (<code>root /usr/share/nginx/html;</code>).</p>
+<h2 id="fix-5-hash-routing">Fix 5: hash routing</h2>
+<p>If you can't change the server, use URLs like <code>/#/dashboard</code>. The part after <code>#</code> is never sent to the server, so reloads always load <code>index.html</code>:</p>
+<ul>
+<li>React Router: <code>HashRouter</code> (or <code>createHashRouter</code>)</li>
+<li>Vue Router: <code>createWebHashHistory()</code></li>
+<li>Angular: <code>provideRouter(routes, withHashLocation())</code></li>
+</ul>
+<h2 id="check-assets-404-too">Check: assets 404 too?</h2>
+<p>If the reload returns HTML but the page is blank and JS/CSS 404 at <code>/dashboard/assets/...</code>, the build uses relative asset paths. Set an absolute base (<code>base: "/"</code> in Vite, <code>"homepage"</code> in CRA's package.json) and rebuild.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-too-many-redirects/">ERR_TOO_MANY_REDIRECTS</a></li><li><a href="/web/web-nginx-403-forbidden/">403 Forbidden nginx</a></li><li><a href="/web/web-nginx-502-bad-gateway/">502 Bad Gateway (nginx)</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

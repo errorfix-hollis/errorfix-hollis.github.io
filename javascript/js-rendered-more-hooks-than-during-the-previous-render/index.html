@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rendered more hooks than during the previous render. (JavaScript) — how to fix</title>
+<meta name="description" content="React identifies hooks by their call order, so every render of a component must call the same hooks in the same order. A hook is being called conditionally: after an early return, inside an if or loop, or because a component is called as a plain function.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-rendered-more-hooks-than-during-the-previous-render/">
+<meta property="og:title" content="Rendered more hooks than during the previous render. (JavaScript) — how to fix"><meta property="og:description" content="React identifies hooks by their call order, so every render of a component must call the same hooks in the same order. A hook is being called conditionally: after an early return, inside an if or loop, or because a component is called as a plain function.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-rendered-more-hooks-than-during-the-previous-render/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Rendered more hooks than during the previous render. (JavaScript) \u2014 how to fix", "description": "React identifies hooks by their call order, so every render of a component must call the same hooks in the same order. A hook is being called conditionally: after an early return, inside an if or loop, or because a component is called as a plain function.", "dateModified": "2026-11-30", "url": "https://errorfix-hollis.github.io/javascript/js-rendered-more-hooks-than-during-the-previous-render/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "Rendered more hooks than during the previous render.", "item": "https://errorfix-hollis.github.io/javascript/js-rendered-more-hooks-than-during-the-previous-render/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>Rendered more hooks than during the previous render. (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught Error: Rendered more hooks than during the previous render.
+Uncaught Error: Rendered fewer hooks than expected. This may be caused by an accidental early return statement.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Move every hook (useState, useEffect, useMemo, custom hooks) to the top of the component, before any <code>if (...) return</code>, and never call hooks inside conditions or loops; put the condition inside the hook instead. Enable the <code>react-hooks/rules-of-hooks</code> ESLint rule to catch it.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>React doesn't know hooks by name. It stores state in a list and matches the 1st <code>useState</code> call to slot 1, the 2nd to slot 2, and so on. If one render calls 3 hooks and the next calls 4, React can't match them up and throws:</p>
+<ul>
+<li><strong>Rendered more hooks</strong> - this render called more hooks than the last one.</li>
+<li><strong>Rendered fewer hooks than expected</strong> - this render called fewer (usually an early <code>return</code> that skipped some).</li>
+</ul>
+<p>These are the <a href="https://react.dev/reference/rules/rules-of-hooks">Rules of Hooks</a>: only call hooks at the top level of a component or custom hook, never conditionally.</p>
+<h2 id="cause-1-a-hook-after-an-early-return">Cause 1: a hook after an early return</h2>
+<pre><code class="language-jsx">function Profile({ user }) {
+  const [tab, setTab] = useState('posts');
+  if (!user) return &lt;Spinner /&gt;;           // first render returns here...
+  const [likes, setLikes] = useState(0);   // ...so this hook only runs later
+  // ...
+}
+</code></pre>
+<p>The first render (no user) calls 1 hook, the next (user loaded) calls 2.</p>
+<h2 id="fix-1">Fix 1</h2>
+<p>Call all hooks first, then return early:</p>
+<pre><code class="language-jsx">function Profile({ user }) {
+  const [tab, setTab] = useState('posts');
+  const [likes, setLikes] = useState(0);
+  if (!user) return &lt;Spinner /&gt;;
+  // ...
+}
+</code></pre>
+<h2 id="cause-2-a-hook-inside-a-condition-or-loop">Cause 2: a hook inside a condition or loop</h2>
+<pre><code class="language-jsx">if (isOpen) {
+  useEffect(() =&gt; { document.title = 'Open'; }, []);
+}
+
+items.forEach(item =&gt; { const [v] = useState(item); });
+</code></pre>
+<h2 id="fix-2">Fix 2</h2>
+<p>Put the condition inside the hook:</p>
+<pre><code class="language-jsx">useEffect(() =&gt; {
+  if (isOpen) document.title = 'Open';
+}, [isOpen]);
+</code></pre>
+<p>For per-item state, move the item into its own component, so each instance has its own hooks:</p>
+<pre><code class="language-jsx">{items.map(item =&gt; &lt;Row key={item.id} item={item} /&gt;)}
+
+function Row({ item }) {
+  const [value, setValue] = useState(item.name);
+  // ...
+}
+</code></pre>
+<h2 id="cause-3-calling-a-component-as-a-function">Cause 3: calling a component as a function</h2>
+<pre><code class="language-jsx">{showDetails &amp;&amp; Details()}     // Details uses hooks
+</code></pre>
+<p>Called like this, <code>Details</code>' hooks run as part of the <em>parent</em>, and only when <code>showDetails</code> is true, so the parent's hook count changes.</p>
+<h2 id="fix-3">Fix 3</h2>
+<p>Render it as an element, so React gives it its own hook list:</p>
+<pre><code class="language-jsx">{showDetails &amp;&amp; &lt;Details /&gt;}
+</code></pre>
+<h2 id="cause-4-a-short-circuit-around-a-hook">Cause 4: a short-circuit around a hook</h2>
+<p>Expressions like <code>const data = enabled &amp;&amp; useQuery(...)</code> or <code>cond ? useA() : useB()</code> call hooks conditionally too.</p>
+<h2 id="fix-4">Fix 4</h2>
+<p>Always call the hook, and pass the condition as an option or argument. Many data libraries support this directly, e.g. TanStack Query:</p>
+<pre><code class="language-jsx">const { data } = useQuery({ queryKey: ['user', id], queryFn: fetchUser, enabled: !!id });
+</code></pre>
+<h2 id="catch-it-automatically">Catch it automatically</h2>
+<p>Install the official ESLint plugin, which flags conditional hook calls as you type:</p>
+<pre><code class="language-bash">npm install --save-dev eslint-plugin-react-hooks
+</code></pre>
+<p>Create React App, Next.js and the Vite React templates include it already. Make sure <code>react-hooks/rules-of-hooks</code> is set to <code>error</code>.</p>
+<p class="upd">Last updated 2026-11-30.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-invalid-hook-call/">Invalid hook call. Hooks can only be called inside of the body of a function component.</a></li><li><a href="/javascript/js-react-hook-useeffect-has-a-missing-dependency/">React Hook useEffect has a missing dependency</a></li><li><a href="/javascript/js-too-many-re-renders/">Too many re-renders. React limits the number of renders to prevent an infinite loop.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.lang.UnsupportedOperationException — how to fix</title>
+<meta name="description" content="You called a modifying method (add, remove, put, clear, set) on a collection that does not support it, typically one from Arrays.asList, List.of, Collections.unmodifiableList or Stream.toList.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-unsupportedoperationexception/">
+<meta property="og:title" content="java.lang.UnsupportedOperationException — how to fix"><meta property="og:description" content="You called a modifying method (add, remove, put, clear, set) on a collection that does not support it, typically one from Arrays.asList, List.of, Collections.unmodifiableList or Stream.toList.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-unsupportedoperationexception/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.lang.UnsupportedOperationException \u2014 how to fix", "description": "You called a modifying method (add, remove, put, clear, set) on a collection that does not support it, typically one from Arrays.asList, List.of, Collections.unmodifiableList or Stream.toList.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/java/java-unsupportedoperationexception/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.lang.UnsupportedOperationException", "item": "https://errorfix-hollis.github.io/java/java-unsupportedoperationexception/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.lang.UnsupportedOperationException — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.lang.UnsupportedOperationException
+	at java.base/java.util.AbstractList.add(AbstractList.java:153)
+	at java.base/java.util.AbstractList.add(AbstractList.java:111)
+	at Main.main(Main.java:8)
+java.lang.UnsupportedOperationException
+	at java.base/java.util.ImmutableCollections.uoe(ImmutableCollections.java:142)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Copy into a mutable collection before modifying: <code>List&lt;String&gt; list = new ArrayList&lt;&gt;(Arrays.asList(a, b));</code> or <code>new ArrayList&lt;&gt;(List.of(...))</code>. For streams use <code>.collect(Collectors.toCollection(ArrayList::new))</code> instead of <code>.toList()</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Collection interfaces like <code>List</code> and <code>Map</code> declare methods such as <code>add</code> and <code>remove</code> as optional. Fixed-size and immutable implementations throw <code>UnsupportedOperationException</code> when you call them. The top stack frame tells you which kind you have:</p>
+<ul>
+<li><code>AbstractList.add</code> / <code>AbstractList.remove</code> - a fixed-size list, usually from <code>Arrays.asList</code></li>
+<li><code>ImmutableCollections.uoe</code> - an immutable collection from <code>List.of</code>, <code>Set.of</code>, <code>Map.of</code>, <code>List.copyOf</code> or <code>Stream.toList()</code></li>
+<li><code>Collections$UnmodifiableCollection</code> - a read-only view from <code>Collections.unmodifiableList</code> etc.</li>
+</ul>
+<h2 id="cause-1-arraysaslist-is-fixed-size">Cause 1: Arrays.asList is fixed-size</h2>
+<pre><code class="language-java">List&lt;String&gt; names = Arrays.asList(&quot;a&quot;, &quot;b&quot;);
+names.add(&quot;c&quot;);      // UnsupportedOperationException
+names.set(0, &quot;z&quot;);   // allowed - it's fixed-size, not immutable
+</code></pre>
+<p><code>Arrays.asList</code> is a view backed by the array: you can change elements but not the size. Copy it:</p>
+<pre><code class="language-java">List&lt;String&gt; names = new ArrayList&lt;&gt;(Arrays.asList(&quot;a&quot;, &quot;b&quot;));
+names.add(&quot;c&quot;);
+</code></pre>
+<h2 id="cause-2-listof-mapof-setof-are-immutable">Cause 2: List.of / Map.of / Set.of are immutable</h2>
+<pre><code class="language-java">List&lt;Integer&gt; nums = List.of(1, 2, 3);
+nums.remove(0);      // UnsupportedOperationException
+</code></pre>
+<p>Same fix:</p>
+<pre><code class="language-java">List&lt;Integer&gt; nums = new ArrayList&lt;&gt;(List.of(1, 2, 3));
+Map&lt;String, Integer&gt; m = new HashMap&lt;&gt;(Map.of(&quot;a&quot;, 1));
+</code></pre>
+<h2 id="cause-3-streamtolist-java-16">Cause 3: Stream.toList() (Java 16+)</h2>
+<pre><code class="language-java">List&lt;String&gt; upper = names.stream().map(String::toUpperCase).toList();
+upper.add(&quot;X&quot;);      // UnsupportedOperationException
+</code></pre>
+<p><code>Stream.toList()</code> returns an unmodifiable list. If you need to modify the result:</p>
+<pre><code class="language-java">List&lt;String&gt; upper = names.stream()
+    .map(String::toUpperCase)
+    .collect(Collectors.toCollection(ArrayList::new));
+</code></pre>
+<h2 id="cause-4-an-api-returned-a-read-only-collection">Cause 4: an API returned a read-only collection</h2>
+<p>Getters that return <code>Collections.unmodifiableList(...)</code>, JPA/Hibernate results in some cases, Kotlin <code>listOf</code> passed to Java, or <code>Collections.emptyList()</code> all reject modification. Don't modify what you didn't create; copy it:</p>
+<pre><code class="language-java">List&lt;Order&gt; orders = new ArrayList&lt;&gt;(customer.getOrders());
+orders.add(newOrder);
+</code></pre>
+<p>Returning read-only views is deliberate: it stops callers from changing an object's internal state behind its back. If you own the class and callers should change it, add a method like <code>addOrder(...)</code> instead of exposing the list.</p>
+<h2 id="tip-removing-elements">Tip: removing elements</h2>
+<p>On a mutable copy, <code>removeIf</code> is the cleanest way to delete matching elements:</p>
+<pre><code class="language-java">List&lt;String&gt; list = new ArrayList&lt;&gt;(source);
+list.removeIf(String::isEmpty);
+</code></pre>
+<p>If you get <code>ConcurrentModificationException</code> instead, see <a href="/java/java-concurrentmodificationexception/">that page</a>.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li><li><a href="/java/java-concurrentmodificationexception/">java.util.ConcurrentModificationException</a></li><li><a href="/java/java-nullpointerexception/">java.lang.NullPointerException: Cannot invoke &quot;String.length()&quot; because &quot;&lt;local1&gt;&quot; is null</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classnotfoundexception-com-mysql-cj-jdbc-driver/">java.lang.ClassNotFoundException: com.mysql.cj.jdbc.Driver</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

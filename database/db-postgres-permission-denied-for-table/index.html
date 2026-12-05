@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: permission denied for table (PostgreSQL) — how to fix</title>
+<meta name="description" content="The role you are connected as has no privilege (SELECT, INSERT, UPDATE or DELETE) on the table. Tables belong to the role that created them; other roles need explicit GRANTs.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-permission-denied-for-table/">
+<meta property="og:title" content="ERROR: permission denied for table (PostgreSQL) — how to fix"><meta property="og:description" content="The role you are connected as has no privilege (SELECT, INSERT, UPDATE or DELETE) on the table. Tables belong to the role that created them; other roles need explicit GRANTs.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-permission-denied-for-table/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: permission denied for table (PostgreSQL) \u2014 how to fix", "description": "The role you are connected as has no privilege (SELECT, INSERT, UPDATE or DELETE) on the table. Tables belong to the role that created them; other roles need explicit GRANTs.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/database/db-postgres-permission-denied-for-table/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: permission denied for table", "item": "https://errorfix-hollis.github.io/database/db-postgres-permission-denied-for-table/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: permission denied for table (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  permission denied for table users
+ERROR:  permission denied for sequence users_id_seq
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> As the table owner or a superuser run <code>GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;</code> and <code>GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;</code>. Add <code>ALTER DEFAULT PRIVILEGES</code> so tables created later are covered too.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In PostgreSQL, a table is owned by the role that created it. Other roles can only use it after a <code>GRANT</code>. Being able to connect to the database and see the schema is not enough. Typical setup that triggers it: migrations run as <code>postgres</code> or <code>admin</code>, while the app connects as <code>app</code>.</p>
+<p>Check who you are and who owns the table:</p>
+<pre><code class="language-sql">SELECT current_user;
+\dt users          -- shows Owner
+\dp users          -- shows Access privileges
+</code></pre>
+<h2 id="fix-1-grant-privileges-on-existing-tables">Fix 1: grant privileges on existing tables</h2>
+<p>Connect as the owner or a superuser, to the right database:</p>
+<pre><code class="language-sql">GRANT USAGE ON SCHEMA public TO app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;
+</code></pre>
+<p>For a read-only role, grant only <code>SELECT</code>.</p>
+<p><code>ON ALL TABLES</code> only affects tables that exist right now.</p>
+<h2 id="fix-2-sequences-permission-denied-for-sequence">Fix 2: sequences (<code>permission denied for sequence</code>)</h2>
+<p>Inserting into a <code>serial</code> column calls <code>nextval()</code> on its sequence, which needs its own privilege:</p>
+<pre><code class="language-sql">GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+</code></pre>
+<h2 id="fix-3-cover-tables-created-in-the-future">Fix 3: cover tables created in the future</h2>
+<p>Without this, the error comes back after the next migration:</p>
+<pre><code class="language-sql">ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app;
+ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO app;
+</code></pre>
+<p><code>FOR ROLE</code> must be the role that will <strong>create</strong> the tables (here <code>migrator</code>). Default privileges set by another role don't apply.</p>
+<h2 id="fix-4-make-the-app-role-the-owner">Fix 4: make the app role the owner</h2>
+<p>If one role creates and uses the tables, simplest is to have it own them:</p>
+<pre><code class="language-sql">ALTER TABLE users OWNER TO app;
+</code></pre>
+<p>Or run migrations as the same role the app uses. To transfer everything at once, <code>REASSIGN OWNED BY old_role TO app;</code> (run in each database).</p>
+<h2 id="fix-5-you-are-in-the-wrong-database-or-schema">Fix 5: you are in the wrong database or schema</h2>
+<p>Grants are per database. <code>GRANT</code> run while connected to <code>postgres</code> does nothing for tables in <code>mydb</code>:</p>
+<pre><code class="language-bash">psql -U postgres -d mydb -c &quot;GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;&quot;
+</code></pre>
+<p>If tables live in another schema, grant <code>USAGE</code> on that schema and use its name instead of <code>public</code>.</p>
+<h2 id="related-permission-denied-for-schema-public">Related: <code>permission denied for schema public</code></h2>
+<p>That is a different error, common on PostgreSQL 15+, where ordinary users can no longer create objects in <code>public</code> by default. See <a href="/database/db-postgres-permission-denied-for-schema-public/">permission denied for schema public</a>.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-password-authentication-failed/">FATAL: password authentication failed for user &quot;postgres&quot;</a></li><li><a href="/database/db-postgres-permission-denied-for-schema-public/">ERROR: permission denied for schema public</a></li><li><a href="/database/db-postgres-role-does-not-exist/">FATAL: role &quot;username&quot; does not exist</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

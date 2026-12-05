@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_EMPTY_RESPONSE — how to fix</title>
+<meta name="description" content="The browser connected to the server, but the server closed the connection without sending any HTTP response. Usually the server process crashed while handling the request, the port speaks a different protocol (HTTPS vs HTTP), or a proxy or container dropped the connection.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-empty-response/">
+<meta property="og:title" content="ERR_EMPTY_RESPONSE — how to fix"><meta property="og:description" content="The browser connected to the server, but the server closed the connection without sending any HTTP response. Usually the server process crashed while handling the request, the port speaks a different protocol (HTTPS vs HTTP), or a proxy or container dropped the connection.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-empty-response/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_EMPTY_RESPONSE \u2014 how to fix", "description": "The browser connected to the server, but the server closed the connection without sending any HTTP response. Usually the server process crashed while handling the request, the port speaks a different protocol (HTTPS vs HTTP), or a proxy or container dropped the connection.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/web/web-err-empty-response/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_EMPTY_RESPONSE", "item": "https://errorfix-hollis.github.io/web/web-err-empty-response/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_EMPTY_RESPONSE — how to fix</h1>
+<pre class="err"><code>This page isn&#x27;t working
+localhost didn&#x27;t send any data.
+ERR_EMPTY_RESPONSE
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Reproduce with <code>curl -v http://host:port/</code> (it shows <code>Empty reply from server</code>). Check the server logs for a crash on that request. Make sure you use the right scheme for the port (http vs https). In Docker, make the app listen on <code>0.0.0.0</code> instead of <code>127.0.0.1</code>. Make sure every route handler sends a response.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The TCP connection worked, which is why this isn't <code>ERR_CONNECTION_REFUSED</code>. But the server closed it without sending a single byte of HTTP response. curl reports the same situation as:</p>
+<pre><code class="language-text">curl: (52) Empty reply from server
+</code></pre>
+<p>Always reproduce it with curl first, because it removes browser cache, extensions and HSTS from the picture:</p>
+<pre><code class="language-bash">curl -v http://localhost:3000/
+curl -vk https://localhost:3000/
+</code></pre>
+<h2 id="cause-1-the-server-crashes-or-exits-while-handling-the-request">Cause 1: the server crashes or exits while handling the request</h2>
+<p>If the process dies (unhandled exception, segfault, out of memory) or a worker is killed in the middle of a request, the socket closes empty.</p>
+<p><strong>Fix:</strong> watch the logs while you reload:</p>
+<pre><code class="language-bash">docker logs -f &lt;container&gt;        # containers
+journalctl -u myapp -f            # systemd services
+</code></pre>
+<p>Look for a stack trace, <code>Killed</code> (out of memory), or the process restarting. Fix the crash. For a memory kill, give the process more memory or reduce what that request loads.</p>
+<h2 id="cause-2-wrong-protocol-for-the-port">Cause 2: wrong protocol for the port</h2>
+<p>Sending plain HTTP to a port that expects TLS (or the other way round) often ends with the server closing the connection without a response.</p>
+<p><strong>Fix:</strong> use the scheme the server is configured for: <code>http://localhost:8080</code> vs <code>https://localhost:8443</code>. If the browser keeps upgrading <code>http://</code> to <code>https://</code> for that host, that's HSTS: test in a private window or with curl.</p>
+<h2 id="cause-3-docker-port-is-published-but-the-app-listens-on-127001">Cause 3: Docker port is published but the app listens on 127.0.0.1</h2>
+<p>Inside a container, <code>127.0.0.1</code> is the container's own loopback. With <code>-p 8080:8080</code> the connection reaches the container, but nothing listens on the container's external interface, so it's closed. Depending on the platform this shows as an empty response or a connection reset.</p>
+<p><strong>Fix:</strong> bind to all interfaces inside the container:</p>
+<pre><code class="language-bash"># Flask
+flask run --host=0.0.0.0
+# Vite
+vite --host 0.0.0.0
+# Node http
+server.listen(8080, '0.0.0.0')
+</code></pre>
+<p>Check what the app listens on: <code>docker exec &lt;container&gt; ss -ltnp</code> (if <code>ss</code> exists in the image).</p>
+<h2 id="cause-4-a-handler-never-writes-a-response-or-ends-the-connection-badly">Cause 4: a handler never writes a response or ends the connection badly</h2>
+<p>Code that closes or destroys the socket on error, or a server that drops requests it can't parse (for example oversized headers or cookies), gives an empty reply.</p>
+<p><strong>Fix:</strong> make every code path send a response, including errors:</p>
+<pre><code class="language-js">app.get('/report', async (req, res, next) =&gt; {
+  try {
+    res.json(await buildReport());
+  } catch (err) {
+    next(err);            // let Express send a 500 instead of dropping the socket
+  }
+});
+</code></pre>
+<p>If the request has a very large cookie, clear the site's cookies and try again.</p>
+<h2 id="cause-5-proxy-load-balancer-antivirus-or-vpn-in-between">Cause 5: proxy, load balancer, antivirus or VPN in between</h2>
+<p>A reverse proxy whose upstream closed the connection, an idle timeout on a load balancer, or antivirus "web shield" HTTPS scanning can all cut the response. Test from another network or with the VPN/antivirus web protection turned off. For nginx, check <code>/var/log/nginx/error.log</code> for <code>upstream prematurely closed connection</code>.</p>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-connection-refused/">ERR_CONNECTION_REFUSED</a></li><li><a href="/web/web-err-connection-reset/">ERR_CONNECTION_RESET</a></li><li><a href="/web/web-nginx-502-bad-gateway/">502 Bad Gateway (nginx)</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

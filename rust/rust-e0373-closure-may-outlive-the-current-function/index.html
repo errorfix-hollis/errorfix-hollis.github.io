@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0373]: closure may outlive the current function, but it borrows `x`, which is owned by the current function (Rust) — how to fix</title>
+<meta name="description" content="A closure that can run after the current function returns (a spawned thread, an async task, a returned closure) borrows a local variable. The local would be dropped while the closure still uses it, so the borrow checker refuses.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0373-closure-may-outlive-the-current-function/">
+<meta property="og:title" content="error[E0373]: closure may outlive the current function, but it borrows `x`, which is owned by the current function (Rust) — how to fix"><meta property="og:description" content="A closure that can run after the current function returns (a spawned thread, an async task, a returned closure) borrows a local variable. The local would be dropped while the closure still uses it, so the borrow checker refuses.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0373-closure-may-outlive-the-current-function/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0373]: closure may outlive the current function, but it borrows `x`, which is owned by the current function (Rust) \u2014 how to fix", "description": "A closure that can run after the current function returns (a spawned thread, an async task, a returned closure) borrows a local variable. The local would be dropped while the closure still uses it, so the borrow checker refuses.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/rust/rust-e0373-closure-may-outlive-the-current-function/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0373]: closure may outlive the current function, but it borrows `x`, which is owned by the current function", "item": "https://errorfix-hollis.github.io/rust/rust-e0373-closure-may-outlive-the-current-function/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0373]: closure may outlive the current function, but it borrows `x`, which is owned by the current function (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0373]: closure may outlive the current function, but it borrows `data`, which is owned by the current function
+ --&gt; src/main.rs:6:32
+  |
+6 |     let handle = thread::spawn(|| {
+  |                                ^^ may outlive borrowed value `data`
+7 |         println!(&quot;{:?}&quot;, data);
+  |                          ---- `data` is borrowed here
+  |
+help: to force the closure to take ownership of `data` (and any other referenced variables), use the `move` keyword
+  |
+6 |     let handle = thread::spawn(move || {
+  |                                ++++
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add <code>move</code> so the closure owns its captures: <code>thread::spawn(move || ...)</code>. If you still need the value afterwards, clone it before the closure (<code>let d = data.clone();</code>) or share it with <code>Arc</code> (<code>let d = Arc::clone(&amp;data);</code>). For threads that finish before the function returns, use <code>std::thread::scope</code> and borrow normally.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>By default a closure captures variables by reference when that's enough. That's fine if the closure runs and is dropped inside the function. But <code>thread::spawn</code>, <code>tokio::spawn</code> and returned closures require <code>'static</code>: the closure may keep running after the function ends, when its locals are already gone. A reference to a local would dangle, so Rust rejects it.</p>
+<pre><code class="language-rust">use std::thread;
+
+fn main() {
+    let data = vec![1, 2, 3];
+    let handle = thread::spawn(|| {
+        println!(&quot;{:?}&quot;, data);      // borrows `data`
+    });
+    handle.join().unwrap();
+}
+</code></pre>
+<h2 id="fix-1-move-the-values-into-the-closure">Fix 1: <code>move</code> the values into the closure</h2>
+<p>The compiler's suggestion is usually right:</p>
+<pre><code class="language-rust">let handle = thread::spawn(move || {
+    println!(&quot;{:?}&quot;, data);
+});
+</code></pre>
+<p>Now the closure owns <code>data</code>. After this point <code>data</code> can't be used in <code>main</code> (unless its type is <code>Copy</code>, in which case a copy is moved in).</p>
+<h2 id="fix-2-clone-or-arc-when-you-still-need-the-value">Fix 2: clone or <code>Arc</code> when you still need the value</h2>
+<p>If the outer function also needs the value, or several threads need it, give the closure its own handle:</p>
+<pre><code class="language-rust">use std::sync::Arc;
+use std::thread;
+
+let data = Arc::new(vec![1, 2, 3]);
+
+let mut handles = Vec::new();
+for i in 0..4 {
+    let data = Arc::clone(&amp;data);
+    handles.push(thread::spawn(move || {
+        println!(&quot;thread {i}: {:?}&quot;, data);
+    }));
+}
+for h in handles { h.join().unwrap(); }
+
+println!(&quot;still usable: {:?}&quot;, data);
+</code></pre>
+<p>For mutation across threads use <code>Arc&lt;Mutex&lt;T&gt;&gt;</code> (or <code>RwLock</code>, atomics).</p>
+<p>For cheap values a plain <code>.clone()</code> before the closure is enough:</p>
+<pre><code class="language-rust">let name_for_thread = name.clone();
+thread::spawn(move || println!(&quot;{name_for_thread}&quot;));
+</code></pre>
+<h2 id="fix-3-scoped-threads-borrow-without-move">Fix 3: scoped threads (borrow without <code>move</code>)</h2>
+<p>If all threads finish before the function returns, <code>std::thread::scope</code> (stable since Rust 1.63) lets them borrow locals directly:</p>
+<pre><code class="language-rust">let data = vec![1, 2, 3];
+let mut total = 0;
+
+std::thread::scope(|s| {
+    s.spawn(|| println!(&quot;{:?}&quot;, data));
+    s.spawn(|| total = 10);
+});
+// all scoped threads are joined here
+println!(&quot;{total}&quot;);
+</code></pre>
+<h2 id="fix-4-async-tasks">Fix 4: async tasks</h2>
+<p><code>tokio::spawn</code> has the same <code>'static</code> requirement:</p>
+<pre><code class="language-rust">let client = client.clone();
+let url = url.to_string();
+tokio::spawn(async move {
+    client.get(&amp;url).send().await
+});
+</code></pre>
+<p>Note both <code>move</code> and owned data: an <code>async move</code> block that captures a <code>&amp;str</code> borrowed from a local still fails. Convert to an owned <code>String</code>, or share with <code>Arc</code>.</p>
+<h2 id="fix-5-returning-a-closure">Fix 5: returning a closure</h2>
+<pre><code class="language-rust">fn make_adder(n: i32) -&gt; impl Fn(i32) -&gt; i32 {
+    move |x| x + n        // without `move`, `n` would be borrowed and dropped
+}
+</code></pre>
+<p>For <code>Box&lt;dyn Fn()&gt;</code> the same applies: use <code>move</code> and capture owned values.</p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-e0106-missing-lifetime-specifier/">error[E0106]: missing lifetime specifier</a></li><li><a href="/rust/rust-e0515-cannot-return-reference-to-local-variable/">error[E0515]: cannot return reference to local variable</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

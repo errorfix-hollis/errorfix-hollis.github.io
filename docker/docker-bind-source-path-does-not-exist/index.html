@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>invalid mount config for type &quot;bind&quot;: bind source path does not exist (Docker) — how to fix</title>
+<meta name="description" content="A bind mount points at a host path that doesn&#x27;t exist from the Docker daemon&#x27;s point of view. With --mount (and Compose long syntax) Docker won&#x27;t create it for you, and on Docker Desktop, remote contexts or snap installs the daemon may not see your path at all.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-bind-source-path-does-not-exist/">
+<meta property="og:title" content="invalid mount config for type &quot;bind&quot;: bind source path does not exist (Docker) — how to fix"><meta property="og:description" content="A bind mount points at a host path that doesn&#x27;t exist from the Docker daemon&#x27;s point of view. With --mount (and Compose long syntax) Docker won&#x27;t create it for you, and on Docker Desktop, remote contexts or snap installs the daemon may not see your path at all.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-bind-source-path-does-not-exist/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "invalid mount config for type \"bind\": bind source path does not exist (Docker) \u2014 how to fix", "description": "A bind mount points at a host path that doesn't exist from the Docker daemon's point of view. With --mount (and Compose long syntax) Docker won't create it for you, and on Docker Desktop, remote contexts or snap installs the daemon may not see your path at all.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/docker/docker-bind-source-path-does-not-exist/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "invalid mount config for type \"bind\": bind source path does not exist", "item": "https://errorfix-hollis.github.io/docker/docker-bind-source-path-does-not-exist/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>invalid mount config for type &quot;bind&quot;: bind source path does not exist (Docker) — how to fix</h1>
+<pre class="err"><code>docker: Error response from daemon: invalid mount config for type &quot;bind&quot;: bind source path does not exist: /home/me/app/data.
+See &#x27;docker run --help&#x27;.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Create the directory first (<code>mkdir -p ./data</code>) and pass an absolute path: <code>--mount type=bind,source="$(pwd)"/data,target=/data</code>. On Docker Desktop make sure the folder is under a shared path (Settings → Resources → File sharing). On Git Bash for Windows, prefix the command with <code>MSYS_NO_PATHCONV=1</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A bind mount maps a path on the <strong>Docker host</strong> into the container. The daemon checks that the source path exists when it creates the container. Two details explain most cases:</p>
+<ul>
+<li><code>-v /host/path:/container/path</code> <strong>creates</strong> a missing host directory (owned by root). <code>--mount type=bind,...</code> does <strong>not</strong>. It fails with this error instead.</li>
+<li>The path is checked by the <em>daemon</em>, not your shell. With Docker Desktop, a remote <code>DOCKER_HOST</code> or a context pointing at another machine, the daemon's filesystem isn't necessarily yours.</li>
+</ul>
+<h2 id="cause-1-the-directory-or-file-really-doesnt-exist">Cause 1: the directory or file really doesn't exist</h2>
+<p>A typo, a relative path resolved from a different directory, or a file that is created by a later step.</p>
+<p><strong>Fix:</strong> create it and use an absolute path:</p>
+<pre><code class="language-bash">mkdir -p &quot;$(pwd)/data&quot;
+docker run --mount type=bind,source=&quot;$(pwd)&quot;/data,target=/data myimage
+</code></pre>
+<p>Pass an absolute <code>source</code> path (<code>"$(pwd)"/data</code>) so it doesn't depend on how relative paths are resolved. When mounting a single file (a config file, for example), create the file first. If it's missing, <code>-v</code> would create a <em>directory</em> with that name instead.</p>
+<h2 id="cause-2-docker-compose">Cause 2: Docker Compose</h2>
+<p>Compose resolves relative paths from the directory of the compose file:</p>
+<pre><code class="language-yaml">services:
+  app:
+    image: myimage
+    volumes:
+      - ./data:/data                 # short syntax: created if missing
+      - type: bind                   # long syntax
+        source: ./config
+        target: /etc/app
+</code></pre>
+<p>With the long syntax, create the source beforehand, or allow Compose to create it:</p>
+<pre><code class="language-yaml">      - type: bind
+        source: ./config
+        target: /etc/app
+        bind:
+          create_host_path: true
+</code></pre>
+<p>Run <code>docker compose config</code> to see the absolute paths Compose actually uses.</p>
+<h2 id="cause-3-docker-desktop-cant-see-the-path">Cause 3: Docker Desktop can't see the path</h2>
+<p>On macOS and Windows the daemon runs in a VM and only sees shared folders.</p>
+<p><strong>Fix:</strong> in Docker Desktop, open <em>Settings → Resources → File sharing</em> and add the parent folder (on macOS, <code>/Users</code> is shared by default). On Windows with WSL 2, keep projects inside the WSL filesystem (<code>/home/&lt;you&gt;/...</code>) and run docker from the WSL shell. Mixing a Windows path in one shell with a Linux path in another is a common source of this error.</p>
+<h2 id="cause-4-git-bash-on-windows-rewrote-the-path">Cause 4: Git Bash on Windows rewrote the path</h2>
+<p>Git Bash (MSYS) converts arguments that look like Unix paths into Windows paths, which breaks <code>-v</code> and <code>--mount</code> values.</p>
+<pre><code class="language-bash">MSYS_NO_PATHCONV=1 docker run -v &quot;$(pwd)&quot;/data:/data myimage
+</code></pre>
+<p>Or use PowerShell: <code>docker run -v ${PWD}/data:/data myimage</code>.</p>
+<h2 id="cause-5-the-daemon-is-on-another-machine-or-in-a-sandbox">Cause 5: the daemon is on another machine or in a sandbox</h2>
+<ul>
+<li><strong>Remote context or <code>DOCKER_HOST</code>:</strong> the path must exist on the remote host. Check with <code>docker context ls</code>. Copy the files there, or use a named volume or <code>docker cp</code> instead of a bind mount.</li>
+<li><strong>Docker installed as a snap (Ubuntu):</strong> the snap is confined and may not be allowed to access paths outside your home directory, such as <code>/mnt</code> or <code>/media</code>. Move the data under <code>$HOME</code>, or install Docker from Docker's apt repository.</li>
+<li><strong>Rootless Docker:</strong> the daemon runs as your user, so the path must be accessible to your user.</li>
+</ul>
+<h2 id="check-what-the-daemon-sees">Check what the daemon sees</h2>
+<pre><code class="language-bash">docker run --rm -v /:/host alpine ls -la /host/home/me/app
+</code></pre>
+<p>If the directory is missing in that listing, the daemon's host and your shell aren't the same machine or filesystem.</p>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-compose-service-refers-to-undefined-volume/">service &quot;app&quot; refers to undefined volume data: invalid compose project</a></li><li><a href="/docker/docker-permission-denied-docker-sock/">permission denied while trying to connect to the Docker daemon socket</a></li><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li><li><a href="/docker/docker-compose-additional-property-is-not-allowed/">Additional property is not allowed</a></li><li><a href="/docker/docker-compose-command-not-found/">docker-compose: command not found</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

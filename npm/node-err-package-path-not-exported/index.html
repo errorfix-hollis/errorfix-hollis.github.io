@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath is not defined by &quot;exports&quot; (Node.js) — how to fix</title>
+<meta name="description" content="The package declares an &quot;exports&quot; map in its package.json, which lists the only paths you may import. The path you imported (or the require/import condition you used) isn&#x27;t in that list, so Node refuses to resolve it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-err-package-path-not-exported/">
+<meta property="og:title" content="Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath is not defined by &quot;exports&quot; (Node.js) — how to fix"><meta property="og:description" content="The package declares an &quot;exports&quot; map in its package.json, which lists the only paths you may import. The path you imported (or the require/import condition you used) isn&#x27;t in that list, so Node refuses to resolve it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-err-package-path-not-exported/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath is not defined by \"exports\" (Node.js) \u2014 how to fix", "description": "The package declares an \"exports\" map in its package.json, which lists the only paths you may import. The path you imported (or the require/import condition you used) isn't in that list, so Node refuses to resolve it.", "dateModified": "2026-11-30", "url": "https://errorfix-hollis.github.io/npm/node-err-package-path-not-exported/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath is not defined by \"exports\"", "item": "https://errorfix-hollis.github.io/npm/node-err-package-path-not-exported/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath is not defined by &quot;exports&quot; (Node.js) — how to fix</h1>
+<pre class="err"><code>Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath &#x27;./lib/utils&#x27; is not defined by &quot;exports&quot; in /app/node_modules/some-pkg/package.json
+Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: No &quot;exports&quot; main defined in /app/node_modules/some-pkg/package.json
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Import only the entry points the package exports (check <code>exports</code> in node_modules/<pkg>/package.json), e.g. <code>import { v4 } from 'uuid'</code> instead of <code>require('uuid/v4')</code>. If the error is <code>No "exports" main defined</code>, the package is probably ESM-only: use <code>import</code> instead of <code>require()</code>. If it comes from a build tool, upgrade that tool.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A package can restrict which files consumers can load with an <code>exports</code> field:</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;some-pkg&quot;,
+  &quot;exports&quot;: {
+    &quot;.&quot;: { &quot;import&quot;: &quot;./dist/index.mjs&quot;, &quot;require&quot;: &quot;./dist/index.cjs&quot; },
+    &quot;./utils&quot;: &quot;./dist/utils.js&quot;
+  }
+}
+</code></pre>
+<p>With this, only <code>some-pkg</code> and <code>some-pkg/utils</code> can be imported. Anything else, like <code>some-pkg/lib/utils</code> or <code>some-pkg/package.json</code>, throws <code>ERR_PACKAGE_PATH_NOT_EXPORTED</code>, even though the file exists on disk.</p>
+<p>Look at the real map to see what's allowed:</p>
+<pre><code class="language-bash">cat node_modules/some-pkg/package.json
+</code></pre>
+<h2 id="cause-1-a-deep-import-into-package-internals">Cause 1: a deep import into package internals</h2>
+<p>Code (often copied from an old tutorial) imports an internal file. When the package added <code>exports</code> in a new major version, those paths stopped working.</p>
+<h2 id="fix-1">Fix 1</h2>
+<p>Use a public entry point. A classic example is <code>uuid</code>, which removed deep requires in version 8:</p>
+<pre><code class="language-js">// old
+const uuidv4 = require('uuid/v4');
+
+// current
+const { v4: uuidv4 } = require('uuid');
+// or
+import { v4 as uuidv4 } from 'uuid';
+</code></pre>
+<p>Check the package's README or changelog for the replacement. If you really need the old path, pin the previous major version in <code>package.json</code> until you can migrate.</p>
+<h2 id="cause-2-no-exports-main-defined-with-require">Cause 2: <code>No "exports" main defined</code> with <code>require()</code></h2>
+<p>The <code>exports</code> map only has an <code>import</code> condition, so the package is ESM-only and has no entry for <code>require()</code>:</p>
+<pre><code class="language-json">&quot;exports&quot;: { &quot;.&quot;: { &quot;import&quot;: &quot;./index.js&quot; } }
+</code></pre>
+<h2 id="fix-2">Fix 2</h2>
+<p>Load it as an ES module. In an ESM file (<code>.mjs</code> or <code>"type": "module"</code>):</p>
+<pre><code class="language-js">import pkg from 'some-pkg';
+</code></pre>
+<p>From CommonJS, use dynamic import:</p>
+<pre><code class="language-js">const { default: pkg } = await import('some-pkg');
+</code></pre>
+<p>Or install the last version that still shipped CommonJS. Many popular packages (<code>node-fetch</code> 3, <code>chalk</code> 5, <code>nanoid</code> 4 and others) went ESM-only in a major release, and their previous major still supports <code>require()</code>.</p>
+<h2 id="cause-3-an-old-build-tool-on-a-newer-package-or-node-version">Cause 3: an old build tool on a newer package or Node version</h2>
+<p>The error points inside <code>node_modules</code> of a bundler, loader or framework (e.g. an old webpack loader or <code>react-scripts</code> setup), which deep-imports a dependency that has since added <code>exports</code>.</p>
+<h2 id="fix-3">Fix 3</h2>
+<p>Upgrade the tool that does the import, not the package it imports:</p>
+<pre><code class="language-bash">npm ls some-pkg          # see who depends on it
+npm install tool-name@latest
+</code></pre>
+<p>If the tool can't be upgraded, an <code>overrides</code> entry in your <code>package.json</code> can pin the dependency to an older version that has no <code>exports</code> restriction:</p>
+<pre><code class="language-json">{ &quot;overrides&quot;: { &quot;some-pkg&quot;: &quot;1.2.3&quot; } }
+</code></pre>
+<p>Run <code>npm install</code> afterwards.</p>
+<h2 id="cause-4-typescript-resolves-differently-from-node">Cause 4: TypeScript resolves differently from Node</h2>
+<p>With <code>"moduleResolution": "node"</code> (node10), TypeScript ignores <code>exports</code>, so code that type-checks fails at runtime; with <code>NodeNext</code> or <code>Bundler</code>, TypeScript enforces the map at compile time too.</p>
+<h2 id="fix-4">Fix 4</h2>
+<p>Set <code>"moduleResolution": "NodeNext"</code> (Node projects) or <code>"Bundler"</code> (Vite/webpack projects) in <code>tsconfig.json</code> so the compiler reports invalid subpaths before you run the code.</p>
+<p class="upd">Last updated 2026-11-30.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-err-module-not-found/">Error [ERR_MODULE_NOT_FOUND]: Cannot find module</a></li><li><a href="/npm/node-err-require-esm/">Error [ERR_REQUIRE_ESM]: require() of ES Module not supported</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li><li><a href="/npm/node-err-invalid-arg-type-path-must-be-of-type-string/">TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined</a></li><li><a href="/npm/node-err-unknown-file-extension-ts/">TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension &quot;.ts&quot;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

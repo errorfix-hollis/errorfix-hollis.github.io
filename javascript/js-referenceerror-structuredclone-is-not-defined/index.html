@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReferenceError: structuredClone is not defined (JavaScript) — how to fix</title>
+<meta name="description" content="`structuredClone()` is a global for deep-copying values, but it&#x27;s missing in your runtime: Node.js older than 17, old browsers, or a test environment like Jest with jsdom that doesn&#x27;t provide it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-referenceerror-structuredclone-is-not-defined/">
+<meta property="og:title" content="ReferenceError: structuredClone is not defined (JavaScript) — how to fix"><meta property="og:description" content="`structuredClone()` is a global for deep-copying values, but it&#x27;s missing in your runtime: Node.js older than 17, old browsers, or a test environment like Jest with jsdom that doesn&#x27;t provide it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-referenceerror-structuredclone-is-not-defined/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ReferenceError: structuredClone is not defined (JavaScript) \u2014 how to fix", "description": "`structuredClone()` is a global for deep-copying values, but it's missing in your runtime: Node.js older than 17, old browsers, or a test environment like Jest with jsdom that doesn't provide it.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/javascript/js-referenceerror-structuredclone-is-not-defined/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "ReferenceError: structuredClone is not defined", "item": "https://errorfix-hollis.github.io/javascript/js-referenceerror-structuredclone-is-not-defined/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>ReferenceError: structuredClone is not defined (JavaScript) — how to fix</h1>
+<pre class="err"><code>ReferenceError: structuredClone is not defined
+    at deepCopy (src/utils.js:3:10)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Upgrade Node to 17+ (use a current LTS) and check <code>node -v</code> in CI. In Jest's jsdom environment, add a polyfill in a setup file, e.g. <code>import 'core-js/actual/structured-clone'</code> or <code>@ungap/structured-clone</code>. For plain JSON data, <code>JSON.parse(JSON.stringify(obj))</code> works as a fallback.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>structuredClone(value)</code> makes a deep copy of objects, arrays, <code>Map</code>, <code>Set</code>, <code>Date</code>, typed arrays and more, and handles circular references. It's a global provided by the runtime, not by the JavaScript language engine alone, so some environments don't have it:</p>
+<ul>
+<li>Node.js before 17.0</li>
+<li>browsers older than roughly 2022 releases (Chrome 98, Firefox 94, Safari 15.4)</li>
+<li>Jest tests running in the <code>jsdom</code> environment</li>
+<li>some other test or SSR environments that build their own global object</li>
+</ul>
+<p>Check where you are:</p>
+<pre><code class="language-bash">node -v
+node -e &quot;console.log(typeof structuredClone)&quot;   # &quot;function&quot; on Node 17+
+</code></pre>
+<h2 id="fix-1-upgrade-node">Fix 1: upgrade Node</h2>
+<p>If the error happens when running a script, server or build, upgrade to a current LTS:</p>
+<pre><code class="language-bash">nvm install --lts
+nvm use --lts
+</code></pre>
+<p>Then check the version used by CI, Docker (<code>FROM node:20</code> etc.) and your IDE's run configuration, because those often use a different Node than your terminal.</p>
+<h2 id="fix-2-jest-with-jsdom">Fix 2: Jest with jsdom</h2>
+<p><code>jest-environment-jsdom</code> replaces Node's globals with a browser-like window from jsdom, which doesn't implement <code>structuredClone</code>, so it fails even on Node 20. Add a polyfill in a setup file.</p>
+<p><code>jest.config.js</code>:</p>
+<pre><code class="language-js">module.exports = {
+  testEnvironment: 'jsdom',
+  setupFiles: ['&lt;rootDir&gt;/jest.setup.js'],
+};
+</code></pre>
+<p><code>jest.setup.js</code> with core-js:</p>
+<pre><code class="language-js">import 'core-js/actual/structured-clone';
+</code></pre>
+<p>or with <code>@ungap/structured-clone</code>:</p>
+<pre><code class="language-js">import structuredClone from '@ungap/structured-clone';
+
+if (!('structuredClone' in globalThis)) {
+  globalThis.structuredClone = structuredClone;
+}
+</code></pre>
+<p>Install the one you choose with <code>npm install -D core-js</code> or <code>npm install -D @ungap/structured-clone</code>.</p>
+<p>If the test doesn't need DOM APIs, switch that file to the Node environment instead with a docblock at the top:</p>
+<pre><code class="language-js">/**
+ * @jest-environment node
+ */
+</code></pre>
+<h2 id="fix-3-support-old-browsers">Fix 3: support old browsers</h2>
+<p>If you ship code to users on older browsers, either polyfill it (core-js via your Babel/bundler setup) or feature-detect:</p>
+<pre><code class="language-js">const clone = typeof structuredClone === 'function'
+  ? structuredClone
+  : (v) =&gt; JSON.parse(JSON.stringify(v));
+</code></pre>
+<p>The JSON fallback only works for plain data: it drops functions and <code>undefined</code>, turns <code>Date</code> into strings, loses <code>Map</code>/<code>Set</code>, and throws on circular references.</p>
+<h2 id="fix-4-lint-error-structuredclone-is-not-defined">Fix 4: lint error <code>'structuredClone' is not defined</code></h2>
+<p>ESLint's <code>no-undef</code> rule reports it when your config doesn't know the global. With flat config, add a recent version of the <code>globals</code> package:</p>
+<pre><code class="language-js">import globals from 'globals';
+
+export default [
+  { languageOptions: { globals: { ...globals.browser, ...globals.node } } },
+];
+</code></pre>
+<p>In TypeScript, <code>Cannot find name 'structuredClone'</code> means your <code>lib</code> or <code>@types/node</code> is too old. Update <code>@types/node</code> or include a recent <code>"lib"</code> such as <code>["ES2022", "DOM"]</code> in <code>tsconfig.json</code>.</p>
+<h2 id="things-structuredclone-cant-copy">Things structuredClone can't copy</h2>
+<p>Even where it exists, it throws <code>DataCloneError</code> for functions, DOM nodes and some class instances, and it doesn't keep prototypes (class instances become plain objects). For those, write a custom copy.</p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-referenceerror-is-not-defined/">ReferenceError: x is not defined</a></li><li><a href="/javascript/js-referenceerror-window-is-not-defined/">ReferenceError: window is not defined</a></li><li><a href="/javascript/js-typeerror-converting-circular-structure-to-json/">TypeError: Converting circular structure to JSON</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>failed to register layer (Docker) — how to fix</title>
+<meta name="description" content="Docker could not unpack a downloaded image layer into its storage directory. The text after the colon gives the real reason: most often no disk space (or inodes), otherwise a corrupted /var/lib/docker, a storage-driver problem, or files the filesystem can&#x27;t hold.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-failed-to-register-layer/">
+<meta property="og:title" content="failed to register layer (Docker) — how to fix"><meta property="og:description" content="Docker could not unpack a downloaded image layer into its storage directory. The text after the colon gives the real reason: most often no disk space (or inodes), otherwise a corrupted /var/lib/docker, a storage-driver problem, or files the filesystem can&#x27;t hold.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-failed-to-register-layer/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "failed to register layer (Docker) \u2014 how to fix", "description": "Docker could not unpack a downloaded image layer into its storage directory. The text after the colon gives the real reason: most often no disk space (or inodes), otherwise a corrupted /var/lib/docker, a storage-driver problem, or files the filesystem can't hold.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/docker/docker-failed-to-register-layer/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "failed to register layer", "item": "https://errorfix-hollis.github.io/docker/docker-failed-to-register-layer/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>failed to register layer (Docker) — how to fix</h1>
+<pre class="err"><code>failed to register layer: Error processing tar file(exit status 1): write /usr/lib/x86_64-linux-gnu/libLLVM.so: no space left on device
+failed to register layer: open /var/lib/docker/overlay2/.../committed: no such file or directory
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the end of the message. For <code>no space left on device</code>: <code>docker system df</code>, then <code>docker system prune -a</code> (and <code>docker builder prune</code>) or grow the disk/Docker Desktop disk image. For missing/corrupt layer files: <code>docker image rm</code> the image and pull again; if that fails, restart Docker, and as a last resort reset /var/lib/docker (deletes all images and containers).</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>docker pull</code> (or the pull step of <code>docker run</code> / <code>docker compose up</code> / a build's <code>FROM</code>) downloads each layer as a tarball and then <em>registers</em> it: extracts it into the storage driver directory, usually <code>/var/lib/docker/overlay2/</code>. <code>failed to register layer</code> means that extraction failed. The useful part is whatever follows it.</p>
+<h2 id="cause-1-no-space-left-on-device">Cause 1: no space left on device</h2>
+<p>The most common case, especially with large images (CUDA, ML, browsers). Layers are compressed during download and can be several times larger unpacked.</p>
+<pre><code class="language-bash">df -h /var/lib/docker
+df -i /var/lib/docker        # inodes can run out too
+docker system df
+</code></pre>
+<p>Free space:</p>
+<pre><code class="language-bash">docker container prune
+docker image prune -a        # removes all images not used by a container
+docker builder prune         # build cache
+docker system prune -a --volumes   # everything unused, including volumes: careful
+</code></pre>
+<p>On <strong>Docker Desktop</strong> (Mac/Windows) the limit is the virtual disk size, not your host disk. Increase it under Settings &gt; Resources, or prune as above.</p>
+<p>To move Docker's storage to a bigger disk on Linux, set <code>"data-root": "/mnt/bigdisk/docker"</code> in <code>/etc/docker/daemon.json</code>, then restart Docker (existing images stay in the old location unless you copy them).</p>
+<p>See also <a href="/docker/docker-no-space-left-on-device/">no space left on device</a>.</p>
+<h2 id="cause-2-corrupted-or-half-written-layer-data">Cause 2: corrupted or half-written layer data</h2>
+<p>Messages like <code>no such file or directory</code> for a path under <code>/var/lib/docker</code>, <code>unexpected EOF</code>, or a layer that "already exists" but is broken usually come from an interrupted pull, a crash, or a full disk during an earlier pull.</p>
+<pre><code class="language-bash">docker image rm &lt;image&gt;      # if a partial image is listed
+docker pull &lt;image&gt;
+</code></pre>
+<p>If it still fails, restart the daemon and retry:</p>
+<pre><code class="language-bash">sudo systemctl restart docker
+</code></pre>
+<p>Last resort, this <strong>deletes all images, containers and volumes</strong>:</p>
+<pre><code class="language-bash">sudo systemctl stop docker
+sudo rm -rf /var/lib/docker
+sudo systemctl start docker
+</code></pre>
+<p>On Docker Desktop, the equivalent is Troubleshoot &gt; Clean / Purge data.</p>
+<h2 id="cause-3-filesystem-or-storage-driver-limitations">Cause 3: filesystem or storage driver limitations</h2>
+<p><code>/var/lib/docker</code> on a filesystem that overlay2 does not support well (some network filesystems, or XFS without <code>ftype=1</code>) can produce extraction errors. Check:</p>
+<pre><code class="language-bash">docker info | grep -iE 'storage driver|backing filesystem|supports d_type'
+</code></pre>
+<p><code>Supports d_type: false</code> needs fixing: put <code>data-root</code> on ext4 or XFS created with <code>ftype=1</code>.</p>
+<h2 id="cause-4-rootless-docker-user-namespaces">Cause 4: rootless Docker / user namespaces</h2>
+<p>With rootless Docker or <code>userns-remap</code>, layers containing files with UIDs/GIDs outside your subordinate ID range fail with errors like <code>lchown ... invalid argument</code>. Give the user a large enough range in <code>/etc/subuid</code> and <code>/etc/subgid</code> (65536 IDs is the usual minimum), then restart the daemon.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-context-deadline-exceeded/">Error response from daemon: Get &quot;https://registry-1.docker.io/v2/&quot;: context deadline exceeded</a></li><li><a href="/docker/docker-manifest-unknown/">manifest unknown</a></li><li><a href="/docker/docker-no-space-left-on-device/">no space left on device (Docker)</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

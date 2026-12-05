@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NET::ERR_CERT_DATE_INVALID — how to fix</title>
+<meta name="description" content="The site&#x27;s TLS certificate is outside its validity period: either it has expired (or isn&#x27;t valid yet), or the clock on your device is wrong.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-net-err-cert-date-invalid/">
+<meta property="og:title" content="NET::ERR_CERT_DATE_INVALID — how to fix"><meta property="og:description" content="The site&#x27;s TLS certificate is outside its validity period: either it has expired (or isn&#x27;t valid yet), or the clock on your device is wrong.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-net-err-cert-date-invalid/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "NET::ERR_CERT_DATE_INVALID \u2014 how to fix", "description": "The site's TLS certificate is outside its validity period: either it has expired (or isn't valid yet), or the clock on your device is wrong.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/web/web-net-err-cert-date-invalid/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "NET::ERR_CERT_DATE_INVALID", "item": "https://errorfix-hollis.github.io/web/web-net-err-cert-date-invalid/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>NET::ERR_CERT_DATE_INVALID — how to fix</h1>
+<pre class="err"><code>Your connection is not private
+Attackers might be trying to steal your information from example.com (for example, passwords, messages, or credit cards).
+NET::ERR_CERT_DATE_INVALID
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Visitor: check your device's date, time and time zone and enable automatic time. Site owner: check the dates with <code>openssl s_client -connect example.com:443 -servername example.com &lt;/dev/null 2&gt;/dev/null | openssl x509 -noout -dates</code>, renew (<code>sudo certbot renew</code>), then reload the web server (<code>sudo systemctl reload nginx</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every TLS certificate has a <code>notBefore</code> and <code>notAfter</code> date. Chrome and Edge show <code>NET::ERR_CERT_DATE_INVALID</code> when the current time, as your computer sees it, is outside that range. Firefox shows <code>SEC_ERROR_EXPIRED_CERTIFICATE</code> for the same problem.</p>
+<p>So there are two possibilities: the certificate really is expired, or your clock is wrong. If only one site fails, suspect the certificate. If many sites (Google, YouTube...) fail at once, suspect your clock.</p>
+<h2 id="check-the-certificate-dates">Check the certificate dates</h2>
+<p>Click "Not secure" &gt; certificate details in the browser, or from a terminal:</p>
+<pre><code class="language-bash">echo | openssl s_client -connect example.com:443 -servername example.com 2&gt;/dev/null \
+  | openssl x509 -noout -subject -dates
+</code></pre>
+<pre><code>notBefore=Aug  1 00:00:00 2026 GMT
+notAfter=Oct 30 23:59:59 2026 GMT
+</code></pre>
+<p>Compare with <code>date -u</code>. <a href="/tools/unix-timestamp-converter/">Unix timestamp converter</a> helps when a tool shows epoch seconds.</p>
+<h2 id="fix-1-visitor-correct-the-system-clock">Fix 1 (visitor): correct the system clock</h2>
+<ul>
+<li><strong>Windows</strong>: Settings &gt; Time &amp; language &gt; Date &amp; time, turn on "Set time automatically" and "Set time zone automatically", then click "Sync now".</li>
+<li><strong>macOS</strong>: System Settings &gt; General &gt; Date &amp; Time, enable "Set time and date automatically".</li>
+<li><strong>Android / iOS</strong>: enable automatic date and time.</li>
+<li><strong>Linux</strong>:</li>
+</ul>
+<pre><code class="language-bash">timedatectl
+sudo timedatectl set-ntp true
+</code></pre>
+<p>A dead CMOS battery on an old PC resets the clock at every boot, so the error keeps coming back until the battery is replaced.</p>
+<h2 id="fix-2-site-owner-renew-the-certificate">Fix 2 (site owner): renew the certificate</h2>
+<p>With Let's Encrypt / certbot:</p>
+<pre><code class="language-bash">sudo certbot certificates          # shows expiry dates
+sudo certbot renew
+sudo systemctl reload nginx        # or apache2
+</code></pre>
+<p>If <code>renew</code> fails, run <code>sudo certbot renew --dry-run</code> to see why. Common reasons: port 80 is blocked by a firewall, the <code>/.well-known/acme-challenge/</code> path is redirected or proxied elsewhere, or DNS points to a different server.</p>
+<p>Make sure automatic renewal is active:</p>
+<pre><code class="language-bash">systemctl list-timers | grep certbot
+</code></pre>
+<h2 id="fix-3-site-owner-the-server-still-serves-the-old-certificate">Fix 3 (site owner): the server still serves the old certificate</h2>
+<p>You renewed, but browsers still see the old date:</p>
+<ul>
+<li>The web server was not reloaded. Reload nginx/Apache/HAProxy after renewal (certbot can do it with a deploy hook).</li>
+<li>The config points to an old copy. Use <code>/etc/letsencrypt/live/&lt;domain&gt;/fullchain.pem</code> and <code>privkey.pem</code>, not files copied elsewhere.</li>
+<li>A load balancer, CDN or another server in front (Cloudflare, AWS ELB, a Kubernetes ingress) has its own certificate. Renew it there.</li>
+<li>Several servers behind DNS: run the <code>openssl</code> check against each IP.</li>
+</ul>
+<pre><code class="language-bash">openssl s_client -connect 203.0.113.10:443 -servername example.com &lt;/dev/null 2&gt;/dev/null | openssl x509 -noout -dates
+</code></pre>
+<h2 id="fix-4-an-expired-root-or-intermediate-on-old-devices">Fix 4: an expired root or intermediate on old devices</h2>
+<p>If the site's certificate is valid but very old devices (outdated Android, old macOS/iOS, old Java) still complain, the problem can be an expired root or intermediate certificate in the device's trust store or in the chain your server sends. Update the device's OS/browser, and on the server serve the current chain from your CA (<code>fullchain.pem</code> for Let's Encrypt).</p>
+<h2 id="do-not-bypass-it">Do not bypass it</h2>
+<p>Clicking "Proceed anyway" or typing <code>thisisunsafe</code> hides the warning but not the problem. For an API client, don't disable verification (<code>curl -k</code>, <code>verify=False</code>); fix the certificate or the clock.</p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-x509-certificate-has-expired-or-is-not-yet-valid/">x509: certificate has expired or is not yet valid</a></li><li><a href="/web/web-err-cert-common-name-invalid/">NET::ERR_CERT_COMMON_NAME_INVALID</a></li><li><a href="/web/web-net-err-cert-authority-invalid/">NET::ERR_CERT_AUTHORITY_INVALID</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

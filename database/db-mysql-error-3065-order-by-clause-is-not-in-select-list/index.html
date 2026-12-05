@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 3065 (HY000): Expression #1 of ORDER BY clause is not in SELECT list ... this is incompatible with DISTINCT (MySQL) — how to fix</title>
+<meta name="description" content="You used SELECT DISTINCT and ORDER BY a column that isn&#x27;t selected. MySQL can&#x27;t know which of the duplicate rows&#x27; values to sort by, so it rejects the query.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-3065-order-by-clause-is-not-in-select-list/">
+<meta property="og:title" content="ERROR 3065 (HY000): Expression #1 of ORDER BY clause is not in SELECT list ... this is incompatible with DISTINCT (MySQL) — how to fix"><meta property="og:description" content="You used SELECT DISTINCT and ORDER BY a column that isn&#x27;t selected. MySQL can&#x27;t know which of the duplicate rows&#x27; values to sort by, so it rejects the query.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-3065-order-by-clause-is-not-in-select-list/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 3065 (HY000): Expression #1 of ORDER BY clause is not in SELECT list ... this is incompatible with DISTINCT (MySQL) \u2014 how to fix", "description": "You used SELECT DISTINCT and ORDER BY a column that isn't selected. MySQL can't know which of the duplicate rows' values to sort by, so it rejects the query.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-3065-order-by-clause-is-not-in-select-list/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 3065 (HY000): Expression #1 of ORDER BY clause is not in SELECT list ... this is incompatible with DISTINCT", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-3065-order-by-clause-is-not-in-select-list/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 3065 (HY000): Expression #1 of ORDER BY clause is not in SELECT list ... this is incompatible with DISTINCT (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 3065 (HY000): Expression #1 of ORDER BY clause is not in SELECT list, references column &#x27;shop.orders.created_at&#x27; which is not in SELECT list; this is incompatible with DISTINCT
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add the ORDER BY column to the SELECT list, or replace DISTINCT with GROUP BY and order by an aggregate: <code>SELECT customer_id FROM orders GROUP BY customer_id ORDER BY MAX(created_at) DESC;</code></p>
+<h2 id="what-it-means">What it means</h2>
+<pre><code class="language-sql">SELECT DISTINCT customer_id
+FROM orders
+ORDER BY created_at DESC;      -- ERROR 3065
+</code></pre>
+<p><code>DISTINCT</code> collapses many orders into one row per <code>customer_id</code>. Each collapsed row has many different <code>created_at</code> values, so "sort by created_at" is ambiguous. MySQL 5.7.5 and later reject it with the default SQL mode. PostgreSQL rejects the same query with <em>"for SELECT DISTINCT, ORDER BY expressions must appear in select list"</em>.</p>
+<p>Decide what you actually want to sort by, then use one of the fixes below.</p>
+<h2 id="fix-1-select-the-order-by-column-too">Fix 1: select the ORDER BY column too</h2>
+<p>If including it is fine (it doesn't break the uniqueness you want):</p>
+<pre><code class="language-sql">SELECT DISTINCT customer_id, created_at
+FROM orders
+ORDER BY created_at DESC;
+</code></pre>
+<p>Be aware this returns one row per <em>(customer_id, created_at)</em> pair, so customers can appear several times.</p>
+<h2 id="fix-2-group-by-with-an-aggregate-usual-answer">Fix 2: GROUP BY with an aggregate (usual answer)</h2>
+<p>"Distinct customers, most recent first":</p>
+<pre><code class="language-sql">SELECT customer_id, MAX(created_at) AS last_order
+FROM orders
+GROUP BY customer_id
+ORDER BY last_order DESC;
+</code></pre>
+<p>You don't have to return the aggregate:</p>
+<pre><code class="language-sql">SELECT customer_id
+FROM orders
+GROUP BY customer_id
+ORDER BY MAX(created_at) DESC;
+</code></pre>
+<p>Use <code>MIN()</code> for "first seen" order, <code>COUNT(*)</code> for "most orders" and so on.</p>
+<h2 id="fix-3-sort-by-an-expression-that-is-selected">Fix 3: sort by an expression that is selected</h2>
+<p>If the ORDER BY column is a function of selected columns, write the same expression in both places, or order by the alias:</p>
+<pre><code class="language-sql">SELECT DISTINCT LOWER(email) AS email_lc
+FROM users
+ORDER BY email_lc;
+</code></pre>
+<h2 id="fix-4-orms-and-query-builders">Fix 4: ORMs and query builders</h2>
+<p>Frameworks often add <code>DISTINCT</code> automatically (for joins or pagination) while keeping your <code>ORDER BY</code>. Typical cases:</p>
+<ul>
+<li>Laravel <code>-&gt;distinct()-&gt;orderBy('created_at')</code>: select the column, or switch to <code>groupBy</code> + <code>orderByRaw('MAX(created_at) DESC')</code>.</li>
+<li>Pagination helpers over joined collections: order by a column of the main table that is in the select list.</li>
+</ul>
+<p>Enable the general query log or print the generated SQL to see the real query.</p>
+<h2 id="dont-disable-the-sql-mode-as-a-fix">Don't disable the SQL mode as a fix</h2>
+<p>Changing <code>sql_mode</code> (for example removing <code>ONLY_FULL_GROUP_BY</code>) is often suggested for GROUP BY errors, but even where a looser mode lets a query like this run, MySQL picks an arbitrary row's value to sort by, so the order can be wrong or change between runs. Rewrite the query instead. The related GROUP BY error is explained in <a href="/database/db-mysql-error-1055-only-full-group-by/">ERROR 1055 only_full_group_by</a>.</p>
+<p>For checking long generated queries, paste them into the <a href="/tools/sql-formatter/">SQL formatter</a>.</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1054-unknown-column-in-field-list/">ERROR 1054 (42S22): Unknown column in &#x27;field list&#x27;</a></li><li><a href="/database/db-mysql-error-1055-only-full-group-by/">ERROR 1055 (42000): Expression #1 of SELECT list is not in GROUP BY clause ... incompatible with sql_mode=only_full_group_by</a></li><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

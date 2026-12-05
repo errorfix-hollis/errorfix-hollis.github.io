@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MongoServerError: bad auth : authentication failed — how to fix</title>
+<meta name="description" content="MongoDB rejected the username/password in your connection string. Usually the password has special characters that aren&#x27;t URL-encoded, the user is a different one (Atlas database user vs Atlas login), or authSource points at the wrong database.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-bad-auth-authentication-failed/">
+<meta property="og:title" content="MongoServerError: bad auth : authentication failed — how to fix"><meta property="og:description" content="MongoDB rejected the username/password in your connection string. Usually the password has special characters that aren&#x27;t URL-encoded, the user is a different one (Atlas database user vs Atlas login), or authSource points at the wrong database.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-bad-auth-authentication-failed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MongoServerError: bad auth : authentication failed \u2014 how to fix", "description": "MongoDB rejected the username/password in your connection string. Usually the password has special characters that aren't URL-encoded, the user is a different one (Atlas database user vs Atlas login), or authSource points at the wrong database.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/database/db-mongodb-bad-auth-authentication-failed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "MongoServerError: bad auth : authentication failed", "item": "https://errorfix-hollis.github.io/database/db-mongodb-bad-auth-authentication-failed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>MongoServerError: bad auth : authentication failed — how to fix</h1>
+<pre class="err"><code>MongoServerError: bad auth : authentication failed
+MongoServerError: Authentication failed.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> URL-encode the password in the URI (<code>p@ss</code> becomes <code>p%40ss</code>), use the Atlas <em>Database Access</em> user rather than your Atlas account login, and set <code>authSource</code> to the database where the user was created (often <code>?authSource=admin</code>). Test with <code>mongosh "mongodb+srv://user:ENCODED@cluster.example.net/"</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The client reached the server (so network and IP access are fine) but SCRAM authentication failed. <code>bad auth : authentication failed</code> is the wording MongoDB Atlas returns; self-hosted servers say <code>Authentication failed.</code> The server deliberately doesn't say <em>which</em> part was wrong, so check each of the causes below.</p>
+<h2 id="cause-1-special-characters-in-the-password-arent-encoded">Cause 1: special characters in the password aren't encoded</h2>
+<p>The connection string is a URI. Characters such as <code>@ : / ? # [ ] %</code> in the username or password break parsing, so the driver sends a truncated or different password.</p>
+<pre><code class="language-text">mongodb+srv://app:p@ss#1@cluster0.abcd.mongodb.net/shop     # wrong
+mongodb+srv://app:p%40ss%231@cluster0.abcd.mongodb.net/shop # right
+</code></pre>
+<p>Encode it in code instead of by hand:</p>
+<pre><code class="language-js">const uri = `mongodb+srv://${encodeURIComponent(user)}:${encodeURIComponent(pass)}@cluster0.abcd.mongodb.net/shop`;
+</code></pre>
+<pre><code class="language-python">from urllib.parse import quote_plus
+uri = f&quot;mongodb+srv://{quote_plus(user)}:{quote_plus(password)}@cluster0.abcd.mongodb.net/shop&quot;
+</code></pre>
+<p>The <a href="/tools/url-encode-decode/">URL encoder</a> does the same for a one-off test. Also check for a stray <code>&lt;</code> <code>&gt;</code> left over from Atlas's template <code>&lt;db_password&gt;</code>.</p>
+<h2 id="cause-2-wrong-user-atlas-account-vs-database-user">Cause 2: wrong user (Atlas account vs database user)</h2>
+<p>In Atlas, the email/password you log into the website with is <em>not</em> a database user. Create one under <strong>Security &gt; Database Access</strong> (Add New Database User), give it a role such as <code>readWrite</code> on your database, and use that username and password in the URI. Changes take a short while to deploy; wait until Atlas shows them as active.</p>
+<p>If you reset the password, update every place it's stored: <code>.env</code>, CI secrets, hosting provider environment variables. A stale environment variable is a very common cause after a reset.</p>
+<h2 id="cause-3-authsource-points-at-the-wrong-database">Cause 3: authSource points at the wrong database</h2>
+<p>Users belong to the database they were created in. Atlas users and most admin-created users live in <code>admin</code>. If your URI ends in <code>/shop</code>, many drivers use <code>shop</code> as the auth database unless told otherwise:</p>
+<pre><code class="language-text">mongodb://app:secret@db.example.com:27017/shop?authSource=admin
+</code></pre>
+<p>For a self-hosted server, check where the user is defined:</p>
+<pre><code class="language-javascript">// in mongosh, as an admin
+use admin
+db.getUsers()
+use shop
+db.getUsers()
+</code></pre>
+<p><code>mongodb+srv://</code> URIs for Atlas get <code>authSource=admin</code> from the DNS TXT record by default, so with Atlas this is rarely the issue unless you override it.</p>
+<h2 id="cause-4-the-env-value-isnt-what-you-think">Cause 4: the .env value isn't what you think</h2>
+<p>Quotes, trailing spaces or newlines end up in the password:</p>
+<pre><code class="language-bash">MONGODB_URI=&quot;mongodb+srv://app:secret@cluster0.abcd.mongodb.net/shop&quot;   # OK with dotenv
+MONGODB_URI=mongodb+srv://app:secret @cluster0...                       # broken
+</code></pre>
+<p>Log the parsed username and password length (not the password itself) to confirm what the app actually uses. A <code>$</code> in the password can also be expanded by the shell or by Docker Compose variable interpolation; escape it (<code>$$</code> in Compose files) or encode it.</p>
+<h2 id="cause-5-auth-enabled-but-the-user-was-never-created">Cause 5: auth enabled, but the user was never created</h2>
+<p>On a fresh self-hosted MongoDB with <code>security.authorization: enabled</code>, or a Docker container started with <code>MONGO_INITDB_ROOT_USERNAME</code>/<code>MONGO_INITDB_ROOT_PASSWORD</code>, the user only exists if init ran. The official image runs init only when the data directory is empty, so changing these variables later on an existing volume does nothing. Either create the user manually or, if the data is disposable, remove the volume and start again.</p>
+<h2 id="test-outside-your-app">Test outside your app</h2>
+<pre><code class="language-bash">mongosh &quot;mongodb+srv://cluster0.abcd.mongodb.net/&quot; --username app
+</code></pre>
+<p><code>mongosh</code> prompts for the password, avoiding all URI-encoding issues. If this works, the problem is how your app builds or loads the connection string.</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-postgres-password-authentication-failed/">FATAL: password authentication failed for user &quot;postgres&quot;</a></li><li><a href="/database/db-mongodb-server-selection-timed-out/">MongoServerSelectionError: Server selection timed out after 30000 ms</a></li><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-cant-connect-to-local-mysql-server-through-socket/">ERROR 2002 (HY000): Can&#x27;t connect to local MySQL server through socket &#x27;/var/run/mysqld/mysqld.sock&#x27; (2)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

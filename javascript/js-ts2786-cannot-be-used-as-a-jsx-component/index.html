@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2786: &#x27;X&#x27; cannot be used as a JSX component (TypeScript) — how to fix</title>
+<meta name="description" content="TypeScript does not accept the component&#x27;s type as a JSX element: it can return undefined, it is async, or two different versions of @types/react are installed.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2786-cannot-be-used-as-a-jsx-component/">
+<meta property="og:title" content="TS2786: &#x27;X&#x27; cannot be used as a JSX component (TypeScript) — how to fix"><meta property="og:description" content="TypeScript does not accept the component&#x27;s type as a JSX element: it can return undefined, it is async, or two different versions of @types/react are installed.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2786-cannot-be-used-as-a-jsx-component/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2786: 'X' cannot be used as a JSX component (TypeScript) \u2014 how to fix", "description": "TypeScript does not accept the component's type as a JSX element: it can return undefined, it is async, or two different versions of @types/react are installed.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/javascript/js-ts2786-cannot-be-used-as-a-jsx-component/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2786: 'X' cannot be used as a JSX component", "item": "https://errorfix-hollis.github.io/javascript/js-ts2786-cannot-be-used-as-a-jsx-component/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2786: &#x27;X&#x27; cannot be used as a JSX component (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS2786: &#x27;Header&#x27; cannot be used as a JSX component.
+  Its return type &#x27;Element | undefined&#x27; is not a valid JSX element.
+    Type &#x27;undefined&#x27; is not assignable to type &#x27;Element | null&#x27;.
+error TS2786: &#x27;Page&#x27; cannot be used as a JSX component.
+  Its return type &#x27;Promise&lt;Element&gt;&#x27; is not a valid JSX element.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make every code path return JSX or <code>null</code> (not undefined). If the message mentions two React types that look identical, dedupe @types/react: <code>npm ls @types/react</code>, then pin one version via <code>overrides</code> (npm) or <code>resolutions</code> (yarn). For async server components, upgrade TypeScript and @types/react.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When you write <code>&lt;Header /&gt;</code>, TypeScript checks that <code>Header</code> is a function or class whose return type is a valid JSX element (roughly <code>ReactNode</code>-compatible for newer setups, <code>JSX.Element | null</code> for older ones). If the return type, or the type of the component itself, doesn't fit, you get TS2786. Read the second line of the message: it says which part failed.</p>
+<h2 id="cause-1-a-code-path-returns-undefined">Cause 1: a code path returns undefined</h2>
+<pre><code class="language-tsx">function Header({ user }: { user?: User }) {
+  if (!user) return;          // returns undefined
+  return &lt;h1&gt;{user.name}&lt;/h1&gt;;
+}
+</code></pre>
+<p>Return <code>null</code> to render nothing:</p>
+<pre><code class="language-tsx">if (!user) return null;
+</code></pre>
+<p>Also check for a missing <code>return</code> in a <code>.map()</code> callback written with braces, or a function that ends without returning.</p>
+<h2 id="cause-2-two-versions-of-typesreact">Cause 2: two versions of @types/react</h2>
+<p>Messages like <em>"Type 'React.ReactNode' is not assignable to type 'React.ReactNode'"</em> or <em>"Type 'bigint' is not assignable to type 'ReactNode'"</em> mean two copies of the React types are installed (for example one pulled in by a component library) and they disagree.</p>
+<pre><code class="language-bash">npm ls @types/react
+</code></pre>
+<p>Force a single version in <code>package.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;overrides&quot;: {
+    &quot;@types/react&quot;: &quot;^18.3.0&quot;,
+    &quot;@types/react-dom&quot;: &quot;^18.3.0&quot;
+  }
+}
+</code></pre>
+<p>Yarn uses <code>"resolutions"</code> with the same shape; pnpm uses <code>"pnpm": { "overrides": { ... } }</code>. Then reinstall (<code>rm -rf node_modules package-lock.json &amp;&amp; npm install</code>). Keep <code>@types/react</code> on the same major version as <code>react</code>.</p>
+<h2 id="cause-3-async-server-components">Cause 3: async server components</h2>
+<pre><code class="language-tsx">export default async function Page() {
+  const data = await getData();
+  return &lt;main&gt;{data.title}&lt;/main&gt;;
+}
+</code></pre>
+<p>Older TypeScript/@types/react only allow components that return an element synchronously, so <code>Promise&lt;Element&gt;</code> fails. TypeScript 5.1 changed how JSX element types are checked so that libraries can allow this; update both:</p>
+<pre><code class="language-bash">npm install -D typescript@latest @types/react@latest @types/react-dom@latest
+</code></pre>
+<p>In VS Code, make sure the editor uses the workspace TypeScript version ("TypeScript: Select TypeScript Version").</p>
+<h2 id="cause-4-the-import-is-not-a-component">Cause 4: the import is not a component</h2>
+<p>Importing an object or module namespace instead of the component (wrong default vs named import) gives TS2786 or TS2604. Check the export:</p>
+<pre><code class="language-tsx">import { Header } from &quot;./Header&quot;;   // if Header.tsx uses `export function Header`
+import Header from &quot;./Header&quot;;       // if it uses `export default`
+</code></pre>
+<h2 id="cause-5-class-component-typing-from-a-library">Cause 5: class component typing from a library</h2>
+<p>Libraries built against old React types can declare class components that no longer match. Update the library, or as a temporary workaround wrap it:</p>
+<pre><code class="language-tsx">const SafeChart = Chart as unknown as React.FC&lt;ChartProps&gt;;
+</code></pre>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-element-type-is-invalid-expected-a-string/">Element type is invalid: expected a string (for built-in components) or a class/function (for composite components) but got: undefined</a></li><li><a href="/javascript/js-ts2322-type-is-not-assignable-to-type/">TS2322: Type &#x27;X&#x27; is not assignable to type &#x27;Y&#x27;</a></li><li><a href="/javascript/js-ts2741-property-is-missing-in-type-but-required-in-type/">Property &#x27;x&#x27; is missing in type &#x27;...&#x27; but required in type &#x27;...&#x27;. ts(2741)</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

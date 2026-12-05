@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>npm WARN old lockfile The package-lock.json file was created with an old version of npm — how to fix</title>
+<meta name="description" content="npm 7 and newer use lockfile version 2/3. Your package-lock.json is version 1 (written by npm 6 or older), so npm downloads extra metadata for every package and rewrites the lockfile.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-warn-old-lockfile/">
+<meta property="og:title" content="npm WARN old lockfile The package-lock.json file was created with an old version of npm — how to fix"><meta property="og:description" content="npm 7 and newer use lockfile version 2/3. Your package-lock.json is version 1 (written by npm 6 or older), so npm downloads extra metadata for every package and rewrites the lockfile.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-warn-old-lockfile/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "npm WARN old lockfile The package-lock.json file was created with an old version of npm \u2014 how to fix", "description": "npm 7 and newer use lockfile version 2/3. Your package-lock.json is version 1 (written by npm 6 or older), so npm downloads extra metadata for every package and rewrites the lockfile.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/npm/npm-warn-old-lockfile/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "npm WARN old lockfile The package-lock.json file was created with an old version of npm", "item": "https://errorfix-hollis.github.io/npm/npm-warn-old-lockfile/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>npm WARN old lockfile The package-lock.json file was created with an old version of npm — how to fix</h1>
+<pre class="err"><code>npm WARN old lockfile
+npm WARN old lockfile The package-lock.json file was created with an old version of npm,
+npm WARN old lockfile so supplemental metadata must be fetched from the registry.
+npm WARN old lockfile
+npm WARN old lockfile This is a one-time fix-up, please be patient...
+npm WARN old lockfile
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Let it finish once with <code>npm install</code>, then commit the updated package-lock.json (now lockfileVersion 2 or 3) so it never happens again. Make sure everyone and CI use npm 7+ (<code>npm -v</code>); an npm 6 user would downgrade the file again.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>This is a <strong>warning</strong>, not an error. npm 7 introduced a new lockfile format that stores more information per package. When it reads an old v1 lockfile (<code>"lockfileVersion": 1</code>), it fetches the missing metadata from the registry and upgrades the file.</p>
+<p>Check which format you have:</p>
+<pre><code class="language-bash">grep lockfileVersion package-lock.json
+npm -v
+</code></pre>
+<p>The fix-up can take a long time on big projects because it makes registry requests for many packages. If the install fails afterwards, the real error is further down in the output — not this warning.</p>
+<h2 id="fix-1-upgrade-the-lockfile-once-and-commit-it">Fix 1: upgrade the lockfile once and commit it</h2>
+<pre><code class="language-bash">npm install
+git diff --stat package-lock.json
+git add package-lock.json
+git commit -m &quot;Upgrade package-lock.json to npm 7+ format&quot;
+</code></pre>
+<p>Afterwards <code>lockfileVersion</code> is 2 or 3 and the warning is gone for everybody on npm 7+.</p>
+<p>If you want to rewrite only the lockfile without touching <code>node_modules</code>:</p>
+<pre><code class="language-bash">npm install --package-lock-only
+</code></pre>
+<h2 id="fix-2-stop-the-file-flipping-back-to-v1">Fix 2: stop the file flipping back to v1</h2>
+<p>If the warning keeps coming back, someone (or some CI job) still runs npm 6 and rewrites the lockfile in the old format. Align versions:</p>
+<pre><code class="language-bash">node -v &amp;&amp; npm -v
+npm install -g npm@latest      # or upgrade Node, which bundles a newer npm
+</code></pre>
+<p>You can make the requirement explicit in <code>package.json</code>:</p>
+<pre><code class="language-json">&quot;engines&quot;: {
+  &quot;node&quot;: &quot;&gt;=18&quot;,
+  &quot;npm&quot;: &quot;&gt;=7&quot;
+}
+</code></pre>
+<p>This documents the requirement for contributors; also pin the Node version in CI (for example with <code>actions/setup-node</code> and a <code>node-version</code>) so CI never runs npm 6. Engine mismatches in dependencies show up as the <a href="/npm/npm-warn-ebadengine-unsupported-engine/">EBADENGINE warning</a>.</p>
+<h2 id="fix-3-ci-with-npm-ci">Fix 3: CI with npm ci</h2>
+<p><code>npm ci</code> installs exactly what's in the lockfile and doesn't save changes, so with a v1 lockfile it repeats the slow fix-up <strong>on every run</strong>. Commit the upgraded lockfile (Fix 1) to make CI fast again.</p>
+<h2 id="fix-4-the-fix-up-hangs-or-fails">Fix 4: the fix-up hangs or fails</h2>
+<p>Because it talks to the registry for many packages, slow or blocked networks show up here:</p>
+<ul>
+<li>Behind a proxy or private registry, check <code>npm config get registry</code> and your proxy settings.</li>
+<li>Timeouts end in errors like <a href="/npm/npm-err-code-etimedout/">ETIMEDOUT</a> or <a href="/npm/npm-err-code-err-socket-timeout/">ERR_SOCKET_TIMEOUT</a>.</li>
+<li>As a last resort, regenerate the lockfile from scratch:</li>
+</ul>
+<pre><code class="language-bash">rm -rf node_modules package-lock.json
+npm install
+</code></pre>
+<p>Regenerating may move dependencies to newer versions allowed by your <code>package.json</code> ranges, so run your tests and review the diff before committing.</p>
+<h2 id="is-it-safe-to-ignore">Is it safe to ignore?</h2>
+<p>Yes, functionally. The warning only costs time. But a lockfile that is upgraded on every developer's machine and never committed causes noisy diffs and slow installs, so commit the new format once.</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/npm-eresolve-unable-to-resolve-dependency-tree/">npm ERR! code ERESOLVE unable to resolve dependency tree</a></li><li><a href="/npm/npm-warn-deprecated/">npm WARN deprecated &lt;package&gt;@&lt;version&gt;: &lt;message&gt;</a></li><li><a href="/npm/npm-warn-ebadengine-unsupported-engine/">npm WARN EBADENGINE Unsupported engine</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li><li><a href="/npm/node-err-invalid-arg-type-path-must-be-of-type-string/">TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

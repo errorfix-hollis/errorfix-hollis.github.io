@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error connecting to agent: No such file or directory (SSH) — how to fix</title>
+<meta name="description" content="ssh-add (or ssh with an agent) couldn&#x27;t reach ssh-agent. On Windows the OpenSSH Authentication Agent service isn&#x27;t running; on Linux/macOS SSH_AUTH_SOCK points at a socket that doesn&#x27;t exist or no agent was started.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-error-connecting-to-agent-no-such-file-or-directory/">
+<meta property="og:title" content="Error connecting to agent: No such file or directory (SSH) — how to fix"><meta property="og:description" content="ssh-add (or ssh with an agent) couldn&#x27;t reach ssh-agent. On Windows the OpenSSH Authentication Agent service isn&#x27;t running; on Linux/macOS SSH_AUTH_SOCK points at a socket that doesn&#x27;t exist or no agent was started.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-error-connecting-to-agent-no-such-file-or-directory/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error connecting to agent: No such file or directory (SSH) \u2014 how to fix", "description": "ssh-add (or ssh with an agent) couldn't reach ssh-agent. On Windows the OpenSSH Authentication Agent service isn't running; on Linux/macOS SSH_AUTH_SOCK points at a socket that doesn't exist or no agent was started.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/ssh/ssh-error-connecting-to-agent-no-such-file-or-directory/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "Error connecting to agent: No such file or directory", "item": "https://errorfix-hollis.github.io/ssh/ssh-error-connecting-to-agent-no-such-file-or-directory/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>Error connecting to agent: No such file or directory (SSH) — how to fix</h1>
+<pre class="err"><code>Error connecting to agent: No such file or directory
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Windows (admin PowerShell): <code>Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent</code>, then <code>ssh-add</code>. Linux/macOS: start an agent in the current shell with <code>eval "$(ssh-agent -s)"</code>, then <code>ssh-add ~/.ssh/id_ed25519</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ssh-add</code> talks to <code>ssh-agent</code> over a local socket (Linux/macOS) or a named pipe (Windows, <code>\\.\pipe\openssh-ssh-agent</code>). "No such file or directory" means that socket or pipe doesn't exist: no agent is listening where the client is looking. A variant, <code>Error connecting to agent: Connection refused</code>, means the socket file exists but the agent behind it is gone.</p>
+<p>The older message for the same problem is "Could not open a connection to your authentication agent", covered on <a href="/ssh/ssh-could-not-open-a-connection-to-your-authentication-agent/">its own page</a>.</p>
+<h2 id="fix-1-windows-start-the-openssh-authentication-agent-service">Fix 1: Windows, start the OpenSSH Authentication Agent service</h2>
+<p>This is the most common case. Windows ships the agent as a service that is disabled by default. In PowerShell <strong>as Administrator</strong>:</p>
+<pre><code class="language-powershell">Get-Service ssh-agent
+Get-Service ssh-agent | Set-Service -StartupType Automatic
+Start-Service ssh-agent
+</code></pre>
+<p>Then, in a normal PowerShell:</p>
+<pre><code class="language-powershell">ssh-add $env:USERPROFILE\.ssh\id_ed25519
+ssh-add -l
+</code></pre>
+<p>If <code>Get-Service ssh-agent</code> finds nothing, the OpenSSH Client optional feature isn't installed: Settings &gt; System &gt; Optional features &gt; OpenSSH Client.</p>
+<h2 id="fix-2-git-for-windows-using-the-wrong-ssh">Fix 2: Git for Windows using the wrong ssh</h2>
+<p>Git Bash ships its own OpenSSH, which uses a Unix-style socket, not the Windows service. If you started the Windows service but use Git Bash, either start an agent inside Git Bash:</p>
+<pre><code class="language-bash">eval &quot;$(ssh-agent -s)&quot;
+ssh-add ~/.ssh/id_ed25519
+</code></pre>
+<p>or make Git use the Windows OpenSSH (and its agent):</p>
+<pre><code class="language-bash">git config --global core.sshCommand &quot;C:/Windows/System32/OpenSSH/ssh.exe&quot;
+</code></pre>
+<h2 id="fix-3-linuxmacos-no-agent-in-this-shell">Fix 3: Linux/macOS, no agent in this shell</h2>
+<p><code>ssh-agent</code> prints environment variables but can't set them in your shell by itself. Run it through <code>eval</code>:</p>
+<pre><code class="language-bash">eval &quot;$(ssh-agent -s)&quot;
+ssh-add ~/.ssh/id_ed25519
+</code></pre>
+<p>Check what the client is looking at:</p>
+<pre><code class="language-bash">echo &quot;$SSH_AUTH_SOCK&quot;
+ls -l &quot;$SSH_AUTH_SOCK&quot;
+</code></pre>
+<p>Empty output or "No such file" confirms there's no agent here. Desktop sessions (GNOME, macOS) normally start one at login; plain SSH sessions, <code>sudo -i</code>, containers, cron and tmux sessions started earlier often don't have it.</p>
+<h2 id="fix-4-stale-ssh_auth_sock-in-tmux-or-screen">Fix 4: stale SSH_AUTH_SOCK in tmux or screen</h2>
+<p>A tmux session keeps the <code>SSH_AUTH_SOCK</code> value from when it was created. After you reconnect, the old socket is gone. Update the variable in the pane:</p>
+<pre><code class="language-bash">eval &quot;$(tmux show-environment -s SSH_AUTH_SOCK)&quot;
+</code></pre>
+<p>Or point a stable symlink at the current socket from <code>~/.ssh/rc</code> on the server and use that path in tmux.</p>
+<h2 id="fix-5-agent-forwarding-not-active">Fix 5: agent forwarding not active</h2>
+<p>If you expect a forwarded agent on a remote host, <code>SSH_AUTH_SOCK</code> there is only set when you connect with <code>ssh -A</code> (or <code>ForwardAgent yes</code> for that host) and the server allows <code>AllowAgentForwarding</code>. Reconnect with forwarding, and avoid <code>sudo</code> dropping the variable (<code>sudo -E</code> or <code>SSH_AUTH_SOCK</code> in <code>env_keep</code>).</p>
+<h2 id="start-the-agent-automatically">Start the agent automatically</h2>
+<p>On Linux, add to <code>~/.ssh/config</code> so keys are loaded into the agent on first use:</p>
+<pre><code class="language-text">Host *
+    AddKeysToAgent yes
+</code></pre>
+<p>On macOS, also add <code>UseKeychain yes</code> to store the passphrase in the keychain.</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-permission-denied-publickey/">git@github.com: Permission denied (publickey).</a></li><li><a href="/ssh/ssh-could-not-open-a-connection-to-your-authentication-agent/">Could not open a connection to your authentication agent.</a></li><li><a href="/ssh/ssh-permission-denied-publickey/">Permission denied (publickey)</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

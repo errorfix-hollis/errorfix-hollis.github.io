@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:5432 -&gt; 0.0.0.0:0 (Docker) — how to fix</title>
+<meta name="description" content="Docker Desktop couldn&#x27;t open the host port you published. On Windows the &#x27;forbidden by its access permissions&#x27; variant usually means the port is inside a range reserved by Hyper-V/WinNAT; &#x27;address already in use&#x27; means another program already listens on it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-ports-are-not-available/">
+<meta property="og:title" content="Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:5432 -&gt; 0.0.0.0:0 (Docker) — how to fix"><meta property="og:description" content="Docker Desktop couldn&#x27;t open the host port you published. On Windows the &#x27;forbidden by its access permissions&#x27; variant usually means the port is inside a range reserved by Hyper-V/WinNAT; &#x27;address already in use&#x27; means another program already listens on it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-ports-are-not-available/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:5432 -> 0.0.0.0:0 (Docker) \u2014 how to fix", "description": "Docker Desktop couldn't open the host port you published. On Windows the 'forbidden by its access permissions' variant usually means the port is inside a range reserved by Hyper-V/WinNAT; 'address already in use' means another program already listens on it.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/docker/docker-ports-are-not-available/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:5432 -> 0.0.0.0:0", "item": "https://errorfix-hollis.github.io/docker/docker-ports-are-not-available/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:5432 -&gt; 0.0.0.0:0 (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:5432 -&gt; 0.0.0.0:0: listen tcp 0.0.0.0:5432: bind: An attempt was made to access a socket in a way forbidden by its access permissions.
+Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:3000 -&gt; 0.0.0.0:0: listen tcp 0.0.0.0:3000: bind: address already in use
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Windows: run <code>netsh interface ipv4 show excludedportrange protocol=tcp</code>; if your port is listed, restart WinNAT in an admin terminal (<code>net stop winnat</code> then <code>net start winnat</code>) or publish a different host port (<code>-p 15432:5432</code>). 'address already in use': find the process with <code>netstat -ano | findstr :5432</code> (Windows) or <code>lsof -i :5432</code> (macOS) and stop it.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When you publish a port (<code>-p 5432:5432</code> or <code>ports:</code> in Compose), Docker Desktop has to listen on that port on your host. <em>Ports are not available</em> means that listen call failed. The text after <code>bind:</code> tells you why.</p>
+<p>If another <strong>container</strong> already uses the port, Docker usually reports <a href="/docker/docker-port-is-already-allocated/">port is already allocated</a> instead.</p>
+<h2 id="cause-1-windows-the-port-is-in-an-excluded-range">Cause 1 (Windows): the port is in an excluded range</h2>
+<p><code>An attempt was made to access a socket in a way forbidden by its access permissions</code> usually means Windows reserved the port. Hyper-V, WSL2 and WinNAT reserve blocks of ports at boot, and the blocks can land on common dev ports (3000, 5432, 8080...). Check in PowerShell or cmd:</p>
+<pre><code class="language-bat">netsh interface ipv4 show excludedportrange protocol=tcp
+</code></pre>
+<pre><code>Start Port    End Port
+----------    --------
+      5357        5357
+      5380        5479
+</code></pre>
+<p>If your port falls inside a range, restart WinNAT from an <strong>Administrator</strong> terminal, which frees its dynamic reservations:</p>
+<pre><code class="language-bat">net stop winnat
+docker start mycontainer
+net start winnat
+</code></pre>
+<p>Starting your container while WinNAT is stopped lets Docker take the port before the reservation comes back.</p>
+<p>Reservations can change on every reboot. To keep them away from your dev ports, you can move the dynamic port range (Admin terminal, then reboot):</p>
+<pre><code class="language-bat">netsh int ipv4 show dynamicport tcp
+netsh int ipv4 set dynamic tcp start=49152 num=16384
+</code></pre>
+<p>Or reserve your port for yourself so Hyper-V can't take it (run while the port is free):</p>
+<pre><code class="language-bat">netsh int ipv4 add excludedportrange protocol=tcp startport=5432 numberofports=1
+</code></pre>
+<h2 id="cause-2-another-program-is-listening-address-already-in-use">Cause 2: another program is listening (address already in use)</h2>
+<p>A local PostgreSQL, Node dev server, IIS or another tool holds the port.</p>
+<p>Windows:</p>
+<pre><code class="language-bat">netstat -ano | findstr :5432
+tasklist /FI &quot;PID eq 1234&quot;
+</code></pre>
+<p>macOS / Linux:</p>
+<pre><code class="language-bash">lsof -nP -iTCP:5432 -sTCP:LISTEN
+</code></pre>
+<p>Stop that service (e.g. <code>brew services stop postgresql</code>, or stop the Windows service in <em>services.msc</em>), or use another host port as in the next fix. On macOS, port 5000 and 7000 are commonly taken by the AirPlay Receiver (<em>System Settings → General → AirDrop &amp; Handoff</em>).</p>
+<h2 id="fix-3-just-map-a-different-host-port">Fix 3: just map a different host port</h2>
+<p>The container's internal port can stay the same; only the left side must be free:</p>
+<pre><code class="language-bash">docker run -p 15432:5432 postgres:16
+</code></pre>
+<pre><code class="language-yaml">services:
+  db:
+    image: postgres:16
+    ports:
+      - &quot;15432:5432&quot;
+</code></pre>
+<p>Connect to <code>localhost:15432</code> from the host. Other containers on the same Compose network still use <code>db:5432</code>. If you're converting a <code>docker run</code> command, the <a href="/tools/docker-run-to-compose/">docker run to Compose converter</a> keeps the mapping right.</p>
+<h2 id="fix-4-restart-docker-desktop">Fix 4: restart Docker Desktop</h2>
+<p>Stale port forwards from crashed containers can keep a port busy inside Docker Desktop's own proxy. Quit Docker Desktop fully, or on Windows run <code>wsl --shutdown</code>, then start it again.</p>
+<h2 id="check">Check</h2>
+<pre><code class="language-bash">docker ps --format &quot;table {{.Names}}\t{{.Ports}}&quot;
+</code></pre>
+<p>Your container should show <code>0.0.0.0:5432-&gt;5432/tcp</code> (or your new host port).</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-driver-failed-programming-external-connectivity/">driver failed programming external connectivity on endpoint</a></li><li><a href="/docker/docker-port-is-already-allocated/">Bind for 0.0.0.0:8080 failed: port is already allocated</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

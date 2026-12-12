@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sqlite3.OperationalError: attempt to write a readonly database — how to fix</title>
+<meta name="description" content="SQLite opened the database but can&#x27;t write to it. Usually the process user lacks write permission on the .db file or, just as often, on the directory that contains it (SQLite creates journal/WAL files there).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-sqlite-attempt-to-write-a-readonly-database/">
+<meta property="og:title" content="sqlite3.OperationalError: attempt to write a readonly database — how to fix"><meta property="og:description" content="SQLite opened the database but can&#x27;t write to it. Usually the process user lacks write permission on the .db file or, just as often, on the directory that contains it (SQLite creates journal/WAL files there).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-sqlite-attempt-to-write-a-readonly-database/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "sqlite3.OperationalError: attempt to write a readonly database \u2014 how to fix", "description": "SQLite opened the database but can't write to it. Usually the process user lacks write permission on the .db file or, just as often, on the directory that contains it (SQLite creates journal/WAL files there).", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/database/db-sqlite-attempt-to-write-a-readonly-database/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "sqlite3.OperationalError: attempt to write a readonly database", "item": "https://errorfix-hollis.github.io/database/db-sqlite-attempt-to-write-a-readonly-database/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>sqlite3.OperationalError: attempt to write a readonly database — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;app.py&quot;, line 9, in &lt;module&gt;
+    cur.execute(&quot;INSERT INTO users (name) VALUES (?)&quot;, (&quot;ana&quot;,))
+sqlite3.OperationalError: attempt to write a readonly database
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Give the user that runs the app write access to both the file and its folder: <code>sudo chown www-data:www-data /var/app/data /var/app/data/app.db &amp;&amp; chmod 775 /var/app/data &amp;&amp; chmod 664 /var/app/data/app.db</code>. Also check you didn't open it read-only (<code>?mode=ro</code>), and that the filesystem/volume isn't mounted read-only.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>SQLite is a file, so all access control is plain filesystem permissions. Writing needs:</p>
+<ol>
+<li>write permission on the database file, <strong>and</strong></li>
+<li>write permission on its <strong>directory</strong>, because SQLite creates a rollback journal (<code>app.db-journal</code>) or WAL files (<code>app.db-wal</code>, <code>app.db-shm</code>) next to it.</li>
+</ol>
+<p>If either is missing, opening succeeds (read is fine) but the first <code>INSERT</code>/<code>UPDATE</code>/<code>CREATE</code> fails with <code>SQLITE_READONLY</code>. Other drivers word it differently, e.g. PHP PDO: <code>SQLSTATE[HY000]: General error: 8 attempt to write a readonly database</code>.</p>
+<p>First, find out who the process runs as and what the permissions are:</p>
+<pre><code class="language-bash">ps -o user= -p &lt;PID&gt;               # or: whoami inside the app container
+ls -l /var/app/data/app.db
+ls -ld /var/app/data
+</code></pre>
+<p>Use the <a href="/tools/chmod-calculator/">chmod calculator</a> if you need to translate between <code>rw-rw-r--</code> and octal.</p>
+<h2 id="cause-1-web-server-user-cant-write-apache-nginx-php-fpm-gunicorn">Cause 1: web server user can't write (Apache, nginx + PHP-FPM, gunicorn)</h2>
+<p>You created the file as yourself; the app runs as <code>www-data</code> (Debian/Ubuntu), <code>apache</code> or <code>nginx</code>. Give that user the directory and the file:</p>
+<pre><code class="language-bash">sudo chown -R www-data:www-data /var/app/data
+sudo chmod 775 /var/app/data
+sudo chmod 664 /var/app/data/app.db
+</code></pre>
+<p>Keep the database in its own directory (not the web root), so you don't have to make your whole project writable.</p>
+<h2 id="cause-2-the-directory-isnt-writable">Cause 2: the directory isn't writable</h2>
+<pre><code class="language-bash">ls -ld .
+# drwxr-xr-x 2 root root 4096 ... .
+</code></pre>
+<p>Even if <code>app.db</code> itself is <code>666</code>, the journal can't be created. Fix the directory as in Cause 1.</p>
+<h2 id="cause-3-leftover-journalwal-files-owned-by-another-user">Cause 3: leftover journal/WAL files owned by another user</h2>
+<p>If you ran the app once with <code>sudo</code> or as a different user, <code>app.db-wal</code>, <code>app.db-shm</code> or <code>app.db-journal</code> may now belong to root:</p>
+<pre><code class="language-bash">ls -l /var/app/data/
+sudo chown www-data:www-data /var/app/data/app.db*
+</code></pre>
+<p>Don't delete a <code>-wal</code> file while the database might contain uncommitted changes in it; stop the app first and change ownership instead.</p>
+<h2 id="cause-4-docker-volume-ownership">Cause 4: Docker volume ownership</h2>
+<p>Bind-mounted host folders keep host UIDs. If the container runs as a non-root user (common in official images), it can't write to a root-owned folder:</p>
+<pre><code class="language-bash">docker exec -it app id                 # e.g. uid=1000
+sudo chown -R 1000:1000 ./data         # on the host
+</code></pre>
+<p>Or run the container with a matching user: <code>docker run --user "$(id -u):$(id -g)" ...</code>. Also check the mount isn't <code>:ro</code>.</p>
+<h2 id="cause-5-opened-read-only-on-purpose">Cause 5: opened read-only on purpose</h2>
+<pre><code class="language-python">sqlite3.connect(&quot;file:app.db?mode=ro&quot;, uri=True)   # read-only
+sqlite3.connect(&quot;app.db&quot;)                           # read-write
+</code></pre>
+<p>In SQLAlchemy, check the URL for <code>?mode=ro</code>; in other drivers look for a <code>readonly</code>/<code>OPEN_READONLY</code> flag.</p>
+<h2 id="cause-6-read-only-location">Cause 6: read-only location</h2>
+<p>The file lives somewhere that can't be written: a read-only filesystem, a mounted ISO, a serverless function bundle (only <code>/tmp</code> is writable on many platforms), or an app installed under <code>C:\Program Files</code> on Windows. Copy the database to a writable location (e.g. the user's data directory) on first start.</p>
+<h2 id="django-flask-specifics">Django / Flask specifics</h2>
+<p>Django's default <code>db.sqlite3</code> sits in the project directory, so that directory must be writable by the server user. After <code>python manage.py migrate</code> as your own user, fix ownership as in Cause 1 before starting the server under another user.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-sqlite-database-is-locked/">sqlite3.OperationalError: database is locked</a></li><li><a href="/database/db-sqlite-no-such-table/">sqlite3.OperationalError: no such table</a></li><li><a href="/linux/linux-read-only-file-system/">Read-only file system</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

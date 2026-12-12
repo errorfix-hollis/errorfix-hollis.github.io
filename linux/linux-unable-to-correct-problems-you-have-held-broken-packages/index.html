@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E: Unable to correct problems, you have held broken packages. (Linux) — how to fix</title>
+<meta name="description" content="apt cannot find a set of package versions that satisfies all dependencies. Despite the wording, it rarely means you put a hold on packages; it is usually mixed repositories, a PPA or .deb built for another release, or an incomplete upgrade.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-unable-to-correct-problems-you-have-held-broken-packages/">
+<meta property="og:title" content="E: Unable to correct problems, you have held broken packages. (Linux) — how to fix"><meta property="og:description" content="apt cannot find a set of package versions that satisfies all dependencies. Despite the wording, it rarely means you put a hold on packages; it is usually mixed repositories, a PPA or .deb built for another release, or an incomplete upgrade.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-unable-to-correct-problems-you-have-held-broken-packages/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "E: Unable to correct problems, you have held broken packages. (Linux) \u2014 how to fix", "description": "apt cannot find a set of package versions that satisfies all dependencies. Despite the wording, it rarely means you put a hold on packages; it is usually mixed repositories, a PPA or .deb built for another release, or an incomplete upgrade.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/linux/linux-unable-to-correct-problems-you-have-held-broken-packages/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "E: Unable to correct problems, you have held broken packages.", "item": "https://errorfix-hollis.github.io/linux/linux-unable-to-correct-problems-you-have-held-broken-packages/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>E: Unable to correct problems, you have held broken packages. (Linux) — how to fix</h1>
+<pre class="err"><code>Some packages could not be installed. This may mean that you have
+requested an impossible situation or if you are using the unstable
+distribution that some required packages have not yet been created
+or been moved out of Incoming.
+The following information may help to resolve the situation:
+
+The following packages have unmet dependencies:
+ foo : Depends: libbar (&gt;= 2.0) but 1.8-1 is to be installed
+E: Unable to correct problems, you have held broken packages.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the <code>unmet dependencies</code> lines above the error. Run <code>sudo apt update &amp;&amp; sudo apt --fix-broken install &amp;&amp; sudo apt full-upgrade</code>, check <code>apt-mark showhold</code>, and use <code>apt-cache policy &lt;dependency&gt;</code> to see which repository is offering the conflicting version. Remove PPAs/repos meant for another Ubuntu/Debian release.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>apt computed what it would need to install and found a conflict it can't resolve on its own. "Held broken packages" is apt's generic phrasing; the useful part is the <strong>unmet dependencies</strong> list just above it, for example:</p>
+<pre><code> foo : Depends: libbar (&gt;= 2.0) but 1.8-1 is to be installed
+</code></pre>
+<p>This says <code>foo</code> needs <code>libbar</code> 2.0 or newer, but the best version apt can get is 1.8-1. Your job is to find out why.</p>
+<h2 id="fix-1-refresh-and-finish-any-half-done-work">Fix 1: refresh and finish any half-done work</h2>
+<pre><code class="language-bash">sudo apt update
+sudo apt --fix-broken install
+sudo apt full-upgrade
+</code></pre>
+<p>An interrupted upgrade or stale package lists leaves the system with mismatched versions. After this, retry the install.</p>
+<h2 id="fix-2-check-for-actual-holds">Fix 2: check for actual holds</h2>
+<pre><code class="language-bash">apt-mark showhold
+</code></pre>
+<p>If a package in the dependency chain is listed, release it (if you don't need it pinned):</p>
+<pre><code class="language-bash">sudo apt-mark unhold libbar
+</code></pre>
+<p>Also look for pins in <code>/etc/apt/preferences</code> and <code>/etc/apt/preferences.d/</code>.</p>
+<h2 id="fix-3-find-which-repository-the-versions-come-from">Fix 3: find which repository the versions come from</h2>
+<pre><code class="language-bash">apt-cache policy libbar
+apt-cache policy foo
+</code></pre>
+<p>This lists every available version and its source. Typical findings:</p>
+<ul>
+<li><strong>A PPA or third-party repo for a different release.</strong> E.g. a <code>focal</code> repo on Ubuntu 22.04 (<code>jammy</code>), or a Debian repo added to Ubuntu. List them:</li>
+</ul>
+<p><code>bash
+  grep -r "^deb\|^Types\|^Suites" /etc/apt/sources.list /etc/apt/sources.list.d/</code></p>
+<p>Remove or fix the line, then <code>sudo apt update</code>.
+- <strong>A package from a newer repo already installed</strong>, pulling dependencies the main repo can't provide. Downgrade it to the distro version: <code>sudo apt install libbar=1.8-1</code>.
+- <strong>Missing repository components.</strong> Some dependencies live in <code>universe</code> on Ubuntu: <code>sudo add-apt-repository universe</code>.</p>
+<h2 id="fix-4-install-the-dependency-explicitly-to-see-the-real-conflict">Fix 4: install the dependency explicitly to see the real conflict</h2>
+<p>apt only shows the first level. Ask for the dependency directly to go one level deeper:</p>
+<pre><code class="language-bash">sudo apt install libbar
+</code></pre>
+<p>Repeat down the chain until you reach the package that conflicts or comes from the wrong place.</p>
+<h2 id="fix-5-let-aptitude-propose-a-solution">Fix 5: let aptitude propose a solution</h2>
+<p><code>aptitude</code> has a more flexible resolver and offers alternatives (including downgrades):</p>
+<pre><code class="language-bash">sudo apt install aptitude
+sudo aptitude install foo
+</code></pre>
+<p>Read the proposal carefully: the first one is often "don't install foo". Press <code>n</code> to see the next solution. Don't accept one that removes many packages you need.</p>
+<h2 id="fix-6-a-deb-built-for-another-release">Fix 6: a <code>.deb</code> built for another release</h2>
+<p>Downloaded <code>.deb</code> files (e.g. from a vendor website) may require library versions your release doesn't have. Install with apt so dependencies are resolved:</p>
+<pre><code class="language-bash">sudo apt install ./package.deb
+</code></pre>
+<p>If it still fails, get the build for your exact release (<code>lsb_release -a</code>), use the vendor's apt repository, or use a Snap/Flatpak/AppImage version instead.</p>
+<h2 id="avoid">Avoid</h2>
+<p>Don't force things with <code>dpkg --force-depends</code> or by deleting files under <code>/var/lib/dpkg</code>: it leaves apt in a broken state that blocks every future install.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-dpkg-returned-an-error-code-1/">E: Sub-process /usr/bin/dpkg returned an error code (1)</a></li><li><a href="/linux/linux-e-unable-to-locate-package/">E: Unable to locate package</a></li><li><a href="/linux/linux-package-has-no-installation-candidate/">E: Package &#x27;X&#x27; has no installation candidate</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

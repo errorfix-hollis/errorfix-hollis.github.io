@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Could not connect to Redis at 127.0.0.1:6379: Connection refused — how to fix</title>
+<meta name="description" content="Nothing is accepting connections at that host and port: Redis is not running, is listening on a different address/port, or (in Docker) the client is pointing at its own localhost.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-redis-could-not-connect-to-redis-connection-refused/">
+<meta property="og:title" content="Could not connect to Redis at 127.0.0.1:6379: Connection refused — how to fix"><meta property="og:description" content="Nothing is accepting connections at that host and port: Redis is not running, is listening on a different address/port, or (in Docker) the client is pointing at its own localhost.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-redis-could-not-connect-to-redis-connection-refused/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Could not connect to Redis at 127.0.0.1:6379: Connection refused \u2014 how to fix", "description": "Nothing is accepting connections at that host and port: Redis is not running, is listening on a different address/port, or (in Docker) the client is pointing at its own localhost.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/database/db-redis-could-not-connect-to-redis-connection-refused/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "Could not connect to Redis at 127.0.0.1:6379: Connection refused", "item": "https://errorfix-hollis.github.io/database/db-redis-could-not-connect-to-redis-connection-refused/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>Could not connect to Redis at 127.0.0.1:6379: Connection refused — how to fix</h1>
+<pre class="err"><code>Could not connect to Redis at 127.0.0.1:6379: Connection refused
+Error: connect ECONNREFUSED 127.0.0.1:6379
+redis.exceptions.ConnectionError: Error 111 connecting to localhost:6379. Connection refused.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Start Redis: <code>sudo systemctl start redis-server</code> (Debian/Ubuntu; <code>redis</code> on Fedora/RHEL) or <code>brew services start redis</code> on macOS, then test with <code>redis-cli ping</code> (expect PONG). In Docker Compose, connect to the service name (<code>redis://redis:6379</code>) instead of localhost.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>Connection refused</code> comes from the operating system: a TCP connection reached the host, but no process was listening on that port. It's not an authentication problem (that would be <code>NOAUTH</code> or <code>WRONGPASS</code>). The fix is either to start Redis or to point the client at the right address.</p>
+<h2 id="step-1-is-redis-running-and-on-which-port">Step 1: is Redis running and on which port?</h2>
+<pre><code class="language-bash">redis-cli ping                          # PONG if it works
+sudo ss -ltnp | grep redis              # what it listens on
+systemctl status redis-server           # Debian/Ubuntu
+systemctl status redis                  # Fedora/RHEL/Arch
+</code></pre>
+<h2 id="fix-1-start-and-enable-the-service">Fix 1: start (and enable) the service</h2>
+<pre><code class="language-bash"># Debian / Ubuntu
+sudo apt install redis-server
+sudo systemctl enable --now redis-server
+
+# Fedora / RHEL
+sudo systemctl enable --now redis
+
+# macOS (Homebrew)
+brew services start redis
+
+# quick, foreground, any OS
+redis-server
+</code></pre>
+<p>If the service fails to start, the reason is in the log: <code>journalctl -u redis-server -n 50</code> or <code>/var/log/redis/redis-server.log</code>. Common ones: a bad line in <code>redis.conf</code>, the port already in use, or no permission on the <code>dir</code> directory.</p>
+<h2 id="fix-2-docker-localhost-is-the-container-itself">Fix 2: Docker — localhost is the container itself</h2>
+<p>Inside a container, <code>127.0.0.1</code> means that container, not your host or the Redis container. In Docker Compose, use the service name:</p>
+<pre><code class="language-yaml">services:
+  app:
+    build: .
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - redis
+  redis:
+    image: redis:7
+</code></pre>
+<p>Running Redis in Docker and the app on the host? Publish the port: <code>docker run -d -p 6379:6379 redis:7</code>. App in a container, Redis on the host? On Docker Desktop use <code>host.docker.internal</code>; on Linux add <code>--add-host=host.docker.internal:host-gateway</code>.</p>
+<p><code>depends_on</code> only waits for the container to start, not for Redis to be ready, so add retry logic or a healthcheck with <code>redis-cli ping</code>.</p>
+<h2 id="fix-3-redis-listens-on-a-different-address">Fix 3: Redis listens on a different address</h2>
+<p>In <code>redis.conf</code> (often <code>/etc/redis/redis.conf</code>), <code>bind</code> and <code>port</code> decide where it listens. Connecting from another machine to a Redis bound to <code>127.0.0.1</code> gets refused. To accept remote clients:</p>
+<pre><code class="language-text">bind 0.0.0.0
+protected-mode yes
+requirepass a-long-random-password
+</code></pre>
+<p>Restart Redis and allow port 6379 only from trusted IPs in your firewall. Never expose Redis without a password to the internet.</p>
+<h2 id="fix-4-localhost-resolves-to-ipv6">Fix 4: localhost resolves to IPv6</h2>
+<p>Node.js 17+ can resolve <code>localhost</code> to <code>::1</code> first. If Redis listens only on IPv4, you'll see <code>connect ECONNREFUSED ::1:6379</code>. Use <code>127.0.0.1</code> explicitly in the URL:</p>
+<pre><code class="language-js">const redis = new Redis(&quot;redis://127.0.0.1:6379&quot;);
+</code></pre>
+<h2 id="fix-5-wrong-url-or-environment-variable">Fix 5: wrong URL or environment variable</h2>
+<p>Print the config your app actually uses. A missing <code>REDIS_URL</code> often makes libraries fall back to <code>localhost:6379</code>. Managed services (Upstash, ElastiCache, Redis Cloud) use a different host and port, and often require TLS (<code>rediss://</code>).</p>
+<h2 id="fix-6-wsl-and-windows">Fix 6: WSL and Windows</h2>
+<p>Redis installed inside WSL is reachable from Windows apps via <code>localhost</code> with default WSL settings, but only while the WSL distro is running and Redis is started in it (<code>sudo service redis-server start</code>).</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-redis-noauth-authentication-required/">NOAUTH Authentication required.</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

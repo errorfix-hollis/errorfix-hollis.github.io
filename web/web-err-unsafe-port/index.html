@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_UNSAFE_PORT — how to fix</title>
+<meta name="description" content="Chrome (and other Chromium browsers) refuse to connect to a set of ports reserved for non-HTTP services such as X11, SIP, IRC and mail. Your server is probably fine; the browser blocks the port before sending a request.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-unsafe-port/">
+<meta property="og:title" content="ERR_UNSAFE_PORT — how to fix"><meta property="og:description" content="Chrome (and other Chromium browsers) refuse to connect to a set of ports reserved for non-HTTP services such as X11, SIP, IRC and mail. Your server is probably fine; the browser blocks the port before sending a request.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-unsafe-port/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_UNSAFE_PORT \u2014 how to fix", "description": "Chrome (and other Chromium browsers) refuse to connect to a set of ports reserved for non-HTTP services such as X11, SIP, IRC and mail. Your server is probably fine; the browser blocks the port before sending a request.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/web/web-err-unsafe-port/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_UNSAFE_PORT", "item": "https://errorfix-hollis.github.io/web/web-err-unsafe-port/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_UNSAFE_PORT — how to fix</h1>
+<pre class="err"><code>This site can&#x27;t be reached
+The webpage at http://localhost:6000/ might be temporarily down or it may have moved permanently to a new web address.
+ERR_UNSAFE_PORT
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Move your dev server to a normal port such as 3000, 5173, 8000 or 8080. If you must use the port, start Chrome with <code>--explicitly-allowed-ports=6000</code> (comma-separated list). In Firefox the equivalent is the <code>network.security.ports.banned.override</code> pref in about:config.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Browsers keep a list of "restricted" ports and will not make HTTP requests to them, as a protection against cross-protocol attacks (a web page tricking your browser into sending data to an SMTP, IRC or X11 server). When you open a URL with such a port, Chrome stops immediately with <code>ERR_UNSAFE_PORT</code>. No request ever leaves the browser, so you won't see anything in your server logs.</p>
+<p>Firefox shows the same block as <strong>"This address is restricted"</strong>.</p>
+<p>You can confirm the server itself works with curl, which has no such list:</p>
+<pre><code class="language-bash">curl -i http://localhost:6000/
+</code></pre>
+<h2 id="ports-that-commonly-trigger-it">Ports that commonly trigger it</h2>
+<p>The full list is long and includes most well-known non-HTTP ports. Ones developers hit in practice:</p>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>Reserved for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6000</td>
+<td>X11</td>
+</tr>
+<tr>
+<td>6665-6669, 6697</td>
+<td>IRC</td>
+</tr>
+<tr>
+<td>5060, 5061</td>
+<td>SIP</td>
+</tr>
+<tr>
+<td>2049</td>
+<td>NFS</td>
+</tr>
+<tr>
+<td>10080</td>
+<td>Amanda backup (added to Chrome's list in 2021)</td>
+</tr>
+<tr>
+<td>21, 22, 25, 110, 143, 465, 587, 993, 995</td>
+<td>FTP, SSH, mail</td>
+</tr>
+</tbody>
+</table>
+<p>Ports 80, 443 and common dev ports (3000, 4200, 5000, 5173, 8000, 8080, 8443, 9000) are allowed.</p>
+<h2 id="fix-1-change-the-port-recommended">Fix 1: change the port (recommended)</h2>
+<p>Pick a normal port for your app or dev server. Examples:</p>
+<pre><code class="language-bash">PORT=3000 npm start                  # many Node apps / Create React App
+npx vite --port 5173
+python -m http.server 8000
+flask run --port 5001
+</code></pre>
+<p>For a Docker container, remap the host side only: <code>docker run -p 8080:6000 myimage</code>, then browse to <code>http://localhost:8080</code>.</p>
+<p>This also fixes the problem for everyone else who runs the project, which a browser flag won't.</p>
+<h2 id="fix-2-allow-the-port-in-chrome-edge">Fix 2: allow the port in Chrome / Edge</h2>
+<p>Start the browser with a command-line flag (close all its windows first, or it will reuse the running process):</p>
+<pre><code class="language-bash"># Linux
+google-chrome --explicitly-allowed-ports=6000,6666
+# macOS
+open -a &quot;Google Chrome&quot; --args --explicitly-allowed-ports=6000
+</code></pre>
+<p>On Windows, add the flag to the shortcut's <em>Target</em> field after <code>chrome.exe"</code>.</p>
+<h2 id="fix-3-allow-the-port-in-firefox">Fix 3: allow the port in Firefox</h2>
+<ol>
+<li>Open <code>about:config</code>.</li>
+<li>Create a <strong>String</strong> preference <code>network.security.ports.banned.override</code>.</li>
+<li>Set it to the port(s), e.g. <code>6000</code> or <code>6000,6666</code>.</li>
+</ol>
+<h2 id="fix-4-fetch-xhr-from-your-own-page">Fix 4: fetch() / XHR from your own page</h2>
+<p>If the error appears for a <code>fetch()</code> to an API on a restricted port, the same rule applies to page requests: the request fails with a network error (<code>TypeError: Failed to fetch</code> in the console). Move the API to an allowed port or put it behind a reverse proxy on 80/443.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/node-error-listen-eaddrinuse-address-already-in-use/">Error: listen EADDRINUSE: address already in use :::3000</a></li><li><a href="/web/web-err-address-unreachable/">ERR_ADDRESS_UNREACHABLE</a></li><li><a href="/web/web-err-connection-refused/">ERR_CONNECTION_REFUSED</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

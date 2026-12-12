@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E: dpkg was interrupted, you must manually run &#x27;sudo dpkg --configure -a&#x27; to correct the problem. (Linux) — how to fix</title>
+<meta name="description" content="A previous package install or upgrade stopped half-way (closed terminal, reboot, power loss, full disk, crashed script), leaving packages unpacked but not configured. apt refuses to do anything until dpkg finishes that work.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-dpkg-was-interrupted/">
+<meta property="og:title" content="E: dpkg was interrupted, you must manually run &#x27;sudo dpkg --configure -a&#x27; to correct the problem. (Linux) — how to fix"><meta property="og:description" content="A previous package install or upgrade stopped half-way (closed terminal, reboot, power loss, full disk, crashed script), leaving packages unpacked but not configured. apt refuses to do anything until dpkg finishes that work.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-dpkg-was-interrupted/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem. (Linux) \u2014 how to fix", "description": "A previous package install or upgrade stopped half-way (closed terminal, reboot, power loss, full disk, crashed script), leaving packages unpacked but not configured. apt refuses to do anything until dpkg finishes that work.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/linux/linux-dpkg-was-interrupted/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.", "item": "https://errorfix-hollis.github.io/linux/linux-dpkg-was-interrupted/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>E: dpkg was interrupted, you must manually run &#x27;sudo dpkg --configure -a&#x27; to correct the problem. (Linux) — how to fix</h1>
+<pre class="err"><code>E: dpkg was interrupted, you must manually run &#x27;sudo dpkg --configure -a&#x27; to correct the problem.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run exactly what it says: <code>sudo dpkg --configure -a</code>, then <code>sudo apt-get install -f</code> and <code>sudo apt-get update &amp;&amp; sudo apt-get upgrade</code>. If dpkg complains about a lock, find and wait for the other apt process. If a specific package's script keeps failing, read its error and fix or reinstall that package.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Installing a Debian package happens in two steps: <strong>unpack</strong> (files copied into place) and <strong>configure</strong> (post-install scripts run, services set up). dpkg records progress under <code>/var/lib/dpkg/</code>. If it's killed between the two, some packages are left "unpacked" or "half-configured" and the journal in <code>/var/lib/dpkg/updates/</code> is non-empty. apt sees this and stops with the message above.</p>
+<p>Typical triggers: closing the terminal or SSH session mid-upgrade, rebooting while unattended-upgrades was running, Ctrl+C during <code>apt upgrade</code>, the disk filling up, or a Docker build step being cancelled.</p>
+<h2 id="fix-1-let-dpkg-finish">Fix 1: let dpkg finish</h2>
+<pre><code class="language-bash">sudo dpkg --configure -a
+sudo apt-get install -f          # fix broken dependencies
+sudo apt-get update
+sudo apt-get upgrade
+</code></pre>
+<p><code>--configure -a</code> configures every unpacked-but-unconfigured package. It may ask the same config questions the original upgrade would have (e.g. whether to keep a modified config file). Answer them; the default keeps your current version.</p>
+<p>Run it over a stable session. On a remote server, use <code>tmux</code> or <code>screen</code> so a dropped connection doesn't interrupt it again.</p>
+<h2 id="fix-2-could-not-get-lock-varlibdpkglock-frontend">Fix 2: "Could not get lock /var/lib/dpkg/lock-frontend"</h2>
+<p>Another apt/dpkg process is running (often unattended-upgrades right after boot):</p>
+<pre><code class="language-bash">ps aux | grep -E 'apt|dpkg' | grep -v grep
+</code></pre>
+<p>Wait for it to finish, then rerun Fix 1. Don't delete lock files while a process holds them. See <a href="/linux/linux-could-not-get-lock-dpkg/">Could not get lock</a> for details.</p>
+<h2 id="fix-3-a-packages-script-fails-during-configure">Fix 3: a package's script fails during configure</h2>
+<p>If <code>dpkg --configure -a</code> ends with something like:</p>
+<pre><code>dpkg: error processing package foo (--configure):
+ installed foo package post-installation script subprocess returned error exit status 1
+Errors were encountered while processing:
+ foo
+</code></pre>
+<p>then dpkg is no longer "interrupted"; one package's script is failing. Read the lines above the error for the reason (a service that won't start, a missing file, bad config). Then:</p>
+<pre><code class="language-bash">sudo apt-get install --reinstall foo
+# or, if you don't need it:
+sudo apt-get remove --purge foo
+sudo dpkg --configure -a
+</code></pre>
+<p>For services, <code>journalctl -xe</code> or <code>systemctl status &lt;service&gt;</code> usually shows why the post-install restart failed.</p>
+<h2 id="fix-4-disk-full">Fix 4: disk full</h2>
+<p>An upgrade that ran out of space leaves dpkg in exactly this state. Check:</p>
+<pre><code class="language-bash">df -h / /boot /var
+</code></pre>
+<p>A full <code>/boot</code> from old kernels is common. Free space (e.g. <code>sudo apt-get clean</code>, remove old kernels carefully, clear logs), then rerun Fix 1.</p>
+<h2 id="last-resort-stuck-journal-files">Last resort: stuck journal files</h2>
+<p>If <code>dpkg --configure -a</code> itself errors on a corrupt entry in <code>/var/lib/dpkg/updates/</code>, some guides suggest moving those files aside. Only do this after the steps above fail, and make a backup first:</p>
+<pre><code class="language-bash">sudo mkdir -p /root/dpkg-updates-backup
+sudo mv /var/lib/dpkg/updates/* /root/dpkg-updates-backup/
+sudo dpkg --configure -a
+sudo apt-get install -f
+</code></pre>
+<p>Then reinstall any package that looks incomplete.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-could-not-get-lock-dpkg/">E: Could not get lock /var/lib/dpkg/lock-frontend</a></li><li><a href="/linux/linux-dpkg-returned-an-error-code-1/">E: Sub-process /usr/bin/dpkg returned an error code (1)</a></li><li><a href="/linux/linux-no-space-left-on-device/">No space left on device</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

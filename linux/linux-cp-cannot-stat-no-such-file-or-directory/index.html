@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cp: cannot stat &#x27;file&#x27;: No such file or directory (Linux) — how to fix</title>
+<meta name="description" content="cp could not find the source path you gave it. The file doesn&#x27;t exist relative to the current directory, a glob matched nothing, or quoting or a typo changed the path.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-cp-cannot-stat-no-such-file-or-directory/">
+<meta property="og:title" content="cp: cannot stat &#x27;file&#x27;: No such file or directory (Linux) — how to fix"><meta property="og:description" content="cp could not find the source path you gave it. The file doesn&#x27;t exist relative to the current directory, a glob matched nothing, or quoting or a typo changed the path.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-cp-cannot-stat-no-such-file-or-directory/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "cp: cannot stat 'file': No such file or directory (Linux) \u2014 how to fix", "description": "cp could not find the source path you gave it. The file doesn't exist relative to the current directory, a glob matched nothing, or quoting or a typo changed the path.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/linux/linux-cp-cannot-stat-no-such-file-or-directory/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "cp: cannot stat 'file': No such file or directory", "item": "https://errorfix-hollis.github.io/linux/linux-cp-cannot-stat-no-such-file-or-directory/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>cp: cannot stat &#x27;file&#x27;: No such file or directory (Linux) — how to fix</h1>
+<pre class="err"><code>cp: cannot stat &#x27;config/*.yml&#x27;: No such file or directory
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the source exists from where you run cp: <code>pwd; ls -la path/to/file</code>. Use an absolute path or <code>cd</code> first, don't quote globs (<code>cp config/*.yml dest/</code>, not <code>'config/*.yml'</code>), and use <code>cp -r dir/. dest/</code> to copy a directory's contents.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Before copying, <code>cp</code> calls <code>stat()</code> on each source to see what it is. "No such file or directory" (ENOENT) means that path doesn't exist <em>as written, from the current working directory</em>. The quoted name in the message is the exact path <code>cp</code> received, which is the best clue: if it still contains <code>*</code> or <code>~</code>, the shell didn't expand it.</p>
+<p><code>mv</code>, <code>rsync</code> and <code>install</code> print similar messages for the same reasons.</p>
+<h2 id="cause-1-wrong-working-directory">Cause 1: wrong working directory</h2>
+<p>Relative paths are relative to where the command runs, not where the script lives:</p>
+<pre><code class="language-bash">pwd
+ls -la config/app.yml
+</code></pre>
+<p>In scripts, resolve paths from the script's own location:</p>
+<pre><code class="language-bash">SCRIPT_DIR=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)&quot; &amp;&amp; pwd)&quot;
+cp &quot;$SCRIPT_DIR/config/app.yml&quot; /etc/myapp/
+</code></pre>
+<p>Cron jobs, systemd services and CI steps often start in a different directory (cron starts in the user's home). Use absolute paths there.</p>
+<h2 id="cause-2-the-glob-matched-nothing">Cause 2: the glob matched nothing</h2>
+<p>If no file matches <code>*.yml</code>, bash leaves the pattern as-is and <code>cp</code> looks for a file literally named <code>*.yml</code>:</p>
+<pre><code class="language-bash">cp build/*.js dist/
+# cp: cannot stat 'build/*.js': No such file or directory
+</code></pre>
+<p>Check what the glob matches with <code>ls build/*.js</code>. Maybe the build step didn't run, or files have another extension. In scripts you can skip safely when nothing matches:</p>
+<pre><code class="language-bash">shopt -s nullglob
+files=(build/*.js)
+(( ${#files[@]} )) &amp;&amp; cp &quot;${files[@]}&quot; dist/
+</code></pre>
+<h2 id="cause-3-quoting-stopped-expansion">Cause 3: quoting stopped expansion</h2>
+<p>Globs and <code>~</code> are not expanded inside quotes:</p>
+<pre><code class="language-bash">cp '~/notes.txt' /tmp/      # looks for a dir literally named &quot;~&quot;
+cp &quot;src/*.c&quot; out/           # looks for a file named &quot;*.c&quot;
+</code></pre>
+<p>Leave the wildcard and tilde outside quotes, and quote only the parts with spaces:</p>
+<pre><code class="language-bash">cp ~/notes.txt /tmp/
+cp &quot;My Files&quot;/*.c out/
+</code></pre>
+<h2 id="cause-4-spaces-or-hidden-characters-in-the-name">Cause 4: spaces or hidden characters in the name</h2>
+<p>An unquoted path with spaces is split into several arguments, each "not found":</p>
+<pre><code class="language-bash">cp My Report.pdf /tmp/          # cannot stat 'My' and 'Report.pdf'
+cp &quot;My Report.pdf&quot; /tmp/
+</code></pre>
+<p>Scripts edited on Windows can carry a trailing carriage return (<code>\r</code>) in a filename variable, so <code>file.txt\r</code> doesn't exist. <code>cat -A script.sh</code> shows <code>^M</code> at line ends; fix with <code>sed -i 's/\r$//' script.sh</code>. The <a href="/tools/line-ending-whitespace-inspector/">line ending inspector</a> shows the same thing in the browser.</p>
+<h2 id="cause-5-copying-a-directorys-contents">Cause 5: copying a directory's contents</h2>
+<pre><code class="language-bash">cp -r src/* dest/      # skips dotfiles; fails if src is empty
+cp -r src/. dest/      # copies everything, including hidden files
+</code></pre>
+<p><code>src/.</code> works even when <code>src</code> has only hidden files or is empty.</p>
+<h2 id="cause-6-case-and-typos">Cause 6: case and typos</h2>
+<p>Linux filesystems are case-sensitive: <code>Config.yml</code> and <code>config.yml</code> are different files. Use tab completion to build the path, or <code>find . -iname 'config.yml'</code> to locate it.</p>
+<h2 id="inside-docker-builds">Inside Docker builds</h2>
+<p>In a <code>Dockerfile</code>, <code>RUN cp</code> runs inside the image, where only files from earlier <code>COPY</code> steps exist. If the source should come from your machine, use <code>COPY</code> instead, and see the page on <a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found</a>.</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/linux/linux-command-not-found/">command not found</a></li><li><a href="/linux/linux-permission-denied-running-script/">bash: ./script.sh: Permission denied</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

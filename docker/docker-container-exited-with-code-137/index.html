@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Container exited with code 137 (Docker) — how to fix</title>
+<meta name="description" content="Exit code 137 is 128 + 9: the container&#x27;s main process was killed with SIGKILL. Either it ran out of memory and the kernel OOM killer stopped it, or Docker force-killed it because it didn&#x27;t stop within the timeout after SIGTERM.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-container-exited-with-code-137/">
+<meta property="og:title" content="Container exited with code 137 (Docker) — how to fix"><meta property="og:description" content="Exit code 137 is 128 + 9: the container&#x27;s main process was killed with SIGKILL. Either it ran out of memory and the kernel OOM killer stopped it, or Docker force-killed it because it didn&#x27;t stop within the timeout after SIGTERM.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-container-exited-with-code-137/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Container exited with code 137 (Docker) \u2014 how to fix", "description": "Exit code 137 is 128 + 9: the container's main process was killed with SIGKILL. Either it ran out of memory and the kernel OOM killer stopped it, or Docker force-killed it because it didn't stop within the timeout after SIGTERM.", "dateModified": "2026-11-30", "url": "https://errorfix-hollis.github.io/docker/docker-container-exited-with-code-137/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Container exited with code 137", "item": "https://errorfix-hollis.github.io/docker/docker-container-exited-with-code-137/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Container exited with code 137 (Docker) — how to fix</h1>
+<pre class="err"><code>my-app-1 exited with code 137
+CONTAINER ID   IMAGE    STATUS                       NAMES
+3f2a1b9c8d7e   my-app   Exited (137) 2 minutes ago   my-app
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>docker inspect -f '{{.State.OOMKilled}}' &lt;container&gt;</code>. If true, raise the memory limit (<code>docker run -m 2g</code>, <code>deploy.resources.limits.memory</code> in Compose, or Docker Desktop's memory setting) or reduce the app's memory use. If false and it happened on stop, make the app handle SIGTERM: use exec-form <code>CMD ["node", "server.js"]</code> or <code>docker run --init</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When a process is killed by a signal, its exit code is 128 + the signal number. 137 = 128 + 9, and signal 9 is <code>SIGKILL</code>, which can't be caught or ignored. Two things normally send it:</p>
+<ol>
+<li>The <strong>kernel OOM killer</strong>, when the container hits its memory limit (or the host/VM runs out of memory).</li>
+<li><strong>Docker itself</strong>, when <code>docker stop</code> / <code>docker compose down</code> sent <code>SIGTERM</code> and the process was still running after the grace period (10 seconds by default).</li>
+</ol>
+<p>Find out which:</p>
+<pre><code class="language-bash">docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' my-app
+</code></pre>
+<p><code>true 137</code> means out of memory. <code>false 137</code> usually means it was killed after a stop request (or by someone running <code>kill -9</code>).</p>
+<p>Related: exit code 143 = 128 + 15 (<code>SIGTERM</code>), meaning the process exited on the normal stop signal.</p>
+<h2 id="cause-1-out-of-memory">Cause 1: out of memory</h2>
+<p>The container has a memory limit (<code>-m</code>, Compose <code>mem_limit</code> / <code>deploy.resources.limits.memory</code>), or it has no limit but the host, or the Docker Desktop VM, has too little RAM.</p>
+<h2 id="fix-1">Fix 1</h2>
+<p>Watch usage while it runs:</p>
+<pre><code class="language-bash">docker stats my-app
+</code></pre>
+<p>Raise the limit if the app legitimately needs more:</p>
+<pre><code class="language-bash">docker run -m 2g my-app
+</code></pre>
+<pre><code class="language-yaml">services:
+  app:
+    image: my-app
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+</code></pre>
+<p>On Docker Desktop (macOS/Windows), all containers share one VM. Increase its memory in Settings, Resources. On WSL 2, memory is set in <code>%UserProfile%\.wslconfig</code>:</p>
+<pre><code class="language-ini">[wsl2]
+memory=8GB
+</code></pre>
+<p>On a Linux host, the kernel log confirms an OOM kill:</p>
+<pre><code class="language-bash">sudo dmesg -T | grep -i -E &quot;killed process|out of memory&quot;
+</code></pre>
+<p>Also make the runtime respect the limit. Node's heap size isn't always derived from the container limit, so cap it below the limit (<code>NODE_OPTIONS=--max-old-space-size=1536</code> for a 2 GB container). For Java, use a percentage-based heap such as <code>-XX:MaxRAMPercentage=75.0</code>.</p>
+<p>Builds can hit this too: <code>RUN npm run build</code> exiting with 137 means the build step ran out of memory. Give Docker more memory or reduce build parallelism.</p>
+<h2 id="cause-2-the-app-ignores-sigterm">Cause 2: the app ignores SIGTERM</h2>
+<p><code>docker stop</code> sends <code>SIGTERM</code> to PID 1 in the container. If PID 1 is a shell (shell-form <code>CMD npm start</code> runs <code>/bin/sh -c</code>), the signal often doesn't reach your app, nothing exits, and after 10 seconds Docker sends <code>SIGKILL</code>: exit 137 and a slow shutdown.</p>
+<h2 id="fix-2">Fix 2</h2>
+<p>Use exec form so your process is PID 1 and receives the signal:</p>
+<pre><code class="language-dockerfile">CMD [&quot;node&quot;, &quot;server.js&quot;]
+</code></pre>
+<p>If you need a wrapper script, end it with <code>exec</code> so the app replaces the shell:</p>
+<pre><code class="language-bash">#!/bin/sh
+# setup...
+exec node server.js
+</code></pre>
+<p>Or add a tiny init process that forwards signals:</p>
+<pre><code class="language-bash">docker run --init my-app
+</code></pre>
+<pre><code class="language-yaml">services:
+  app:
+    init: true
+</code></pre>
+<p>And handle the signal in the app, e.g. in Node:</p>
+<pre><code class="language-js">process.on('SIGTERM', () =&gt; server.close(() =&gt; process.exit(0)));
+</code></pre>
+<p>If shutdown genuinely needs longer, raise the grace period: <code>docker stop -t 30 my-app</code> or <code>stop_grace_period: 30s</code> in Compose.</p>
+<h2 id="cause-3-killed-from-outside">Cause 3: killed from outside</h2>
+<p>A health-check based restart, an orchestrator, a CI timeout or a manual <code>docker kill</code> / <code>kill -9</code> also produce 137. Check <code>docker events</code> and your orchestrator's logs for who issued the kill.</p>
+<p class="upd">Last updated 2026-11-30.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-no-space-left-on-device/">no space left on device (Docker)</a></li><li><a href="/kubernetes/k8s-oomkilled/">OOMKilled (exit code 137)</a></li><li><a href="/npm/node-javascript-heap-out-of-memory/">FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

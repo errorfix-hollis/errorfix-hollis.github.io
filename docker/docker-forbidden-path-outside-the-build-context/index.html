@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>COPY failed: forbidden path outside the build context (Docker) — how to fix</title>
+<meta name="description" content="A `COPY` or `ADD` in your Dockerfile points at a path outside the build context (for example `../shared`). Docker only sends the context directory to the builder, so it can&#x27;t reach parent folders.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-forbidden-path-outside-the-build-context/">
+<meta property="og:title" content="COPY failed: forbidden path outside the build context (Docker) — how to fix"><meta property="og:description" content="A `COPY` or `ADD` in your Dockerfile points at a path outside the build context (for example `../shared`). Docker only sends the context directory to the builder, so it can&#x27;t reach parent folders.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-forbidden-path-outside-the-build-context/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "COPY failed: forbidden path outside the build context (Docker) \u2014 how to fix", "description": "A `COPY` or `ADD` in your Dockerfile points at a path outside the build context (for example `../shared`). Docker only sends the context directory to the builder, so it can't reach parent folders.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/docker/docker-forbidden-path-outside-the-build-context/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "COPY failed: forbidden path outside the build context", "item": "https://errorfix-hollis.github.io/docker/docker-forbidden-path-outside-the-build-context/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>COPY failed: forbidden path outside the build context (Docker) — how to fix</h1>
+<pre class="err"><code>Step 4/7 : COPY ../shared /app/shared
+COPY failed: forbidden path outside the build context: ../shared ()
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Build from a higher directory and point at the Dockerfile with <code>-f</code>: <code>docker build -f app/Dockerfile .</code> and change the COPY to <code>COPY shared /app/shared</code>. In Compose set <code>context: ..</code> and <code>dockerfile: app/Dockerfile</code>. With BuildKit you can also pass an extra context: <code>docker build --build-context shared=../shared .</code> and <code>COPY --from=shared . /app/shared</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The last argument of <code>docker build</code> (often <code>.</code>) is the <strong>build context</strong>: the only files the builder can see. Paths in <code>COPY</code>/<code>ADD</code> are relative to the context, not to the Dockerfile, and they can't escape it with <code>../</code>.</p>
+<p>The classic builder reports <code>forbidden path outside the build context</code>. BuildKit (the default since Docker 23) treats <code>../</code> as the context root, so the same mistake usually shows up as <code>failed to compute cache key: ... not found</code> instead. The fixes below apply to both.</p>
+<p>Example monorepo:</p>
+<pre><code>repo/
+├── shared/
+└── app/
+    └── Dockerfile    # COPY ../shared /app/shared  &lt;- fails
+</code></pre>
+<h2 id="fix-1-use-a-higher-directory-as-context-and-f">Fix 1: use a higher directory as context and <code>-f</code></h2>
+<p>Run the build from <code>repo/</code>:</p>
+<pre><code class="language-bash">cd repo
+docker build -f app/Dockerfile -t app .
+</code></pre>
+<p>and make paths relative to <code>repo/</code>:</p>
+<pre><code class="language-dockerfile">COPY shared /app/shared
+COPY app/ /app/
+</code></pre>
+<p>Add a <code>.dockerignore</code> in <code>repo/</code> so you don't send <code>node_modules</code>, <code>.git</code> and other folders to the builder:</p>
+<pre><code>**/node_modules
+.git
+</code></pre>
+<p>With BuildKit, a <code>Dockerfile</code>-specific ignore file next to it (<code>app/Dockerfile.dockerignore</code>) is also supported.</p>
+<h2 id="fix-2-docker-compose">Fix 2: Docker Compose</h2>
+<pre><code class="language-yaml">services:
+  app:
+    build:
+      context: ..            # relative to the compose file
+      dockerfile: app/Dockerfile
+</code></pre>
+<p><code>dockerfile</code> is relative to <code>context</code>. Update the <code>COPY</code> paths the same way as in Fix 1.</p>
+<h2 id="fix-3-additional-build-contexts-buildkit">Fix 3: additional build contexts (BuildKit)</h2>
+<p>Keep <code>app/</code> as the main context and add the shared folder as a named context:</p>
+<pre><code class="language-bash">docker buildx build --build-context shared=../shared -t app app/
+</code></pre>
+<pre><code class="language-dockerfile"># syntax=docker/dockerfile:1
+COPY --from=shared . /app/shared
+</code></pre>
+<p>In Compose:</p>
+<pre><code class="language-yaml">services:
+  app:
+    build:
+      context: .
+      additional_contexts:
+        shared: ../shared
+</code></pre>
+<h2 id="fix-4-copy-the-files-in-before-building">Fix 4: copy the files in before building</h2>
+<p>For CI scripts, copying the needed files into the context first is simple and explicit:</p>
+<pre><code class="language-bash">cp -r ../shared ./shared
+docker build -t app .
+</code></pre>
+<p>Add <code>shared/</code> to <code>.gitignore</code> if it's only a build artifact.</p>
+<h2 id="symlinks-dont-help">Symlinks don't help</h2>
+<p>A symlink inside the context that points outside it (<code>app/shared -&gt; ../shared</code>) is copied as a link, not followed, so the files are missing in the image. Use one of the fixes above.</p>
+<h2 id="absolute-paths">Absolute paths</h2>
+<p><code>COPY /home/me/config.json /app/</code> doesn't read from your host's root either; a leading <code>/</code> still means the context root. Move the file into the context or use Fix 3.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-failed-to-compute-cache-key-not-found/">failed to compute cache key: failed to calculate checksum of ref: not found</a></li><li><a href="/docker/docker-failed-to-read-dockerfile/">failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-buildx-build-requires-exactly-1-argument/">ERROR: &quot;docker buildx build&quot; requires exactly 1 argument.</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

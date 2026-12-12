@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: variable might not have been initialized (Java) — how to fix</title>
+<meta name="description" content="javac found a path through your code where a local variable is read before any value was assigned to it. Local variables in Java have no default value, unlike fields.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-error-variable-might-not-have-been-initialized/">
+<meta property="og:title" content="error: variable might not have been initialized (Java) — how to fix"><meta property="og:description" content="javac found a path through your code where a local variable is read before any value was assigned to it. Local variables in Java have no default value, unlike fields.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-error-variable-might-not-have-been-initialized/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: variable might not have been initialized (Java) \u2014 how to fix", "description": "javac found a path through your code where a local variable is read before any value was assigned to it. Local variables in Java have no default value, unlike fields.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/java/java-error-variable-might-not-have-been-initialized/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "error: variable might not have been initialized", "item": "https://errorfix-hollis.github.io/java/java-error-variable-might-not-have-been-initialized/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>error: variable might not have been initialized (Java) — how to fix</h1>
+<pre class="err"><code>Main.java:9: error: variable result might not have been initialized
+        System.out.println(result);
+                           ^
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Assign the variable on every path before you use it: give it an initial value (<code>int result = 0;</code>), add an <code>else</code>/<code>default</code> branch that assigns it, or assign it in the <code>catch</code> block too. For <code>final</code> fields, assign them in every constructor.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Java requires <em>definite assignment</em>: the compiler must be able to prove that a local variable has a value at every point where it is read. Local variables do not get a default (<code>0</code>, <code>null</code>, <code>false</code>) the way fields do. If any path through <code>if</code>, <code>switch</code>, loops or <code>try</code> can reach the read without an assignment, compilation fails.</p>
+<pre><code class="language-java">int result;
+if (x &gt; 0) {
+    result = 1;
+}
+System.out.println(result);   // error: might not have been initialized
+</code></pre>
+<p>When <code>x &lt;= 0</code>, nothing assigns <code>result</code>.</p>
+<h2 id="fix-1-initialise-at-declaration">Fix 1: initialise at declaration</h2>
+<p>If there is a sensible default, set it:</p>
+<pre><code class="language-java">int result = 0;
+String name = null;
+</code></pre>
+<p>Only do this when the default is meaningful; otherwise you just hide the bug.</p>
+<h2 id="fix-2-cover-every-branch">Fix 2: cover every branch</h2>
+<pre><code class="language-java">int result;
+if (x &gt; 0) {
+    result = 1;
+} else {
+    result = -1;
+}
+</code></pre>
+<p>Note that <code>if (x &gt; 0) ... else if (x &lt;= 0) ...</code> still fails: the compiler does not evaluate conditions, so the final branch must be a plain <code>else</code>.</p>
+<p>For a <code>switch</code> statement, add a <code>default</code>:</p>
+<pre><code class="language-java">String label;
+switch (day) {
+    case 1: label = &quot;Mon&quot;; break;
+    case 2: label = &quot;Tue&quot;; break;
+    default: label = &quot;?&quot;;
+}
+</code></pre>
+<p>Since Java 14, a switch expression makes this impossible to forget:</p>
+<pre><code class="language-java">String label = switch (day) {
+    case 1 -&gt; &quot;Mon&quot;;
+    case 2 -&gt; &quot;Tue&quot;;
+    default -&gt; &quot;?&quot;;
+};
+</code></pre>
+<h2 id="fix-3-assignments-inside-try">Fix 3: assignments inside <code>try</code></h2>
+<pre><code class="language-java">int port;
+try {
+    port = Integer.parseInt(text);
+} catch (NumberFormatException e) {
+    System.err.println(&quot;bad port&quot;);
+}
+System.out.println(port);   // error: catch path leaves port unassigned
+</code></pre>
+<p>Assign in the <code>catch</code> too, or rethrow / return there:</p>
+<pre><code class="language-java">} catch (NumberFormatException e) {
+    port = 8080;
+}
+</code></pre>
+<h2 id="fix-4-assignment-only-inside-a-loop">Fix 4: assignment only inside a loop</h2>
+<p>The compiler assumes a <code>for</code>/<code>while</code> body might run zero times:</p>
+<pre><code class="language-java">String found;
+for (String s : list) {
+    if (s.startsWith(&quot;a&quot;)) { found = s; break; }
+}
+use(found);   // error
+</code></pre>
+<p>Initialise it (<code>String found = null;</code>) and handle the not-found case, or return from inside the loop.</p>
+<h2 id="fix-5-final-fields-and-constructors">Fix 5: <code>final</code> fields and constructors</h2>
+<p>For fields the related message is <code>variable x not initialized in the default constructor</code> or <code>variable x might not have been initialized</code> at the end of a constructor. Every constructor must assign each <code>final</code> field exactly once:</p>
+<pre><code class="language-java">class Server {
+    private final int port;
+    Server() { this(8080); }          // delegate so port is set
+    Server(int port) { this.port = port; }
+}
+</code></pre>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-error-cannot-find-symbol/">error: cannot find symbol</a></li><li><a href="/java/java-error-missing-return-statement/">error: missing return statement</a></li><li><a href="/java/java-error-unreachable-statement/">error: unreachable statement</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

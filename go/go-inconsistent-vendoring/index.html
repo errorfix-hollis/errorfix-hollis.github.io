@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>go: inconsistent vendoring — how to fix</title>
+<meta name="description" content="The project has a vendor/ directory, and its vendor/modules.txt no longer matches go.mod. Go uses vendor/ automatically, so any change to go.mod without re-vendoring triggers this.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-inconsistent-vendoring/">
+<meta property="og:title" content="go: inconsistent vendoring — how to fix"><meta property="og:description" content="The project has a vendor/ directory, and its vendor/modules.txt no longer matches go.mod. Go uses vendor/ automatically, so any change to go.mod without re-vendoring triggers this.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-inconsistent-vendoring/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "go: inconsistent vendoring \u2014 how to fix", "description": "The project has a vendor/ directory, and its vendor/modules.txt no longer matches go.mod. Go uses vendor/ automatically, so any change to go.mod without re-vendoring triggers this.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/go/go-inconsistent-vendoring/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "go: inconsistent vendoring", "item": "https://errorfix-hollis.github.io/go/go-inconsistent-vendoring/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>go: inconsistent vendoring — how to fix</h1>
+<pre class="err"><code>go: inconsistent vendoring in /home/me/app:
+	github.com/google/uuid@v1.6.0: is explicitly required in go.mod, but not marked as explicit in vendor/modules.txt
+	github.com/pkg/errors@v0.9.1: is marked as explicit in vendor/modules.txt, but not explicitly required in go.mod
+
+	To ignore the vendor directory, use -mod=readonly or -mod=mod.
+	To sync the vendor directory, run:
+		go mod vendor
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>go mod tidy &amp;&amp; go mod vendor</code> and commit the updated <code>vendor/</code>. If you don't want vendoring, delete the <code>vendor/</code> directory (or build with <code>-mod=mod</code>). In a Go workspace (<code>go.work</code>), use <code>go work vendor</code> instead.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When a module has a <code>vendor/</code> directory at its root and its <code>go.mod</code> declares Go 1.14 or later, the <code>go</code> command builds from <code>vendor/</code> by default (as if <code>-mod=vendor</code> were set). <code>vendor/modules.txt</code> records which module versions were vendored and which are direct requirements. Before building, Go checks that this file matches <code>go.mod</code>. If not, it stops with <code>inconsistent vendoring</code> and lists every mismatch.</p>
+<p>Typical triggers:</p>
+<ul>
+<li><code>go get</code> / editing <code>go.mod</code> without running <code>go mod vendor</code> afterwards</li>
+<li>a merge or rebase that updated <code>go.mod</code> but not <code>vendor/</code></li>
+<li>switching to a Go version that records <code>modules.txt</code> differently</li>
+<li><code>vendor/</code> listed in <code>.gitignore</code> partially, so only some files were committed</li>
+</ul>
+<h2 id="fix-1-re-vendor-keep-using-vendor">Fix 1: re-vendor (keep using vendor/)</h2>
+<pre><code class="language-bash">go mod tidy
+go mod vendor
+git add go.mod go.sum vendor
+git commit -m &quot;Re-vendor dependencies&quot;
+</code></pre>
+<p><code>go mod vendor</code> rewrites <code>vendor/</code> and <code>vendor/modules.txt</code> from <code>go.mod</code>. Make sure the Go version you run is the one the project uses (<code>go version</code>, and the <code>go</code>/<code>toolchain</code> lines in <code>go.mod</code>); a different version can produce a slightly different <code>modules.txt</code>.</p>
+<h2 id="fix-2-stop-using-vendor">Fix 2: stop using vendor/</h2>
+<p>If the project doesn't need vendoring, remove the directory and use the module cache:</p>
+<pre><code class="language-bash">rm -rf vendor
+go build ./...
+</code></pre>
+<p>Or keep the directory but ignore it for one command:</p>
+<pre><code class="language-bash">go build -mod=mod ./...
+GOFLAGS=-mod=mod go test ./...
+</code></pre>
+<p><code>-mod=mod</code> may update <code>go.mod</code>; <code>-mod=readonly</code> uses the module cache but fails if <code>go.mod</code> needs changes.</p>
+<h2 id="fix-3-go-workspaces">Fix 3: Go workspaces</h2>
+<p>With a <code>go.work</code> file, <code>go mod vendor</code> in a single module isn't enough. Since Go 1.22, vendor the whole workspace from its root:</p>
+<pre><code class="language-bash">go work sync
+go work vendor
+</code></pre>
+<p>This creates <code>vendor/</code> next to <code>go.work</code>. On older Go versions, workspaces don't support vendoring; delete stray <code>vendor/</code> directories or build with <code>GOWORK=off</code> inside one module.</p>
+<h2 id="fix-4-ci-and-docker-builds">Fix 4: CI and Docker builds</h2>
+<p>If it works locally but fails in CI, the CI checkout probably has a stale or partial <code>vendor/</code>:</p>
+<ul>
+<li>check <code>git status vendor/</code> locally and commit everything</li>
+<li>make sure <code>.dockerignore</code> doesn't exclude <code>vendor/</code> while <code>go.mod</code> still expects it, or vice versa</li>
+<li>add a check step so it can't drift again:</li>
+</ul>
+<pre><code class="language-bash">go mod vendor
+git diff --exit-code -- vendor go.mod go.sum
+</code></pre>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-missing-go-sum-entry/">missing go.sum entry for module providing package</a></li><li><a href="/go/go-no-required-module-provides-package/">no required module provides package</a></li><li><a href="/go/go-updates-to-go-mod-needed/">go: updates to go.mod needed; to update it: go mod tidy</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

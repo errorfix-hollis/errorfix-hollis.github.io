@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases (Kubernetes) — how to fix</title>
+<meta name="description" content="Helm found history for the release but no revision in the deployed state, usually because the first install failed, so it has nothing to upgrade from.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/">
+<meta property="og:title" content="Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases (Kubernetes) — how to fix"><meta property="og:description" content="Helm found history for the release but no revision in the deployed state, usually because the first install failed, so it has nothing to upgrade from.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: UPGRADE FAILED: \"myapp\" has no deployed releases (Kubernetes) \u2014 how to fix", "description": "Helm found history for the release but no revision in the deployed state, usually because the first install failed, so it has nothing to upgrade from.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Error: UPGRADE FAILED: \"myapp\" has no deployed releases", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Inspect with <code>helm history myapp -n myns</code> and <code>helm list -a -n myns</code>. If only failed revisions exist, remove them with <code>helm uninstall myapp -n myns</code> and install again. If an older revision was deployed, <code>helm rollback myapp &lt;REVISION&gt; -n myns</code> first. Use <code>--atomic</code> on install/upgrade so failed attempts roll back.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Helm 3 stores every revision of a release as a Secret in the release's namespace (<code>sh.helm.release.v1.&lt;name&gt;.v&lt;N&gt;</code>). An upgrade starts from the latest revision with status <code>deployed</code>. If every revision is <code>failed</code>, <code>superseded</code> without a deployed one, or the history was pruned, Helm refuses with this error.</p>
+<h2 id="step-1-look-at-the-history">Step 1: look at the history</h2>
+<pre><code class="language-bash">helm list -a -n myns              # -a shows failed/pending releases too
+helm history myapp -n myns
+kubectl get secrets -n myns -l owner=helm,name=myapp
+</code></pre>
+<p>Typical output when the first install failed:</p>
+<pre><code class="language-text">REVISION  STATUS   CHART          DESCRIPTION
+1         failed   myapp-1.0.0    Release &quot;myapp&quot; failed: timed out waiting for the condition
+</code></pre>
+<h2 id="fix-1-first-install-failed-uninstall-and-reinstall">Fix 1: first install failed — uninstall and reinstall</h2>
+<p>There's no good revision to keep, so start clean:</p>
+<pre><code class="language-bash">helm uninstall myapp -n myns
+helm install myapp ./chart -n myns
+</code></pre>
+<p>Before reinstalling, find out <em>why</em> it failed, or it will fail again: <code>kubectl get pods -n myns</code>, <code>kubectl describe pod ...</code>, and <code>kubectl get events -n myns --sort-by=.lastTimestamp</code>. Common reasons: image pull errors, failing readiness probes with <code>--wait</code>, a hook Job that never completes.</p>
+<p>If <code>helm uninstall</code> leaves resources behind (for example PVCs, or objects with <code>helm.sh/resource-policy: keep</code>), delete or reuse them deliberately.</p>
+<h2 id="fix-2-a-deployed-revision-exists-further-back">Fix 2: a deployed revision exists further back</h2>
+<p>If the history shows something like <code>3 deployed ... 4 failed ... 5 failed</code> but the deployed revision got lost to pruning or manual Secret deletion, roll back to the last good one you can see:</p>
+<pre><code class="language-bash">helm rollback myapp 3 -n myns
+helm upgrade myapp ./chart -n myns
+</code></pre>
+<h2 id="fix-3-wrong-namespace-or-kube-context">Fix 3: wrong namespace or kube context</h2>
+<p>Helm releases are namespaced. Running <code>helm upgrade</code> without <code>-n</code> uses the current context's namespace, which may hold a different (broken) release with the same name. Always pass <code>-n</code> and check <code>kubectl config current-context</code>.</p>
+<h2 id="fix-4-release-stuck-in-pending-state">Fix 4: release stuck in pending state</h2>
+<p>If the status is <code>pending-install</code> or <code>pending-upgrade</code> (a previous Helm process was killed), you'll usually see <code>another operation (install/upgrade/rollback) is in progress</code> instead. Roll back or uninstall as described on that page, then upgrade.</p>
+<h2 id="prevent-it-in-ci">Prevent it in CI</h2>
+<pre><code class="language-bash">helm upgrade --install myapp ./chart -n myns --create-namespace \
+  --atomic --timeout 10m
+</code></pre>
+<ul>
+<li><code>--install</code> creates the release if it doesn't exist.</li>
+<li><code>--atomic</code> rolls back (or uninstalls, on first install) when the operation fails, so you're not left with a release that has only failed revisions.</li>
+<li><code>--history-max</code> (default 10) limits stored revisions. Keep it high enough that a deployed revision stays in history.</li>
+</ul>
+<h2 id="last-resort-delete-the-release-secrets">Last resort: delete the release secrets</h2>
+<p>Deleting <code>sh.helm.release.v1.myapp.*</code> Secrets makes Helm forget the release while the Kubernetes objects stay. A fresh <code>helm install</code> then fails with "resource already exists ... invalid ownership metadata" unless you delete those objects or adopt them. Use <code>helm uninstall</code> instead whenever possible.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-error-from-server-alreadyexists/">Error from server (AlreadyExists): error when creating &quot;deploy.yaml&quot;: deployments.apps &quot;web&quot; already exists</a></li><li><a href="/kubernetes/k8s-helm-another-operation-is-in-progress/">Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress</a></li><li><a href="/kubernetes/k8s-helm-cannot-re-use-a-name-that-is-still-in-use/">Error: INSTALLATION FAILED: cannot re-use a name that is still in use</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

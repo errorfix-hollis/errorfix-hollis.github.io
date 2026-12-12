@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>channel 0: open failed: administratively prohibited: open failed (SSH) — how to fix</title>
+<meta name="description" content="The SSH server refused to open a forwarding channel (port forward, SOCKS proxy, ProxyJump or agent/X11 forwarding) because its configuration does not allow it, or the forwarding target could not be reached.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-channel-open-failed-administratively-prohibited/">
+<meta property="og:title" content="channel 0: open failed: administratively prohibited: open failed (SSH) — how to fix"><meta property="og:description" content="The SSH server refused to open a forwarding channel (port forward, SOCKS proxy, ProxyJump or agent/X11 forwarding) because its configuration does not allow it, or the forwarding target could not be reached.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-channel-open-failed-administratively-prohibited/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "channel 0: open failed: administratively prohibited: open failed (SSH) \u2014 how to fix", "description": "The SSH server refused to open a forwarding channel (port forward, SOCKS proxy, ProxyJump or agent/X11 forwarding) because its configuration does not allow it, or the forwarding target could not be reached.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/ssh/ssh-channel-open-failed-administratively-prohibited/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "channel 0: open failed: administratively prohibited: open failed", "item": "https://errorfix-hollis.github.io/ssh/ssh-channel-open-failed-administratively-prohibited/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>channel 0: open failed: administratively prohibited: open failed (SSH) — how to fix</h1>
+<pre class="err"><code>channel 2: open failed: administratively prohibited: open failed
+channel 3: open failed: connect failed: Connection refused
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On the server, allow forwarding in /etc/ssh/sshd_config (<code>AllowTcpForwarding yes</code>, and <code>PermitOpen any</code> if restricted), check <code>Match</code> blocks and <code>restrict</code>/<code>permitopen</code> options in authorized_keys, then <code>sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code> (or <code>sshd</code>). Also check the target host:port in your <code>-L</code>/<code>-J</code> is correct from the server's point of view.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Your SSH login worked, but when the client asked the server to open an extra <em>channel</em> (for <code>-L</code>, <code>-R</code>, <code>-D</code>, <code>-W</code>, <code>ProxyJump</code>, or agent/X11 forwarding), sshd said no. <code>administratively prohibited</code> is the reason code for "policy forbids this". The connection itself stays open; only the tunnel fails, often showing up when you use the forwarded port.</p>
+<p>A related message, <code>open failed: connect failed: Connection refused</code> (or <code>Name or service not known</code>), means forwarding is allowed but the server could not reach the target you named.</p>
+<h2 id="cause-1-tcp-forwarding-disabled-in-sshd_config">Cause 1: TCP forwarding disabled in sshd_config</h2>
+<p>Check the effective settings on the server:</p>
+<pre><code class="language-bash">sudo sshd -T | grep -Ei 'allowtcpforwarding|permitopen|allowagentforwarding|x11forwarding|disableforwarding'
+</code></pre>
+<p>If <code>allowtcpforwarding no</code>, <code>permitopen none</code> or <code>disableforwarding yes</code> appears, edit <code>/etc/ssh/sshd_config</code> (or a file in <code>/etc/ssh/sshd_config.d/</code>):</p>
+<pre><code>AllowTcpForwarding yes
+PermitOpen any
+</code></pre>
+<p><code>AllowTcpForwarding local</code> allows only <code>-L</code>/<code>-D</code>/<code>-W</code> style forwards, <code>remote</code> only <code>-R</code>. Look for <code>Match User</code>/<code>Match Group</code> blocks further down the file that override these values for your user.</p>
+<p>Validate and reload:</p>
+<pre><code class="language-bash">sudo sshd -t
+sudo systemctl reload ssh      # Debian/Ubuntu
+sudo systemctl reload sshd     # RHEL/Fedora/Arch
+</code></pre>
+<h2 id="cause-2-restrictions-in-authorized_keys">Cause 2: restrictions in authorized_keys</h2>
+<p>A key can be limited per-line in <code>~/.ssh/authorized_keys</code>:</p>
+<pre><code>restrict,command=&quot;/usr/bin/backup&quot; ssh-ed25519 AAAA... backup@host
+no-port-forwarding ssh-ed25519 AAAA... me@laptop
+permitopen=&quot;db.internal:5432&quot; ssh-ed25519 AAAA... me@laptop
+</code></pre>
+<p><code>restrict</code> and <code>no-port-forwarding</code> block all forwarding; <code>permitopen</code> only allows the listed destinations. Remove the option or add the destination you need (requires access to the server account).</p>
+<h2 id="cause-3-proxyjump-through-a-locked-down-bastion">Cause 3: ProxyJump through a locked-down bastion</h2>
+<p><code>ssh -J bastion target</code> uses a forwarding channel on the bastion. If the bastion has <code>AllowTcpForwarding no</code>, you get this error right after authenticating to the bastion. The bastion admin must allow forwarding (at least <code>local</code>), possibly with <code>PermitOpen</code> limited to the internal hosts.</p>
+<h2 id="cause-4-wrong-target-in-the-forward">Cause 4: wrong target in the forward</h2>
+<p>In <code>ssh -L 8080:localhost:80 server</code>, <code>localhost</code> is resolved <strong>on the server</strong>. If the service listens on another host or port, or only on an IPv6/other address, the server gets <code>connect failed</code>. Test from the server:</p>
+<pre><code class="language-bash">ssh server 'curl -sI http://localhost:80 | head -1'
+</code></pre>
+<p>Use the address the service really listens on (<code>ss -tlnp</code> on the server shows it).</p>
+<h2 id="cause-5-dns-or-socks-clients-asking-for-blocked-destinations">Cause 5: DNS or SOCKS clients asking for blocked destinations</h2>
+<p>With <code>ssh -D 1080</code>, each connection the browser makes opens a channel. If <code>PermitOpen</code> restricts destinations, sites not on the list fail with this message while others work.</p>
+<h2 id="debugging">Debugging</h2>
+<p>Run the client verbosely to see which channel request fails:</p>
+<pre><code class="language-bash">ssh -v -L 8080:localhost:80 user@server
+</code></pre>
+<p>On the server, <code>journalctl -u ssh</code> (or <code>-u sshd</code>) logs refused forwarding requests.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-connect-to-host-port-22-connection-refused/">ssh: connect to host port 22: Connection refused</a></li><li><a href="/ssh/ssh-connection-closed-by-remote-host/">Connection closed by remote host</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li><li><a href="/ssh/ssh-connect-to-host-no-route-to-host/">ssh: connect to host port 22: No route to host</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

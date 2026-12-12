@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>go: errors parsing go.mod: unknown directive: toolchain — how to fix</title>
+<meta name="description" content="The go.mod contains a toolchain line, which was added in Go 1.21, but the go command you&#x27;re running is older and doesn&#x27;t understand it. Upgrade Go to 1.21 or newer, or remove the line if the module really supports older Go.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-unknown-directive-toolchain/">
+<meta property="og:title" content="go: errors parsing go.mod: unknown directive: toolchain — how to fix"><meta property="og:description" content="The go.mod contains a toolchain line, which was added in Go 1.21, but the go command you&#x27;re running is older and doesn&#x27;t understand it. Upgrade Go to 1.21 or newer, or remove the line if the module really supports older Go.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-unknown-directive-toolchain/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "go: errors parsing go.mod: unknown directive: toolchain \u2014 how to fix", "description": "The go.mod contains a toolchain line, which was added in Go 1.21, but the go command you're running is older and doesn't understand it. Upgrade Go to 1.21 or newer, or remove the line if the module really supports older Go.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/go/go-unknown-directive-toolchain/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "go: errors parsing go.mod: unknown directive: toolchain", "item": "https://errorfix-hollis.github.io/go/go-unknown-directive-toolchain/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>go: errors parsing go.mod: unknown directive: toolchain — how to fix</h1>
+<pre class="err"><code>go: errors parsing go.mod:
+/home/me/project/go.mod:5: unknown directive: toolchain
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check <code>go version</code>. Upgrade to Go 1.21+ (in CI, use <code>actions/setup-go</code> with <code>go-version-file: go.mod</code>; in Docker, use a newer <code>golang:</code> image tag). If you must support older Go, delete the <code>toolchain go1.x.y</code> line from go.mod (and make the <code>go</code> line a two-part version like <code>go 1.20</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Go 1.21 added a <code>toolchain</code> directive to go.mod:</p>
+<pre><code class="language-text">module example.com/app
+
+go 1.21
+
+toolchain go1.22.3
+</code></pre>
+<p>It records the Go toolchain the module prefers. Go versions before 1.21 don't know this keyword and refuse to parse the file. So the error always means <strong>an older <code>go</code> binary is reading a go.mod written by a newer one.</strong></p>
+<p>Newer Go commands add the line by themselves, for example when <code>go get</code> or <code>go mod tidy</code> raises the <code>go</code> version, which is why it can show up without anyone editing go.mod by hand.</p>
+<pre><code class="language-bash">go version          # what is actually running
+which -a go         # is an old copy earlier in PATH?
+</code></pre>
+<h2 id="fix-1-upgrade-go-recommended">Fix 1: upgrade Go (recommended)</h2>
+<p>Install Go 1.21 or newer from go.dev/dl or your package manager. From 1.21 on, Go can also download the toolchain named in go.mod automatically (controlled by the <code>GOTOOLCHAIN</code> setting), so a 1.21+ binary handles newer modules on its own.</p>
+<p>If you upgraded but still see the error, an older <code>go</code> is earlier in your PATH, for example a distro package in <code>/usr/bin</code> next to <code>/usr/local/go/bin</code>. Fix PATH or remove the old one.</p>
+<h2 id="fix-2-ci-and-docker-images">Fix 2: CI and Docker images</h2>
+<p><strong>GitHub Actions:</strong> take the version from go.mod instead of hard-coding an old one:</p>
+<pre><code class="language-yaml">- uses: actions/setup-go@v5
+  with:
+    go-version-file: go.mod
+</code></pre>
+<p><strong>Docker:</strong> bump the base image:</p>
+<pre><code class="language-dockerfile">FROM golang:1.22 AS build
+</code></pre>
+<p>Also check other tools that bundle their own Go or read go.mod, such as linters and IDE plugins, and update them.</p>
+<h2 id="fix-3-keep-the-module-usable-on-older-go">Fix 3: keep the module usable on older Go</h2>
+<p>If you maintain a library that should still build with Go 1.20 or older, remove the directive and keep the <code>go</code> line in the old two-part form:</p>
+<pre><code class="language-text">module example.com/lib
+
+go 1.20
+</code></pre>
+<p>You can delete the line by hand, or with a 1.21+ toolchain run:</p>
+<pre><code class="language-bash">go mod edit -toolchain=none
+</code></pre>
+<p>Older Go also rejects three-part versions like <code>go 1.21.0</code> in the <code>go</code> line (see <a href="/go/go-invalid-go-version-must-match-format/">invalid go version: must match format</a>), so change both lines.</p>
+<p>Your CI should then test on the oldest Go you claim to support, because a newer <code>go mod tidy</code> will add the line again whenever it raises the <code>go</code> version.</p>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-invalid-go-version-must-match-format/">go: errors parsing go.mod: invalid go version: must match format 1.23</a></li><li><a href="/go/go-module-requires-go-running-go/">go: go.mod requires go &gt;= 1.xx (running go 1.yy; GOTOOLCHAIN=local)</a></li><li><a href="/go/go-updates-to-go-mod-needed/">go: updates to go.mod needed; to update it: go mod tidy</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

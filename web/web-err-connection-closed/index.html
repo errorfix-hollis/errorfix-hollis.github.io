@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_CONNECTION_CLOSED — how to fix</title>
+<meta name="description" content="Chrome connected to the server, but the connection was closed before any response arrived. The cause is either on your side (VPN, proxy, antivirus, firewall, broken network stack) or the server dropped the connection (TLS misconfigured, wrong port, overloaded).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-connection-closed/">
+<meta property="og:title" content="ERR_CONNECTION_CLOSED — how to fix"><meta property="og:description" content="Chrome connected to the server, but the connection was closed before any response arrived. The cause is either on your side (VPN, proxy, antivirus, firewall, broken network stack) or the server dropped the connection (TLS misconfigured, wrong port, overloaded).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-connection-closed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_CONNECTION_CLOSED \u2014 how to fix", "description": "Chrome connected to the server, but the connection was closed before any response arrived. The cause is either on your side (VPN, proxy, antivirus, firewall, broken network stack) or the server dropped the connection (TLS misconfigured, wrong port, overloaded).", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/web/web-err-connection-closed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_CONNECTION_CLOSED", "item": "https://errorfix-hollis.github.io/web/web-err-connection-closed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_CONNECTION_CLOSED — how to fix</h1>
+<pre class="err"><code>This site can&#x27;t be reached
+example.com unexpectedly closed the connection.
+ERR_CONNECTION_CLOSED
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check if other devices/networks can open the site. Locally: disable VPN/proxy and extensions, try Incognito, flush DNS and reset the network stack (Windows: <code>ipconfig /flushdns</code> and <code>netsh winsock reset</code>, then reboot). If it's your server, test with <code>curl -v https://example.com</code> and <code>openssl s_client -connect example.com:443 -servername example.com</code> and check the web server's error log.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The TCP connection was established, then closed by one side (or something in between) before the browser got an HTTP response. Compare:</p>
+<ul>
+<li><code>ERR_CONNECTION_REFUSED</code>: nothing is listening on the port</li>
+<li><code>ERR_CONNECTION_RESET</code>: the connection was reset abruptly (TCP RST)</li>
+<li><code>ERR_EMPTY_RESPONSE</code>: closed after the request was sent, with zero bytes back</li>
+<li><code>ERR_CONNECTION_CLOSED</code>: closed cleanly, often during the TLS handshake</li>
+</ul>
+<p>First decide whose problem it is: open the site on another device, on mobile data, or via <code>curl</code> from a server. If it only fails for you, it's local.</p>
+<h2 id="cause-1-vpn-proxy-or-security-software">Cause 1: VPN, proxy or security software</h2>
+<p>VPNs, corporate proxies, antivirus "web shields" and parental filters intercept connections and can close the ones they block or fail to inspect.</p>
+<p><strong>Fix:</strong></p>
+<ul>
+<li>Disconnect the VPN and test again.</li>
+<li>Chrome uses system proxy settings. Windows: Settings → Network &amp; internet → Proxy (turn off "Use a proxy server" if you don't need it). macOS: System Settings → Network → Details → Proxies.</li>
+<li>Temporarily disable antivirus HTTPS scanning or the firewall to test.</li>
+</ul>
+<h2 id="cause-2-browser-state-or-extensions">Cause 2: browser state or extensions</h2>
+<p>Try an Incognito window (extensions are off by default there). If it works, disable extensions one by one. Also clear the site's data: click the icon left of the address bar → Site settings → Clear data. <code>chrome://net-internals/#sockets</code> → "Flush socket pools" closes stale connections.</p>
+<h2 id="cause-3-broken-local-network-stack-or-dns">Cause 3: broken local network stack or DNS</h2>
+<p>Windows (Command Prompt as administrator):</p>
+<pre><code class="language-bat">ipconfig /flushdns
+netsh winsock reset
+netsh int ip reset
+</code></pre>
+<p>Reboot afterwards. On macOS flush the DNS cache:</p>
+<pre><code class="language-bash">sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+</code></pre>
+<p>Also try another DNS server (1.1.1.1 or 8.8.8.8), and restart your router. ISPs and networks that block a site sometimes close the connection instead of showing a block page.</p>
+<h2 id="cause-4-site-owners-tls-misconfiguration">Cause 4 (site owners): TLS misconfiguration</h2>
+<p>If the server closes connections during the handshake, all visitors are affected. Test:</p>
+<pre><code class="language-bash">curl -v https://example.com/
+openssl s_client -connect example.com:443 -servername example.com
+</code></pre>
+<p>Look for:</p>
+<ul>
+<li><strong>no certificate for that hostname (SNI):</strong> a server block or load balancer listener missing for the domain; some servers close the connection instead of serving a default certificate</li>
+<li><strong>HTTPS sent to an HTTP-only port</strong>, or a port that speaks another protocol</li>
+<li><strong>certificate or key files unreadable</strong> after renewal: check the web server's error log (<code>/var/log/nginx/error.log</code>) and reload the service</li>
+<li><strong>no protocol or cipher in common</strong> with the browser</li>
+</ul>
+<h2 id="cause-5-site-owners-the-server-drops-connections">Cause 5 (site owners): the server drops connections</h2>
+<p>Overloaded servers, connection limits, <code>fail2ban</code>/WAF rules that ban your IP, or a crashed upstream behind a proxy can all close connections. Check the server's logs, connection counts (<code>ss -s</code>), and whether your own IP has been banned (<code>sudo fail2ban-client status</code>).</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-connection-reset/">ERR_CONNECTION_RESET</a></li><li><a href="/web/web-err-empty-response/">ERR_EMPTY_RESPONSE</a></li><li><a href="/web/web-err-ssl-protocol-error/">ERR_SSL_PROTOCOL_ERROR</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

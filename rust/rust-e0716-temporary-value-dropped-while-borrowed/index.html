@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0716]: temporary value dropped while borrowed (Rust) — how to fix</title>
+<meta name="description" content="You took a reference into a value that was never stored in a variable, so it&#x27;s a temporary that gets dropped at the end of the statement. The reference is used later, after the temporary is gone.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0716-temporary-value-dropped-while-borrowed/">
+<meta property="og:title" content="error[E0716]: temporary value dropped while borrowed (Rust) — how to fix"><meta property="og:description" content="You took a reference into a value that was never stored in a variable, so it&#x27;s a temporary that gets dropped at the end of the statement. The reference is used later, after the temporary is gone.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0716-temporary-value-dropped-while-borrowed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0716]: temporary value dropped while borrowed (Rust) \u2014 how to fix", "description": "You took a reference into a value that was never stored in a variable, so it's a temporary that gets dropped at the end of the statement. The reference is used later, after the temporary is gone.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/rust/rust-e0716-temporary-value-dropped-while-borrowed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0716]: temporary value dropped while borrowed", "item": "https://errorfix-hollis.github.io/rust/rust-e0716-temporary-value-dropped-while-borrowed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0716]: temporary value dropped while borrowed (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0716]: temporary value dropped while borrowed
+ --&gt; src/main.rs:2:13
+  |
+2 |     let s = String::from(&quot;hello&quot;).as_str();
+  |             ^^^^^^^^^^^^^^^^^^^^^         - temporary value is freed at the end of this statement
+  |             |
+  |             creates a temporary value which is freed while still in use
+3 |     println!(&quot;{s}&quot;);
+  |               --- borrow later used here
+  |
+  = note: consider using a `let` binding to create a longer lived value
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Bind the temporary to its own variable first, then borrow from it: <code>let owned = String::from("hello"); let s = owned.as_str();</code>. Or keep the owned value instead of the reference (<code>let s = String::from("hello");</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>An expression like <code>String::from("hello")</code> produces a value. If you don't assign it to a variable, it's a <em>temporary</em>, and Rust drops it at the end of the enclosing statement (the <code>;</code>). Calling a method that returns a reference into it (<code>.as_str()</code>, <code>.as_slice()</code>, <code>.iter()</code>, <code>.lock().unwrap()</code>, <code>&amp;foo()[..]</code>) gives you a reference to something that's about to be freed. Using that reference on a later line is rejected with E0716.</p>
+<p>The compiler's note says it all: <em>consider using a <code>let</code> binding to create a longer lived value</em>.</p>
+<h2 id="fix-1-give-the-temporary-a-name">Fix 1: give the temporary a name</h2>
+<pre><code class="language-rust">// Error
+let s = String::from(&quot;hello&quot;).as_str();
+println!(&quot;{s}&quot;);
+
+// Fixed: the String lives as long as `owned`
+let owned = String::from(&quot;hello&quot;);
+let s = owned.as_str();
+println!(&quot;{s}&quot;);
+</code></pre>
+<p>Often you don't need the borrowed form at all; just keep the owned <code>String</code> and pass <code>&amp;owned</code> where a <code>&amp;str</code> is expected.</p>
+<h2 id="fix-2-method-chains-that-return-borrows">Fix 2: method chains that return borrows</h2>
+<p>Same pattern with paths, collections and formatting:</p>
+<pre><code class="language-rust">// Error: the PathBuf from join() is a temporary
+let p = std::env::current_dir().unwrap().join(&quot;data&quot;).as_path();
+
+// Fixed
+let dir = std::env::current_dir().unwrap().join(&quot;data&quot;);
+let p = dir.as_path();
+</code></pre>
+<pre><code class="language-rust">// Error: format! creates a temporary String
+let parts: Vec&lt;&amp;str&gt; = format!(&quot;{a},{b}&quot;).split(',').collect();  // error E0716
+// Fixed
+let joined = format!(&quot;{a},{b}&quot;);
+let parts: Vec&lt;&amp;str&gt; = joined.split(',').collect();
+</code></pre>
+<h2 id="fix-3-mutex-and-refcell-guards">Fix 3: Mutex and RefCell guards</h2>
+<pre><code class="language-rust">// Error: the guard from lock() is dropped at the end of the statement
+let v = data.lock().unwrap().get(0);
+
+// Fixed: keep the guard alive while you use the reference
+let guard = data.lock().unwrap();
+let v = guard.get(0);
+
+// Or copy/clone the value out so you don't need the guard
+let v = data.lock().unwrap().get(0).cloned();
+</code></pre>
+<p>Keep the guard's scope short (a block <code>{ ... }</code>) so you don't hold the lock longer than needed.</p>
+<h2 id="fix-4-struct-fields-holding-references">Fix 4: struct fields holding references</h2>
+<pre><code class="language-rust">struct Config&lt;'a&gt; { name: &amp;'a str }
+
+// Error: the String is a temporary
+let cfg = Config { name: &amp;std::env::var(&quot;NAME&quot;).unwrap() };
+use_config(&amp;cfg);
+</code></pre>
+<p>Either bind the <code>String</code> first, or make the field owned (<code>name: String</code>), which is usually simpler for config-like structs.</p>
+<h2 id="temporary-lifetime-extension">Temporary lifetime extension</h2>
+<p>Rust does extend a temporary's life in a few direct cases, e.g. <code>let s = &amp;String::from("x");</code> compiles, because the <code>&amp;</code> is applied directly in the <code>let</code>. Extension does not apply when the reference comes back from a <em>method call</em> on the temporary (<code>.as_str()</code>, <code>.split()</code>, <code>.get()</code>), which is why those error. When in doubt, add a <code>let</code>.</p>
+<h2 id="related">Related</h2>
+<p>If the reference outlives a <em>named</em> variable (e.g. it escapes a block), you get <a href="/rust/rust-e0597-borrowed-value-does-not-live-long-enough/">E0597 borrowed value does not live long enough</a> instead.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-e0515-cannot-return-reference-to-local-variable/">error[E0515]: cannot return reference to local variable</a></li><li><a href="/rust/rust-e0597-borrowed-value-does-not-live-long-enough/">error[E0597]: `x` does not live long enough</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

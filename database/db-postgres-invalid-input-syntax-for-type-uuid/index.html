@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: invalid input syntax for type uuid (PostgreSQL) — how to fix</title>
+<meta name="description" content="Postgres tried to convert a string that is not a valid UUID (often an empty string, &quot;undefined&quot;, &quot;null&quot; or a numeric id) into a uuid value. Validate or convert the value before it reaches the query.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-uuid/">
+<meta property="og:title" content="ERROR: invalid input syntax for type uuid (PostgreSQL) — how to fix"><meta property="og:description" content="Postgres tried to convert a string that is not a valid UUID (often an empty string, &quot;undefined&quot;, &quot;null&quot; or a numeric id) into a uuid value. Validate or convert the value before it reaches the query.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-uuid/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: invalid input syntax for type uuid (PostgreSQL) \u2014 how to fix", "description": "Postgres tried to convert a string that is not a valid UUID (often an empty string, \"undefined\", \"null\" or a numeric id) into a uuid value. Validate or convert the value before it reaches the query.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-uuid/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: invalid input syntax for type uuid", "item": "https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-uuid/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: invalid input syntax for type uuid (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  invalid input syntax for type uuid: &quot;undefined&quot;
+SQL state: 22P02
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Look at the value in quotes in the message. <code>""</code> -&gt; send NULL instead (<code>NULLIF(col, '')::uuid</code> in SQL); <code>"undefined"</code>/<code>"null"</code> -&gt; the app passed a missing variable, fix the route/param; a number like <code>"42"</code> -&gt; you're querying a uuid column with an integer id. Validate input with a UUID regex and return 400/404 instead of a 500.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Columns of type <code>uuid</code> accept only the canonical form (<code>a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11</code>) and a few accepted variants (uppercase, no hyphens, braces). Anything else fails with SQLSTATE <code>22P02</code> (invalid_text_representation). The text in quotes is the exact value Postgres received, and it usually tells you the cause directly.</p>
+<h2 id="cause-1-undefined-or-null-from-the-application">Cause 1: <code>"undefined"</code> or <code>"null"</code> from the application</h2>
+<p>A JavaScript variable that was <code>undefined</code> or <code>null</code> got converted to the string <code>"undefined"</code> / <code>"null"</code> - typically a route parameter or query string:</p>
+<pre><code class="language-js">// GET /users/undefined  because the frontend built the URL before the id loaded
+app.get(&quot;/users/:id&quot;, async (req, res) =&gt; {
+  const { rows } = await pool.query(&quot;SELECT * FROM users WHERE id = $1&quot;, [req.params.id]);
+});
+</code></pre>
+<p>Fix the caller (don't request until the id exists), and validate on the server:</p>
+<pre><code class="language-js">const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: &quot;Not found&quot; });
+</code></pre>
+<p>Watch for route ordering too: <code>/users/:id</code> declared before <code>/users/me</code> makes <code>"me"</code> hit the uuid query.</p>
+<h2 id="cause-2-empty-string">Cause 2: empty string <code>""</code></h2>
+<p>Forms and CSV imports send empty strings for "no value". A uuid column can't hold <code>''</code>; use NULL:</p>
+<pre><code class="language-sql">INSERT INTO orders (id, coupon_id) VALUES ($1, NULLIF($2, '')::uuid);
+</code></pre>
+<p>In application code convert <code>""</code> to <code>null</code> before saving.</p>
+<h2 id="cause-3-integer-ids-against-a-uuid-column">Cause 3: integer ids against a uuid column</h2>
+<p><code>"42"</code> in the message means code still uses old numeric ids (or the wrong column) after a migration to uuid keys. Query by the right column, or compare as text if you really need to:</p>
+<pre><code class="language-sql">SELECT * FROM users WHERE legacy_id = 42;
+</code></pre>
+<h2 id="cause-4-bulk-data-with-bad-values">Cause 4: bulk data with bad values</h2>
+<p>Find invalid rows in a text column before casting it (e.g. in a migration <code>ALTER COLUMN ... TYPE uuid USING col::uuid</code>):</p>
+<pre><code class="language-sql">SELECT id, ref
+FROM staging
+WHERE ref !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+</code></pre>
+<p>On PostgreSQL 16+ you can also use <code>pg_input_is_valid(ref, 'uuid')</code>.</p>
+<p>Fix or NULL those rows, then run the conversion:</p>
+<pre><code class="language-sql">ALTER TABLE staging ALTER COLUMN ref TYPE uuid USING NULLIF(ref, '')::uuid;
+</code></pre>
+<h2 id="cause-5-orms">Cause 5: ORMs</h2>
+<ul>
+<li><strong>Prisma</strong>: an invalid id passed to <code>findUnique({ where: { id } })</code> on a <code>@db.Uuid</code> field produces this error from the database; validate first.</li>
+<li><strong>TypeORM / Sequelize</strong>: <code>findOne({ where: { id: undefined } })</code> behaves differently per version; never pass unchecked params.</li>
+</ul>
+<p>Need valid test values? Use the <a href="/tools/uuid-generator/">UUID generator</a>.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-column-does-not-exist/">ERROR: column does not exist</a></li><li><a href="/database/db-postgres-invalid-input-syntax-for-type-integer/">ERROR: invalid input syntax for type integer</a></li><li><a href="/database/db-postgres-operator-does-not-exist-integer-text/">ERROR: operator does not exist: integer = text</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

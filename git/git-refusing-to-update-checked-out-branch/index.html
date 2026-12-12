@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>remote: error: refusing to update checked out branch: refs/heads/main (Git) — how to fix</title>
+<meta name="description" content="You pushed to a repository that has a working tree, and the branch you pushed is the one checked out there. Git refuses because the files on disk would no longer match the branch.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-refusing-to-update-checked-out-branch/">
+<meta property="og:title" content="remote: error: refusing to update checked out branch: refs/heads/main (Git) — how to fix"><meta property="og:description" content="You pushed to a repository that has a working tree, and the branch you pushed is the one checked out there. Git refuses because the files on disk would no longer match the branch.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-refusing-to-update-checked-out-branch/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "remote: error: refusing to update checked out branch: refs/heads/main (Git) \u2014 how to fix", "description": "You pushed to a repository that has a working tree, and the branch you pushed is the one checked out there. Git refuses because the files on disk would no longer match the branch.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/git/git-refusing-to-update-checked-out-branch/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "remote: error: refusing to update checked out branch: refs/heads/main", "item": "https://errorfix-hollis.github.io/git/git-refusing-to-update-checked-out-branch/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>remote: error: refusing to update checked out branch: refs/heads/main (Git) — how to fix</h1>
+<pre class="err"><code>remote: error: refusing to update checked out branch: refs/heads/main
+remote: error: By default, updating the current branch in a non-bare repository
+remote: is denied, because it will make the index and work tree inconsistent
+remote: with what you pushed, and will require &#x27;git reset --hard&#x27; to match
+remote: the work tree to HEAD.
+To ssh://server/srv/app
+ ! [remote rejected] main -&gt; main (branch is currently checked out)
+error: failed to push some refs to &#x27;ssh://server/srv/app&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Push to a bare repository instead (<code>git init --bare app.git</code>), or on the target repo allow pushes that also update the files: <code>git -C /srv/app config receive.denyCurrentBranch updateInstead</code>. Alternatively push to a different branch: <code>git push origin main:incoming</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The remote you pushed to is a normal (non-bare) repository: it has a working directory with files checked out, and <code>main</code> is the checked-out branch. If Git moved <code>main</code> to your new commit, the files on disk and the index would still reflect the old commit, so the next <code>git status</code> there would show your whole push as "changes to undo". The default setting <code>receive.denyCurrentBranch=refuse</code> blocks this.</p>
+<p>This usually comes up when using a server directory, a USB drive or a second clone on the same machine as a remote.</p>
+<p>Check what kind of repo the remote is:</p>
+<pre><code class="language-bash">git -C /srv/app rev-parse --is-bare-repository   # false = has a working tree
+</code></pre>
+<h2 id="fix-1-use-a-bare-repository-as-the-remote">Fix 1: use a bare repository as the remote</h2>
+<p>A bare repo has no working tree, so any branch can be pushed. This is the normal setup for a shared or "central" repo:</p>
+<pre><code class="language-bash"># on the server
+git clone --bare /srv/app /srv/app.git
+# or start fresh: git init --bare /srv/app.git
+
+# on your machine
+git remote set-url origin ssh://server/srv/app.git
+git push origin main
+</code></pre>
+<p>If you need the files deployed somewhere, check them out from the bare repo with a <code>post-receive</code> hook:</p>
+<pre><code class="language-bash">#!/bin/sh
+# /srv/app.git/hooks/post-receive  (chmod +x)
+git --work-tree=/var/www/app --git-dir=/srv/app.git checkout -f main
+</code></pre>
+<h2 id="fix-2-let-pushes-update-the-working-tree-updateinstead">Fix 2: let pushes update the working tree (updateInstead)</h2>
+<p>If you want the remote's files to follow every push (simple deploys, syncing two machines), run this <strong>in the remote repository</strong>:</p>
+<pre><code class="language-bash">git -C /srv/app config receive.denyCurrentBranch updateInstead
+</code></pre>
+<p>With <code>updateInstead</code> the push updates the branch <em>and</em> the working tree, but only if the remote working tree is clean. If someone edited files there, the push is rejected instead of overwriting them, so commit or discard those changes on the server first:</p>
+<pre><code class="language-bash">git -C /srv/app status
+git -C /srv/app stash      # or commit
+</code></pre>
+<p>Avoid the values <code>ignore</code> or <code>warn</code>: they let the push through but leave the remote working tree stale, which is exactly the inconsistency the error protects against.</p>
+<h2 id="fix-3-push-to-a-branch-that-isnt-checked-out">Fix 3: push to a branch that isn't checked out</h2>
+<p>Push to a different branch name, then merge on the remote:</p>
+<pre><code class="language-bash">git push origin main:incoming
+# on the remote
+git -C /srv/app merge incoming
+</code></pre>
+<p>Or switch the remote repo to another branch (<code>git -C /srv/app switch --detach</code>) before pushing, though this is easy to forget.</p>
+<h2 id="fix-4-pull-from-the-other-side-instead">Fix 4: pull from the other side instead</h2>
+<p>For two working clones (e.g. laptop and desktop), it's often simpler to <em>pull</em> rather than push between them:</p>
+<pre><code class="language-bash"># on the machine with the checked-out branch
+git pull laptop main
+</code></pre>
+<p>Pulling updates the working tree properly because it runs where the files live.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-failed-to-push-some-refs/">error: failed to push some refs to</a></li><li><a href="/git/git-refusing-to-fetch-into-current-branch/">fatal: refusing to fetch into branch &#x27;refs/heads/main&#x27; checked out at ...</a></li><li><a href="/git/git-remote-rejected-protected-branch/">! [remote rejected] main -&gt; main (protected branch hook declined)</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>chmod: changing permissions of &#x27;...&#x27;: Operation not permitted (Linux) — how to fix</title>
+<meta name="description" content="The kernel refused to change the file&#x27;s mode. Either you don&#x27;t own the file, the file has the immutable attribute, or the filesystem (FAT/exFAT/NTFS, SMB, some mounts) doesn&#x27;t store Unix permissions.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-chmod-changing-permissions-operation-not-permitted/">
+<meta property="og:title" content="chmod: changing permissions of &#x27;...&#x27;: Operation not permitted (Linux) — how to fix"><meta property="og:description" content="The kernel refused to change the file&#x27;s mode. Either you don&#x27;t own the file, the file has the immutable attribute, or the filesystem (FAT/exFAT/NTFS, SMB, some mounts) doesn&#x27;t store Unix permissions.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-chmod-changing-permissions-operation-not-permitted/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "chmod: changing permissions of '...': Operation not permitted (Linux) \u2014 how to fix", "description": "The kernel refused to change the file's mode. Either you don't own the file, the file has the immutable attribute, or the filesystem (FAT/exFAT/NTFS, SMB, some mounts) doesn't store Unix permissions.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/linux/linux-chmod-changing-permissions-operation-not-permitted/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "chmod: changing permissions of '...': Operation not permitted", "item": "https://errorfix-hollis.github.io/linux/linux-chmod-changing-permissions-operation-not-permitted/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>chmod: changing permissions of &#x27;...&#x27;: Operation not permitted (Linux) — how to fix</h1>
+<pre class="err"><code>chmod: changing permissions of &#x27;script.sh&#x27;: Operation not permitted
+chmod: changing permissions of &#x27;/mnt/usb/run.sh&#x27;: Operation not permitted
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the owner with <code>ls -l file</code>; if it's not you, use <code>sudo chmod ...</code> or <code>sudo chown $USER file</code>. If even root fails, check <code>lsattr file</code> and remove an immutable flag with <code>sudo chattr -i file</code>. On USB/Windows/SMB mounts, set permissions with mount options (<code>uid=</code>, <code>gid=</code>, <code>fmask=</code>, <code>dmask=</code>) instead of chmod.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>chmod</code> calls <code>chmod(2)</code>; the kernel returned <code>EPERM</code>. That is different from <code>Permission denied</code> (<code>EACCES</code>, usually about reading a directory) and from <code>Read-only file system</code> (<code>EROFS</code>, see <a href="/linux/linux-read-only-file-system/">read-only file system</a>).</p>
+<p>Start by looking at the file and where it lives:</p>
+<pre><code class="language-bash">ls -l script.sh
+stat -c '%U:%G %a' script.sh
+findmnt -T script.sh        # which filesystem and mount options
+lsattr script.sh            # ext4/xfs/btrfs attributes
+</code></pre>
+<h2 id="cause-1-you-are-not-the-owner">Cause 1: you are not the owner</h2>
+<p>Only the owner of a file (or root) can change its mode — having write permission isn't enough. Files created by <code>sudo</code>, by a Docker container, or by another user are owned by someone else.</p>
+<pre><code class="language-bash">sudo chmod +x script.sh
+# or take ownership, then chmod normally
+sudo chown &quot;$USER&quot;:&quot;$USER&quot; script.sh
+chmod +x script.sh
+</code></pre>
+<p>For a whole project created by a container running as root:</p>
+<pre><code class="language-bash">sudo chown -R &quot;$USER&quot;:&quot;$USER&quot; ~/project
+</code></pre>
+<p>Need the right numeric mode? The <a href="/tools/chmod-calculator/">chmod calculator</a> converts between <code>rwx</code> and octal.</p>
+<h2 id="cause-2-immutable-or-append-only-attribute">Cause 2: immutable or append-only attribute</h2>
+<p>If <code>sudo chmod</code> also fails with <em>Operation not permitted</em>, check attributes:</p>
+<pre><code class="language-bash">lsattr /etc/resolv.conf
+# ----i---------e------- /etc/resolv.conf
+</code></pre>
+<p><code>i</code> = immutable, <code>a</code> = append-only. Remove it (and add it back later if it was intentional):</p>
+<pre><code class="language-bash">sudo chattr -i /etc/resolv.conf
+sudo chmod 644 /etc/resolv.conf
+</code></pre>
+<p>Some admins and hardening scripts set <code>+i</code> on purpose; malware sometimes does too. Find out why before removing it on a server.</p>
+<h2 id="cause-3-the-filesystem-doesnt-support-unix-permissions">Cause 3: the filesystem doesn't support Unix permissions</h2>
+<p>FAT32, exFAT and NTFS (USB sticks, dual-boot partitions) and many SMB/CIFS shares don't keep per-file Unix modes. Permissions are fixed at mount time, so <code>chmod</code> fails or does nothing.</p>
+<p>Remount with the owner and modes you want, e.g. for exFAT/vfat:</p>
+<pre><code class="language-bash">sudo umount /mnt/usb
+sudo mount -o uid=$(id -u),gid=$(id -g),fmask=0022,dmask=0022 /dev/sdb1 /mnt/usb
+</code></pre>
+<p>For CIFS shares, use <code>uid=</code>, <code>gid=</code>, <code>file_mode=0755,dir_mode=0755</code> in the mount options or <code>/etc/fstab</code>.</p>
+<p>If you need executable scripts or real permissions, copy the files to a Linux filesystem (e.g. your home directory) and work there.</p>
+<h2 id="cause-4-wsl-and-windows-drives">Cause 4: WSL and Windows drives</h2>
+<p>Under WSL, files in <code>/mnt/c/...</code> live on NTFS. Without the <code>metadata</code> option, <code>chmod</code> changes are not stored. Either keep projects inside the Linux filesystem (<code>~/project</code>), or enable metadata in <code>/etc/wsl.conf</code>:</p>
+<pre><code class="language-ini">[automount]
+options = &quot;metadata,umask=22,fmask=11&quot;
+</code></pre>
+<p>Then run <code>wsl --shutdown</code> from Windows and reopen the terminal.</p>
+<h2 id="cause-5-containers-nfs-and-rootless-setups">Cause 5: containers, NFS and rootless setups</h2>
+<ul>
+<li><strong>Docker bind mounts</strong>: inside the container, files keep the host's UID. A non-root container user can't chmod files owned by another UID. Fix ownership on the host or run the container with <code>--user $(id -u):$(id -g)</code>.</li>
+<li><strong>NFS with root_squash</strong>: root on the client is mapped to <code>nobody</code>, so <code>sudo chmod</code> fails on files owned by other users. Run chmod as the owner or on the NFS server.</li>
+<li><strong>Rootless Podman/Docker</strong>: use <code>podman unshare chown ...</code> for files created with mapped UIDs.</li>
+</ul>
+<h2 id="check">Check</h2>
+<pre><code class="language-bash">chmod +x script.sh &amp;&amp; ls -l script.sh
+</code></pre>
+<p>If the mode changes, you're done; if the command succeeds but <code>ls -l</code> shows no change, the filesystem is ignoring modes (Cause 3/4).</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-device-or-resource-busy/">umount: target is busy / Device or resource busy</a></li><li><a href="/linux/linux-permission-denied-running-script/">bash: ./script.sh: Permission denied</a></li><li><a href="/linux/linux-read-only-file-system/">Read-only file system</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

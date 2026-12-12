@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: can&#x27;t compare offset-naive and offset-aware datetimes (Python) — how to fix</title>
+<meta name="description" content="One datetime has a timezone (`tzinfo` set) and the other doesn&#x27;t. Python refuses to compare or subtract them. Make both aware (recommended) or both naive.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-typeerror-cant-compare-offset-naive-and-offset-aware-datetimes/">
+<meta property="og:title" content="TypeError: can&#x27;t compare offset-naive and offset-aware datetimes (Python) — how to fix"><meta property="og:description" content="One datetime has a timezone (`tzinfo` set) and the other doesn&#x27;t. Python refuses to compare or subtract them. Make both aware (recommended) or both naive.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-typeerror-cant-compare-offset-naive-and-offset-aware-datetimes/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: can't compare offset-naive and offset-aware datetimes (Python) \u2014 how to fix", "description": "One datetime has a timezone (`tzinfo` set) and the other doesn't. Python refuses to compare or subtract them. Make both aware (recommended) or both naive.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/python/python-typeerror-cant-compare-offset-naive-and-offset-aware-datetimes/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: can't compare offset-naive and offset-aware datetimes", "item": "https://errorfix-hollis.github.io/python/python-typeerror-cant-compare-offset-naive-and-offset-aware-datetimes/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>TypeError: can&#x27;t compare offset-naive and offset-aware datetimes (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;app.py&quot;, line 12, in &lt;module&gt;
+    if expires_at &lt; datetime.now():
+TypeError: can&#x27;t compare offset-naive and offset-aware datetimes
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Use aware datetimes everywhere: <code>datetime.now(timezone.utc)</code> instead of <code>datetime.now()</code> / <code>datetime.utcnow()</code>. To fix a naive value that you know is UTC: <code>dt.replace(tzinfo=timezone.utc)</code>. To strip a timezone: <code>dt.astimezone(timezone.utc).replace(tzinfo=None)</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A datetime is <strong>naive</strong> if <code>dt.tzinfo is None</code> and <strong>aware</strong> if it carries a timezone. Ordering comparisons (<code>&lt;</code>, <code>&gt;</code>, <code>min</code>, <code>sorted</code>) and subtraction between a naive and an aware value fail, because Python can't know which timezone the naive one is in. (<code>==</code> doesn't raise; it just returns <code>False</code>.) The subtraction version reads <code>can't subtract offset-naive and offset-aware datetimes</code>.</p>
+<pre><code class="language-python">from datetime import datetime, timezone
+a = datetime.now()                 # naive
+b = datetime.now(timezone.utc)     # aware
+print(a.tzinfo, b.tzinfo)          # None UTC
+a &lt; b                              # TypeError
+</code></pre>
+<p>Aware values usually come from: database drivers (<code>timestamptz</code> in PostgreSQL), Django with <code>USE_TZ = True</code>, <code>datetime.fromisoformat("...+00:00")</code>, JWT/API parsers, and pandas columns with a timezone.</p>
+<h2 id="fix-1-make-the-naive-side-aware">Fix 1: make the naive side aware</h2>
+<p>Use aware "now":</p>
+<pre><code class="language-python">from datetime import datetime, timezone
+now = datetime.now(timezone.utc)   # instead of datetime.now() or datetime.utcnow()
+if expires_at &lt; now:
+    ...
+</code></pre>
+<p><code>datetime.utcnow()</code> returns a <em>naive</em> value and is deprecated since Python 3.12.</p>
+<p>If you have a naive value that you know represents UTC:</p>
+<pre><code class="language-python">dt = dt.replace(tzinfo=timezone.utc)
+</code></pre>
+<p>If it represents a local zone, attach that zone (Python 3.9+):</p>
+<pre><code class="language-python">from zoneinfo import ZoneInfo
+dt = dt.replace(tzinfo=ZoneInfo(&quot;Europe/Berlin&quot;))
+</code></pre>
+<h2 id="fix-2-make-the-aware-side-naive">Fix 2: make the aware side naive</h2>
+<p>Only if your whole app works in naive UTC:</p>
+<pre><code class="language-python">naive_utc = aware.astimezone(timezone.utc).replace(tzinfo=None)
+</code></pre>
+<p>Calling <code>.replace(tzinfo=None)</code> without converting first just drops the offset and keeps the wall-clock time, which can shift the moment by hours.</p>
+<h2 id="fix-3-django">Fix 3: Django</h2>
+<p>With <code>USE_TZ = True</code> model fields are aware. Use Django's helper instead of <code>datetime.now()</code>:</p>
+<pre><code class="language-python">from django.utils import timezone
+if obj.expires_at &lt; timezone.now():
+    ...
+</code></pre>
+<p>To convert a naive value: <code>timezone.make_aware(naive_dt)</code> (uses the current time zone).</p>
+<h2 id="fix-4-pandas">Fix 4: pandas</h2>
+<p>Comparing a tz-aware column with a naive <code>Timestamp</code> (or the reverse) raises a similar <code>TypeError</code>. Align them:</p>
+<pre><code class="language-python">df[&quot;ts&quot;] = pd.to_datetime(df[&quot;ts&quot;], utc=True)          # aware UTC
+cutoff = pd.Timestamp(&quot;2026-01-01&quot;, tz=&quot;UTC&quot;)
+recent = df[df[&quot;ts&quot;] &gt; cutoff]
+
+# or remove the zone from an aware column
+df[&quot;ts&quot;] = df[&quot;ts&quot;].dt.tz_convert(&quot;UTC&quot;).dt.tz_localize(None)
+</code></pre>
+<p>Use <code>tz_localize</code> to <em>attach</em> a zone to naive data and <code>tz_convert</code> to <em>change</em> the zone of aware data.</p>
+<h2 id="prevent-it">Prevent it</h2>
+<p>Pick one rule and stick to it: aware UTC datetimes internally, convert to local time only for display. Store <code>timestamptz</code> (PostgreSQL) or UTC values in the database. Use the <a href="/tools/unix-timestamp-converter/">Unix timestamp converter</a> to check what a stored epoch value means in UTC.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-object-of-type-is-not-json-serializable/">TypeError: Object of type X is not JSON serializable</a></li><li><a href="/python/python-typeerror-unsupported-operand-types/">TypeError: unsupported operand type(s) for +: &#x27;int&#x27; and &#x27;str&#x27;</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li><li><a href="/python/python-attributeerror-dict-object-has-no-attribute-iteritems/">AttributeError: &#x27;dict&#x27; object has no attribute &#x27;iteritems&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

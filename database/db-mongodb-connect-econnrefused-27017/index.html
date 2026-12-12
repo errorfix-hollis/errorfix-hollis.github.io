@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MongooseServerSelectionError: connect ECONNREFUSED ::1:27017 — how to fix</title>
+<meta name="description" content="Your app tried to connect to MongoDB on port 27017 and nothing accepted the connection at that address. Either mongod isn&#x27;t running, it listens on IPv4 while `localhost` resolved to IPv6 `::1`, or (in Docker) `localhost` points at the app&#x27;s own container.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-connect-econnrefused-27017/">
+<meta property="og:title" content="MongooseServerSelectionError: connect ECONNREFUSED ::1:27017 — how to fix"><meta property="og:description" content="Your app tried to connect to MongoDB on port 27017 and nothing accepted the connection at that address. Either mongod isn&#x27;t running, it listens on IPv4 while `localhost` resolved to IPv6 `::1`, or (in Docker) `localhost` points at the app&#x27;s own container.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-connect-econnrefused-27017/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MongooseServerSelectionError: connect ECONNREFUSED ::1:27017 \u2014 how to fix", "description": "Your app tried to connect to MongoDB on port 27017 and nothing accepted the connection at that address. Either mongod isn't running, it listens on IPv4 while `localhost` resolved to IPv6 `::1`, or (in Docker) `localhost` points at the app's own container.", "dateModified": "2026-11-30", "url": "https://errorfix-hollis.github.io/database/db-mongodb-connect-econnrefused-27017/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "MongooseServerSelectionError: connect ECONNREFUSED ::1:27017", "item": "https://errorfix-hollis.github.io/database/db-mongodb-connect-econnrefused-27017/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>MongooseServerSelectionError: connect ECONNREFUSED ::1:27017 — how to fix</h1>
+<pre class="err"><code>MongooseServerSelectionError: connect ECONNREFUSED ::1:27017
+    at _handleConnectionErrors (/app/node_modules/mongoose/lib/connection.js:...)
+MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27017
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> If the address is <code>::1</code>, replace <code>localhost</code> with <code>127.0.0.1</code> in the URI: <code>mongodb://127.0.0.1:27017/mydb</code>. Otherwise start MongoDB (<code>sudo systemctl start mongod</code>, <code>brew services start mongodb-community</code>, or <code>docker run -d -p 27017:27017 mongo</code>). From another container, use the service name: <code>mongodb://mongo:27017/mydb</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ECONNREFUSED</code> means the TCP connection was actively rejected: the host was reachable, but no process was listening on that address and port. The address in the message tells you what was tried.</p>
+<h2 id="cause-1-localhost-resolves-to-ipv6-1">Cause 1: <code>localhost</code> resolves to IPv6 <code>::1</code></h2>
+<p>If the error says <code>::1:27017</code>, this is almost certainly it. Since Node.js 17, <code>localhost</code> is no longer forced to IPv4 and often resolves to <code>::1</code> first. MongoDB's default config binds only to <code>127.0.0.1</code>, so the IPv6 attempt is refused, even though MongoDB is running.</p>
+<h2 id="fix-1">Fix 1</h2>
+<p>Use the IPv4 address in the connection string:</p>
+<pre><code class="language-js">mongoose.connect('mongodb://127.0.0.1:27017/mydb');
+</code></pre>
+<p>Also update <code>.env</code> files (<code>MONGO_URI=mongodb://127.0.0.1:27017/mydb</code>). Alternatively, tell the driver to use IPv4 (<code>mongoose.connect(uri, { family: 4 })</code>), or make mongod also listen on IPv6 in <code>/etc/mongod.conf</code>:</p>
+<pre><code class="language-yaml">net:
+  port: 27017
+  bindIp: 127.0.0.1,::1
+</code></pre>
+<h2 id="cause-2-mongodb-isnt-running">Cause 2: MongoDB isn't running</h2>
+<p>The error shows <code>127.0.0.1:27017</code> and nothing listens there. Check:</p>
+<pre><code class="language-bash">mongosh --eval 'db.runCommand({ ping: 1 })'
+sudo ss -ltnp | grep 27017
+</code></pre>
+<h2 id="fix-2">Fix 2</h2>
+<p>Start the server for your platform:</p>
+<pre><code class="language-bash"># Linux (official packages)
+sudo systemctl start mongod
+sudo systemctl enable mongod      # start on boot
+sudo systemctl status mongod
+
+# macOS (Homebrew)
+brew services start mongodb-community
+
+# Docker
+docker run -d --name mongo -p 27017:27017 mongo
+</code></pre>
+<p>On Windows, start the "MongoDB Server" service from <code>services.msc</code>, or <code>net start MongoDB</code> in an admin prompt.</p>
+<p>If <code>mongod</code> fails to start, read the reason:</p>
+<pre><code class="language-bash">sudo journalctl -u mongod -n 50
+sudo tail -n 50 /var/log/mongodb/mongod.log
+</code></pre>
+<p>Frequent causes are a data directory owned by root after running <code>sudo mongod</code> once (<code>sudo chown -R mongodb:mongodb /var/lib/mongodb</code>), a stale socket file <code>/tmp/mongodb-27017.sock</code> owned by root, or a full disk.</p>
+<h2 id="cause-3-app-and-database-in-different-docker-containers">Cause 3: app and database in different Docker containers</h2>
+<p>Inside a container, <code>localhost</code> / <code>127.0.0.1</code> is the container itself, not the host or the MongoDB container.</p>
+<h2 id="fix-3">Fix 3</h2>
+<p>In Docker Compose, connect using the service name:</p>
+<pre><code class="language-yaml">services:
+  api:
+    build: .
+    environment:
+      MONGO_URI: mongodb://mongo:27017/mydb
+    depends_on:
+      - mongo
+  mongo:
+    image: mongo
+    ports:
+      - &quot;27017:27017&quot;
+</code></pre>
+<p>To reach a MongoDB running on the host from a container on Docker Desktop, use <code>mongodb://host.docker.internal:27017</code>. On Linux, add <code>extra_hosts: ["host.docker.internal:host-gateway"]</code> and make mongod listen on an address the container can reach.</p>
+<p><code>depends_on</code> only waits for the container to start, not for MongoDB to accept connections, so the first attempt may still be refused. Add a retry in your app or a <code>healthcheck</code> with <code>condition: service_healthy</code>.</p>
+<h2 id="cause-4-remote-server-or-mongodb-atlas">Cause 4: remote server or MongoDB Atlas</h2>
+<p>For a remote host, the server may only bind to <code>127.0.0.1</code>, or a firewall blocks 27017. For Atlas, the usual error is a server selection timeout rather than a refusal; check that your current IP is in the project's <strong>Network Access</strong> list and that you use the <code>mongodb+srv://</code> string from the Atlas UI.</p>
+<h2 id="fix-4">Fix 4</h2>
+<p>On a self-hosted server, set <code>bindIp</code> to include the server's private address, enable authentication before exposing it, and open the port only to your app servers. Never expose MongoDB without auth to the internet.</p>
+<p class="upd">Last updated 2026-11-30.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-connection-refused/">psql: error: connection to server at &quot;localhost&quot; (127.0.0.1), port 5432 failed: Connection refused</a></li><li><a href="/docker/docker-port-is-already-allocated/">Bind for 0.0.0.0:8080 failed: port is already allocated</a></li><li><a href="/npm/node-error-socket-hang-up-econnreset/">Error: socket hang up (ECONNRESET)</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

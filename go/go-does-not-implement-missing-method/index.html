@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>does not implement (missing method X) (Go) — how to fix</title>
+<meta name="description" content="You used a type as an interface value, but its method set doesn&#x27;t satisfy the interface: a method is missing, misspelled, has a different signature, or is defined on the pointer type while you passed a value.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-does-not-implement-missing-method/">
+<meta property="og:title" content="does not implement (missing method X) (Go) — how to fix"><meta property="og:description" content="You used a type as an interface value, but its method set doesn&#x27;t satisfy the interface: a method is missing, misspelled, has a different signature, or is defined on the pointer type while you passed a value.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-does-not-implement-missing-method/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "does not implement (missing method X) (Go) \u2014 how to fix", "description": "You used a type as an interface value, but its method set doesn't satisfy the interface: a method is missing, misspelled, has a different signature, or is defined on the pointer type while you passed a value.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/go/go-does-not-implement-missing-method/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "does not implement (missing method X)", "item": "https://errorfix-hollis.github.io/go/go-does-not-implement-missing-method/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>does not implement (missing method X) (Go) — how to fix</h1>
+<pre class="err"><code>./main.go:21:17: cannot use c (variable of type Circle) as Shape value in variable declaration: Circle does not implement Shape (method Area has pointer receiver)
+./main.go:25:17: cannot use s (variable of type Square) as Shape value in argument to print: Square does not implement Shape (missing method Perimeter)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the part in parentheses. <code>missing method X</code>: add <code>X</code> with exactly the interface's signature. <code>method X has pointer receiver</code>: pass a pointer (<code>&amp;c</code>) or change the receiver to a value. <code>wrong type for method X</code>: make parameter and return types match exactly. Add <code>var _ Shape = (*Circle)(nil)</code> to catch it at the type definition.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Go interfaces are satisfied implicitly: a type implements <code>Shape</code> if its <em>method set</em> contains every method in <code>Shape</code> with the identical signature. When you assign, pass or return a value where <code>Shape</code> is expected and that isn't true, the compiler says which method is the problem and why.</p>
+<pre><code class="language-go">type Shape interface {
+    Area() float64
+    Perimeter() float64
+}
+</code></pre>
+<h2 id="cause-1-the-method-really-is-missing-or-misspelled">Cause 1: the method really is missing (or misspelled)</h2>
+<pre><code class="language-text">Square does not implement Shape (missing method Perimeter)
+</code></pre>
+<p>Add it, spelled exactly the same, including capitalization:</p>
+<pre><code class="language-go">func (s Square) Perimeter() float64 { return 4 * s.Side }
+</code></pre>
+<p><code>perimeter</code> (lowercase) is a different, unexported method. If the interface has an unexported method and lives in another package, types outside that package cannot implement it at all.</p>
+<h2 id="cause-2-pointer-receiver-value-passed">Cause 2: pointer receiver, value passed</h2>
+<pre><code class="language-text">Circle does not implement Shape (method Area has pointer receiver)
+</code></pre>
+<pre><code class="language-go">func (c *Circle) Area() float64 { return math.Pi * c.R * c.R }
+
+var s Shape = Circle{R: 2}      // error
+</code></pre>
+<p>The method set of <code>Circle</code> contains only value-receiver methods; <code>*Circle</code> has both. Pass a pointer:</p>
+<pre><code class="language-go">var s Shape = &amp;Circle{R: 2}
+</code></pre>
+<p>Or, if the method doesn't modify the receiver, switch it to a value receiver:</p>
+<pre><code class="language-go">func (c Circle) Area() float64 { return math.Pi * c.R * c.R }
+</code></pre>
+<p>Keep receivers consistent within a type: if any method needs a pointer receiver, use pointer receivers for all and pass <code>*T</code> everywhere.</p>
+<p>The same rule applies to standard interfaces: <code>http.Handle("/", myHandler{})</code> fails to compile when <code>ServeHTTP</code> has a pointer receiver. With <code>any</code> parameters there is no compile error, so the rule bites silently: <code>json.Marshal(v)</code> ignores a <code>MarshalJSON</code> defined on <code>*T</code> when you pass a non-addressable <code>T</code> value.</p>
+<h2 id="cause-3-signature-doesnt-match-exactly">Cause 3: signature doesn't match exactly</h2>
+<pre><code class="language-text">Square does not implement Shape (wrong type for method Area)
+        have Area() int
+        want Area() float64
+</code></pre>
+<p>Parameter types, result types and their count must match exactly. <code>int</code> vs <code>float64</code>, <code>error</code> vs a concrete error type, <code>[]T</code> vs <code>[]*T</code>, or a missing <code>context.Context</code> parameter all count as different. Copy the signature from the interface definition.</p>
+<h2 id="cause-4-method-defined-on-a-different-type">Cause 4: method defined on a different type</h2>
+<p>Methods on a named type are not inherited by another named type defined from it:</p>
+<pre><code class="language-go">type MyReader io.Reader      // interface type: fine
+type Celsius float64
+type Temp Celsius            // Temp gets NONE of Celsius's methods
+</code></pre>
+<p>Define the methods on the type you actually use, or embed the original type in a struct so its methods are promoted:</p>
+<pre><code class="language-go">type Logged struct {
+    *bytes.Buffer          // Logged now has Write, String, ...
+}
+</code></pre>
+<h2 id="cause-5-interface-from-a-different-package-version">Cause 5: interface from a different package version</h2>
+<p>If two modules use different major versions of a dependency (<code>v1</code> and <code>v2</code>), their interfaces are different types even if they look identical. Check <code>go.mod</code> and make both sides import the same module path.</p>
+<h2 id="catch-it-early">Catch it early</h2>
+<p>A compile-time assertion next to the type reports the problem where the type is defined, not at a distant call site:</p>
+<pre><code class="language-go">var _ Shape = (*Circle)(nil)   // *Circle must implement Shape
+var _ Shape = Square{}         // Square must implement Shape
+</code></pre>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-cannot-use-as-value-in-assignment/">cannot use x (variable of type T) as U value in assignment</a></li><li><a href="/go/go-cannot-use-nil-as-type/">cannot use nil as string value in assignment</a></li><li><a href="/go/go-undefined/">undefined: X</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

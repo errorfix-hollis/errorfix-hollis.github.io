@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_QUIC_PROTOCOL_ERROR — how to fix</title>
+<meta name="description" content="Chrome tried to load the site over HTTP/3 (QUIC, which runs on UDP port 443) and the QUIC connection failed. Usually a firewall, VPN, proxy or antivirus is interfering with UDP, or the server&#x27;s HTTP/3 setup is broken.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-quic-protocol-error/">
+<meta property="og:title" content="ERR_QUIC_PROTOCOL_ERROR — how to fix"><meta property="og:description" content="Chrome tried to load the site over HTTP/3 (QUIC, which runs on UDP port 443) and the QUIC connection failed. Usually a firewall, VPN, proxy or antivirus is interfering with UDP, or the server&#x27;s HTTP/3 setup is broken.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-quic-protocol-error/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_QUIC_PROTOCOL_ERROR \u2014 how to fix", "description": "Chrome tried to load the site over HTTP/3 (QUIC, which runs on UDP port 443) and the QUIC connection failed. Usually a firewall, VPN, proxy or antivirus is interfering with UDP, or the server's HTTP/3 setup is broken.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/web/web-err-quic-protocol-error/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_QUIC_PROTOCOL_ERROR", "item": "https://errorfix-hollis.github.io/web/web-err-quic-protocol-error/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_QUIC_PROTOCOL_ERROR — how to fix</h1>
+<pre class="err"><code>This site can&#x27;t be reached
+The webpage at https://example.com/ might be temporarily down or it may have moved permanently to a new web address.
+ERR_QUIC_PROTOCOL_ERROR
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Quick test: open <code>chrome://flags/#enable-quic</code>, set Experimental QUIC protocol to Disabled, relaunch. If that fixes it, something on your network blocks or breaks UDP 443 (VPN, antivirus HTTPS scanning, corporate firewall); allow it or keep QUIC off. Site owners: check the Alt-Svc header and that UDP 443 is open, or temporarily disable HTTP/3 (e.g. the Cloudflare HTTP/3 toggle).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Chrome (and Edge, Brave, Opera) use HTTP/3 when a site advertises it in an <code>Alt-Svc</code> response header. HTTP/3 runs over QUIC on <strong>UDP</strong> port 443, while normal HTTPS uses TCP 443. <code>ERR_QUIC_PROTOCOL_ERROR</code> means the QUIC session broke: packets were dropped, modified or rejected. Browsers normally fall back to TCP, but not always, especially after a QUIC connection was established and then fails mid-way.</p>
+<p>If the site works in another browser or on another network (e.g. phone hotspot), the problem is on your side.</p>
+<h2 id="fix-1-disable-quic-in-the-browser-quick-test">Fix 1: disable QUIC in the browser (quick test)</h2>
+<ol>
+<li>Open <code>chrome://flags/#enable-quic</code> (Edge: <code>edge://flags/#enable-quic</code>).</li>
+<li>Set <strong>Experimental QUIC protocol</strong> to <strong>Disabled</strong>.</li>
+<li>Click Relaunch.</li>
+</ol>
+<p>The browser now uses HTTP/2 over TCP. If the error is gone, find the network component that breaks UDP (below) or leave QUIC off. In managed Chrome, admins can turn it off with the <code>QuicAllowed</code> policy.</p>
+<h2 id="fix-2-vpn-proxy-and-antivirus">Fix 2: VPN, proxy and antivirus</h2>
+<p>Common culprits:</p>
+<ul>
+<li><strong>Antivirus / security suites with HTTPS or web scanning</strong> (they inspect TCP traffic but mishandle QUIC). Turn off web/HTTPS scanning briefly to test, then add an exception or update the product.</li>
+<li><strong>VPN clients</strong> that tunnel UDP poorly or have a low MTU. Try disconnecting, or switch the VPN protocol.</li>
+<li><strong>Proxy extensions or system proxies</strong>. Disable extensions in an Incognito window to test.</li>
+</ul>
+<h2 id="fix-3-firewall-router-corporate-network">Fix 3: firewall / router / corporate network</h2>
+<p>Some firewalls block or rate-limit UDP 443 but don't reject it cleanly, so the browser waits and then fails. On networks you control, allow outbound UDP 443, or block it with a clear reject so browsers fall back to TCP immediately. On corporate networks, ask IT; many intentionally block QUIC so traffic goes through their inspection proxy.</p>
+<p>Also reset the browser's network state: <code>chrome://net-internals/#sockets</code> -&gt; Flush socket pools, and <code>chrome://net-internals/#dns</code> -&gt; Clear host cache.</p>
+<h2 id="fix-4-for-site-owners">Fix 4: for site owners</h2>
+<p>If many users see it, your HTTP/3 endpoint is the problem:</p>
+<ul>
+<li>Check what you advertise:</li>
+</ul>
+<pre><code class="language-bash">curl -sI https://example.com | grep -i alt-svc
+# alt-svc: h3=&quot;:443&quot;; ma=86400
+</code></pre>
+<ul>
+<li>Make sure UDP 443 is open in the server firewall and cloud security group (TCP 443 alone isn't enough), and that a load balancer in front actually supports QUIC.</li>
+<li>In nginx (1.25+ with HTTP/3 support), both <code>listen 443 quic reuseport;</code> and <code>listen 443 ssl;</code> must be set up, and the <code>Alt-Svc</code> header should only be sent when QUIC really works.</li>
+<li>On Cloudflare, HTTP/3 is a toggle under Speed / Network settings; turn it off temporarily to confirm.</li>
+</ul>
+<p>Removing the <code>Alt-Svc</code> header (or lowering its <code>ma</code> max-age) stops browsers from trying QUIC; clients that cached it retry over QUIC until the max-age expires.</p>
+<h2 id="related">Related</h2>
+<p>Similar protocol-level failures over TCP show up as <a href="/web/web-err-http2-protocol-error/">ERR_HTTP2_PROTOCOL_ERROR</a> or <a href="/web/web-err-connection-reset/">ERR_CONNECTION_RESET</a>.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-connection-reset/">ERR_CONNECTION_RESET</a></li><li><a href="/web/web-err-http2-protocol-error/">net::ERR_HTTP2_PROTOCOL_ERROR</a></li><li><a href="/web/web-err-ssl-protocol-error/">ERR_SSL_PROTOCOL_ERROR</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

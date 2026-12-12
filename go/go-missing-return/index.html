@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>missing return (Go) — how to fix</title>
+<meta name="description" content="A Go function with result types can reach its closing brace without a return statement. The compiler requires every path to end in a terminating statement.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-missing-return/">
+<meta property="og:title" content="missing return (Go) — how to fix"><meta property="og:description" content="A Go function with result types can reach its closing brace without a return statement. The compiler requires every path to end in a terminating statement.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-missing-return/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "missing return (Go) \u2014 how to fix", "description": "A Go function with result types can reach its closing brace without a return statement. The compiler requires every path to end in a terminating statement.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/go/go-missing-return/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "missing return", "item": "https://errorfix-hollis.github.io/go/go-missing-return/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>missing return (Go) — how to fix</h1>
+<pre class="err"><code>./main.go:12:1: missing return
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add a final <code>return</code> after the last if/switch/loop (e.g. <code>return "", fmt.Errorf("not found")</code>), or give switch statements a <code>default</code> case that returns. An endless <code>for {}</code> loop or a <code>panic(...)</code> also counts as terminating.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>If a function declares results, the Go spec requires its body to end in a <em>terminating statement</em>. The compiler doesn't analyse values or conditions; it only checks the structure. If it can't prove the end of the function is unreachable, it reports <code>missing return</code> at the closing brace (line:1 is the <code>}</code>).</p>
+<p>Terminating statements include:</p>
+<ul>
+<li><code>return</code> or <code>goto</code></li>
+<li>a call to <code>panic(...)</code></li>
+<li>an <code>if</code> with an <code>else</code> where both branches terminate</li>
+<li>a <code>for</code> loop with no condition and no <code>break</code> that refers to it</li>
+<li>a <code>switch</code>/<code>select</code> with a <code>default</code> case (for switch) where every case ends in a terminating statement and there's no <code>break</code></li>
+</ul>
+<h2 id="cause-1-if-without-else">Cause 1: if without else</h2>
+<pre><code class="language-go">func sign(n int) string {
+    if n &lt; 0 {
+        return &quot;negative&quot;
+    } else if n &gt; 0 {
+        return &quot;positive&quot;
+    } else if n == 0 {
+        return &quot;zero&quot;
+    }
+}   // missing return: compiler doesn't know the conditions cover everything
+</code></pre>
+<p>Fix 1: make the last branch unconditional, or return after the chain:</p>
+<pre><code class="language-go">func sign(n int) string {
+    if n &lt; 0 {
+        return &quot;negative&quot;
+    }
+    if n &gt; 0 {
+        return &quot;positive&quot;
+    }
+    return &quot;zero&quot;
+}
+</code></pre>
+<h2 id="cause-2-switch-without-default">Cause 2: switch without default</h2>
+<pre><code class="language-go">func color(c Light) string {
+    switch c {
+    case Red:
+        return &quot;red&quot;
+    case Green:
+        return &quot;green&quot;
+    }
+}   // missing return, even if Red/Green are the only constants
+</code></pre>
+<p>Fix 2: add a <code>default</code>, or a return after the switch:</p>
+<pre><code class="language-go">    default:
+        return &quot;unknown&quot;
+    }
+}
+</code></pre>
+<p>If the value can truly never occur, <code>panic(fmt.Sprintf("unknown light %d", c))</code> in the default case is idiomatic.</p>
+<h2 id="cause-3-loop-with-a-condition">Cause 3: loop with a condition</h2>
+<pre><code class="language-go">func find(xs []int, v int) int {
+    for i, x := range xs {
+        if x == v {
+            return i
+        }
+    }
+}   // missing return: the loop can finish
+</code></pre>
+<p>Fix 3: return a "not found" value after the loop:</p>
+<pre><code class="language-go">    return -1
+}
+</code></pre>
+<p>For functions returning an error, return the zero value plus an error:</p>
+<pre><code class="language-go">func load(id string) (*User, error) {
+    for _, u := range users {
+        if u.ID == id {
+            return u, nil
+        }
+    }
+    return nil, fmt.Errorf(&quot;user %q not found&quot;, id)
+}
+</code></pre>
+<h2 id="cause-4-a-break-in-an-infinite-loop">Cause 4: a break in an infinite loop</h2>
+<p><code>for { ... }</code> alone is terminating, but a <code>break</code> inside that targets the loop makes it non-terminating:</p>
+<pre><code class="language-go">for {
+    if done() {
+        break           // loop can exit, so code after it is reachable
+    }
+}
+// need a return here
+</code></pre>
+<p>Replace <code>break</code> with a <code>return</code>, or add a return after the loop.</p>
+<h2 id="cause-5-logfatal-or-osexit-at-the-end">Cause 5: log.Fatal or os.Exit at the end</h2>
+<p><code>log.Fatal(...)</code> and <code>os.Exit(1)</code> stop the program, but the compiler treats them as ordinary calls. Only the built-in <code>panic</code> counts. Add <code>return</code> after them, or use <code>panic</code>.</p>
+<h2 id="named-results">Named results</h2>
+<p>With named results, a bare <code>return</code> is enough:</p>
+<pre><code class="language-go">func split(sum int) (x, y int) {
+    x = sum * 4 / 9
+    y = sum - x
+    return
+}
+</code></pre>
+<p>But the <code>return</code> statement itself is still required.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-declared-and-not-used/">declared and not used</a></li><li><a href="/go/go-multiple-value-in-single-value-context/">multiple-value in single-value context</a></li><li><a href="/go/go-undefined/">undefined: X</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

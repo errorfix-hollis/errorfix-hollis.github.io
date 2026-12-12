@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: relation already exists (PostgreSQL) — how to fix</title>
+<meta name="description" content="A CREATE TABLE, CREATE INDEX, CREATE SEQUENCE or CREATE VIEW used a name that&#x27;s already taken in that schema. Usually a migration ran twice, or migration history doesn&#x27;t match the database.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-relation-already-exists/">
+<meta property="og:title" content="ERROR: relation already exists (PostgreSQL) — how to fix"><meta property="og:description" content="A CREATE TABLE, CREATE INDEX, CREATE SEQUENCE or CREATE VIEW used a name that&#x27;s already taken in that schema. Usually a migration ran twice, or migration history doesn&#x27;t match the database.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-relation-already-exists/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: relation already exists (PostgreSQL) \u2014 how to fix", "description": "A CREATE TABLE, CREATE INDEX, CREATE SEQUENCE or CREATE VIEW used a name that's already taken in that schema. Usually a migration ran twice, or migration history doesn't match the database.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/database/db-postgres-relation-already-exists/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: relation already exists", "item": "https://errorfix-hollis.github.io/database/db-postgres-relation-already-exists/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: relation already exists (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  relation &quot;users&quot; already exists
+SQL state: 42P07
+psycopg2.errors.DuplicateTable: relation &quot;users&quot; already exists
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Use <code>CREATE TABLE IF NOT EXISTS</code> / <code>CREATE INDEX IF NOT EXISTS</code> for idempotent scripts. If a migration tool fails, sync its history with the real schema (Django <code>python manage.py migrate app 0001 --fake</code>, Alembic <code>alembic stamp head</code>) rather than dropping tables. Remember that indexes, sequences, tables and views share one namespace per schema.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In PostgreSQL, "relation" means any table-like object: tables, indexes, sequences, views, materialized views and foreign tables. They all share <strong>one namespace per schema</strong>. <code>42P07 duplicate_table</code> means you tried to create one with a name that already exists in the target schema.</p>
+<p>Find what has that name:</p>
+<pre><code class="language-sql">SELECT n.nspname AS schema, c.relname, c.relkind
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relname = 'users';
+</code></pre>
+<p><code>relkind</code>: <code>r</code> table, <code>i</code> index, <code>S</code> sequence, <code>v</code> view, <code>m</code> materialized view, <code>p</code> partitioned table.</p>
+<h2 id="cause-1-the-script-runs-more-than-once">Cause 1: the script runs more than once</h2>
+<p>Init scripts, seeders and Docker entrypoint SQL often run again on restart.</p>
+<p><strong>Fix:</strong> make them idempotent:</p>
+<pre><code class="language-sql">CREATE TABLE IF NOT EXISTS users (
+    id   bigserial PRIMARY KEY,
+    email text NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS users_email_idx ON users (email);
+CREATE SEQUENCE IF NOT EXISTS invoice_seq;
+CREATE OR REPLACE VIEW active_users AS SELECT * FROM users WHERE active;
+</code></pre>
+<p><code>IF NOT EXISTS</code> only checks the name, not that the existing table has the same columns.</p>
+<h2 id="cause-2-migration-history-is-out-of-sync">Cause 2: migration history is out of sync</h2>
+<p>The table exists, but the migration tool thinks it hasn't been created (database restored from a dump, tables created manually, migrations table deleted, migrations squashed).</p>
+<p><strong>Fix:</strong> tell the tool the migration is already applied, after confirming the schema really matches:</p>
+<pre><code class="language-bash"># Django: mark migrations as applied without running them
+python manage.py migrate myapp 0001 --fake
+# or for initial migrations only when tables already exist
+python manage.py migrate --fake-initial
+
+# Alembic: set the current revision without running migrations
+alembic stamp head
+
+# Prisma: mark a migration as applied
+npx prisma migrate resolve --applied 20240101000000_init
+</code></pre>
+<p>For Flyway on an existing database, use a baseline (<code>flyway baseline</code>). Avoid dropping tables in production to "fix" this.</p>
+<h2 id="cause-3-index-or-constraint-name-collision">Cause 3: index or constraint name collision</h2>
+<p>Index names must be unique across the whole schema, not per table. Two tables with an index called <code>idx_created_at</code> conflict:</p>
+<pre><code>ERROR: relation &quot;idx_created_at&quot; already exists
+</code></pre>
+<p>Constraints that create indexes (<code>PRIMARY KEY</code>, <code>UNIQUE</code>) also create relations with the constraint's name. <strong>Fix:</strong> prefix index names with the table name (<code>orders_created_at_idx</code>), or omit the name and let PostgreSQL generate one.</p>
+<h2 id="cause-4-serial-sequence-left-behind">Cause 4: serial sequence left behind</h2>
+<p>Creating a table with <code>serial</code> creates <code>tablename_id_seq</code>. If a sequence with that name was left over (or created separately), the <code>CREATE TABLE</code> fails. Drop the orphaned sequence if nothing uses it:</p>
+<pre><code class="language-sql">DROP SEQUENCE IF EXISTS users_id_seq;
+</code></pre>
+<h2 id="cause-5-wrong-schema-in-search_path">Cause 5: wrong schema in search_path</h2>
+<p>The object exists in the schema your connection creates objects in (the first schema in <code>search_path</code>), even though you expected another. Check with <code>SHOW search_path;</code> and qualify names explicitly: <code>CREATE TABLE app.users (...)</code>.</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-duplicate-key-value-violates-unique-constraint/">ERROR: duplicate key value violates unique constraint</a></li><li><a href="/database/db-postgres-must-be-owner-of-table/">ERROR: must be owner of table</a></li><li><a href="/database/db-postgres-relation-does-not-exist/">ERROR: relation does not exist</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>net::ERR_INCOMPLETE_CHUNKED_ENCODING — how to fix</title>
+<meta name="description" content="The server started a chunked HTTP response (status 200 already sent) but the connection closed before the final zero-length chunk. Something on the server or a proxy cut the response off mid-stream.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-incomplete-chunked-encoding/">
+<meta property="og:title" content="net::ERR_INCOMPLETE_CHUNKED_ENCODING — how to fix"><meta property="og:description" content="The server started a chunked HTTP response (status 200 already sent) but the connection closed before the final zero-length chunk. Something on the server or a proxy cut the response off mid-stream.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-incomplete-chunked-encoding/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "net::ERR_INCOMPLETE_CHUNKED_ENCODING \u2014 how to fix", "description": "The server started a chunked HTTP response (status 200 already sent) but the connection closed before the final zero-length chunk. Something on the server or a proxy cut the response off mid-stream.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/web/web-err-incomplete-chunked-encoding/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "net::ERR_INCOMPLETE_CHUNKED_ENCODING", "item": "https://errorfix-hollis.github.io/web/web-err-incomplete-chunked-encoding/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>net::ERR_INCOMPLETE_CHUNKED_ENCODING — how to fix</h1>
+<pre class="err"><code>GET https://example.com/api/report net::ERR_INCOMPLETE_CHUNKED_ENCODING 200 (OK)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the server and proxy error logs at the time of the request: look for a crash, a timeout (PHP max_execution_time, nginx proxy_read_timeout), or nginx failing to write proxy temp files (permission denied / disk full under /var/lib/nginx). Fix that cause; if only one PC is affected, test with antivirus web scanning disabled.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>With <code>Transfer-Encoding: chunked</code>, the server sends the body in pieces and signals the end with a zero-length chunk. Chrome reports <code>ERR_INCOMPLETE_CHUNKED_ENCODING</code> when the connection ends before that last chunk arrives. Because the headers (and often part of the body) were already sent, DevTools may show <strong>200 OK</strong> next to the error, and the page or JSON is truncated.</p>
+<p>The fault is almost never in the browser. Something between your app and the browser stopped sending.</p>
+<p>Reproduce outside the browser:</p>
+<pre><code class="language-bash">curl -v -o /dev/null https://example.com/api/report
+# curl: (18) transfer closed with outstanding read data remaining
+</code></pre>
+<h2 id="cause-1-the-app-crashed-or-threw-mid-response">Cause 1: the app crashed or threw mid-response</h2>
+<p>If an exception happens after the response has started streaming (e.g. while rendering a template, iterating a database cursor or generating a large CSV), the server can't change the status anymore and just closes the connection. Check the application log for errors at that timestamp. In PHP look for <code>Allowed memory size exhausted</code> or fatal errors; in Node, unhandled errors in a stream pipeline.</p>
+<p>For Node streams, use <code>pipeline</code> so errors are handled and the response is ended properly:</p>
+<pre><code class="language-js">const { pipeline } = require('node:stream/promises');
+try {
+  await pipeline(source, res);
+} catch (err) {
+  console.error('stream failed', err);
+}
+</code></pre>
+<h2 id="cause-2-a-timeout-killed-the-request">Cause 2: a timeout killed the request</h2>
+<p>Long responses can be cut off by:</p>
+<ul>
+<li>PHP <code>max_execution_time</code> (or <code>set_time_limit</code>)</li>
+<li>nginx <code>proxy_read_timeout</code> / <code>fastcgi_read_timeout</code> (default 60s) between two chunks</li>
+<li>a load balancer idle timeout (e.g. cloud LBs default to around 60s)</li>
+</ul>
+<p>Raise the specific timeout or, better, make the response faster (pagination, background jobs). For server-sent events or long polling, send periodic data or comments so the connection doesn't go idle.</p>
+<pre><code class="language-nginx">location /api/ {
+    proxy_pass http://app;
+    proxy_read_timeout 300s;
+}
+</code></pre>
+<h2 id="cause-3-nginx-cannot-buffer-the-upstream-response">Cause 3: nginx cannot buffer the upstream response</h2>
+<p>With <code>proxy_buffering on</code> (default), nginx writes large upstream responses to temporary files. If it can't, it truncates the response. The nginx error log shows something like:</p>
+<pre><code>open() &quot;/var/lib/nginx/proxy/1/00/0000000001&quot; failed (13: Permission denied) while reading upstream
+</code></pre>
+<p>or a write error because the disk is full. Fix ownership of the temp directory for the nginx worker user, free disk space, then reload:</p>
+<pre><code class="language-bash">sudo tail -n 50 /var/log/nginx/error.log
+df -h /var/lib/nginx
+sudo chown -R www-data:www-data /var/lib/nginx    # user from the 'user' directive in nginx.conf
+sudo systemctl reload nginx
+</code></pre>
+<p>(The temp path varies: <code>/var/lib/nginx</code>, <code>/var/cache/nginx</code> or under the nginx prefix.)</p>
+<h2 id="cause-4-wrong-content-length-combined-with-streaming">Cause 4: wrong Content-Length combined with streaming</h2>
+<p>If the app sets a <code>Content-Length</code> that doesn't match the body, or a middleware changes the body after headers are sent, proxies and browsers may see an early end. Let the framework compute the length, or don't set it for streamed responses.</p>
+<h2 id="cause-5-antivirus-or-a-proxy-on-the-client">Cause 5: antivirus or a proxy on the client</h2>
+<p>If only one computer or one network sees the error, HTTPS/web scanning in antivirus software or a corporate proxy may be cutting the stream. Test from another network or temporarily disable the web-scanning feature.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-content-decoding-failed/">ERR_CONTENT_DECODING_FAILED</a></li><li><a href="/web/web-err-empty-response/">ERR_EMPTY_RESPONSE</a></li><li><a href="/web/web-nginx-upstream-timed-out-110-connection-timed-out/">upstream timed out (110: Connection timed out) while reading response header from upstream</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

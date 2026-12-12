@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_SSL_VERSION_OR_CIPHER_MISMATCH — how to fix</title>
+<meta name="description" content="The browser and the server couldn&#x27;t agree on a TLS version or cipher suite, so the handshake failed. Usually the server only offers old TLS 1.0/1.1 or weak ciphers, has no certificate configured for that hostname, or a CDN hasn&#x27;t issued the certificate yet.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-ssl-version-or-cipher-mismatch/">
+<meta property="og:title" content="ERR_SSL_VERSION_OR_CIPHER_MISMATCH — how to fix"><meta property="og:description" content="The browser and the server couldn&#x27;t agree on a TLS version or cipher suite, so the handshake failed. Usually the server only offers old TLS 1.0/1.1 or weak ciphers, has no certificate configured for that hostname, or a CDN hasn&#x27;t issued the certificate yet.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-ssl-version-or-cipher-mismatch/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_SSL_VERSION_OR_CIPHER_MISMATCH \u2014 how to fix", "description": "The browser and the server couldn't agree on a TLS version or cipher suite, so the handshake failed. Usually the server only offers old TLS 1.0/1.1 or weak ciphers, has no certificate configured for that hostname, or a CDN hasn't issued the certificate yet.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/web/web-err-ssl-version-or-cipher-mismatch/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_SSL_VERSION_OR_CIPHER_MISMATCH", "item": "https://errorfix-hollis.github.io/web/web-err-ssl-version-or-cipher-mismatch/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_SSL_VERSION_OR_CIPHER_MISMATCH — how to fix</h1>
+<pre class="err"><code>This site can&#x27;t provide a secure connection
+example.com uses an unsupported protocol.
+ERR_SSL_VERSION_OR_CIPHER_MISMATCH
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Test the server: <code>openssl s_client -connect example.com:443 -servername example.com</code>. On the server, enable TLS 1.2 and 1.3 (nginx: <code>ssl_protocols TLSv1.2 TLSv1.3;</code>), make sure a certificate is configured for that exact hostname, and on Cloudflare wait for the edge certificate to become Active. As a visitor, update the browser and disable antivirus HTTPS scanning.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>During the TLS handshake the browser sends the protocol versions and cipher suites it accepts; the server must pick one it also supports. Chrome and Edge show <code>ERR_SSL_VERSION_OR_CIPHER_MISMATCH</code> ("uses an unsupported protocol") when there is no overlap, or when the server aborts the handshake in a way that looks like it. Modern browsers no longer accept TLS 1.0 and 1.1 at all, so a server stuck on those fails here. Firefox shows a similar error as <code>SSL_ERROR_NO_CYPHER_OVERLAP</code>.</p>
+<h2 id="diagnose-from-the-command-line">Diagnose from the command line</h2>
+<pre><code class="language-bash">openssl s_client -connect example.com:443 -servername example.com &lt;/dev/null
+</code></pre>
+<p>Look at the <code>Protocol</code> and <code>Cipher</code> lines, and whether a certificate chain is printed. To test specific versions:</p>
+<pre><code class="language-bash">openssl s_client -connect example.com:443 -servername example.com -tls1_2 &lt;/dev/null
+openssl s_client -connect example.com:443 -servername example.com -tls1_3 &lt;/dev/null
+</code></pre>
+<p>If both fail, the server does not support any version modern browsers use. For a complete report of a public site, online tests such as SSL Labs list every protocol and cipher.</p>
+<h2 id="cause-1-server-only-allows-tls-1011-or-old-ciphers">Cause 1: server only allows TLS 1.0/1.1 or old ciphers</h2>
+<p>nginx:</p>
+<pre><code class="language-nginx">ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers off;
+</code></pre>
+<p>Apache (<code>mod_ssl</code>):</p>
+<pre><code class="language-apache">SSLProtocol -all +TLSv1.2 +TLSv1.3
+</code></pre>
+<p>Remove custom <code>ssl_ciphers</code>/<code>SSLCipherSuite</code> strings copied from old guides that list only RC4, 3DES or other legacy ciphers; the defaults of a current OpenSSL are fine, or use a generator such as Mozilla's SSL Configuration Generator. Then test and reload:</p>
+<pre><code class="language-bash">sudo nginx -t &amp;&amp; sudo systemctl reload nginx
+</code></pre>
+<p>Very old server software (OpenSSL 0.9.8/1.0.0, old Java, old IIS) may not support TLS 1.2 at all and needs upgrading, or a reverse proxy in front of it.</p>
+<h2 id="cause-2-no-certificate-for-this-hostname">Cause 2: no certificate for this hostname</h2>
+<p>If the server has no certificate (or no matching virtual host) for the name you requested, it may have nothing to negotiate with and the browser reports this error. Check that a <code>server</code> block with <code>listen 443 ssl</code>, the right <code>server_name</code> and <code>ssl_certificate</code> / <code>ssl_certificate_key</code> exists for this hostname. The <code>-servername</code> option in the openssl test above exercises SNI the same way the browser does.</p>
+<h2 id="cause-3-cloudflare-or-another-cdn-hasnt-issued-the-edge-certificate">Cause 3: Cloudflare or another CDN hasn't issued the edge certificate</h2>
+<p>Right after adding a domain or subdomain, the CDN's certificate may still be pending. In Cloudflare, check SSL/TLS &gt; Edge Certificates: the status should be Active. The free Universal certificate covers the apex and first-level subdomains (<code>example.com</code>, <code>www.example.com</code>), but not deeper names such as <code>a.b.example.com</code>, which then fail with this error until you add a certificate covering them.</p>
+<h2 id="cause-4-something-between-you-and-the-server">Cause 4: something between you and the server</h2>
+<p>Antivirus "HTTPS scanning", corporate TLS-inspection proxies and old VPN clients can break handshakes. Test from another network or device. If it only fails on one machine, disable HTTPS scanning in the antivirus, update the browser, and check the OS date and time.</p>
+<h2 id="cause-5-wrong-port-or-a-non-tls-service">Cause 5: wrong port or a non-TLS service</h2>
+<p>Connecting with <code>https://</code> to a port that serves something unusual can produce this or <a href="/web/web-err-ssl-protocol-error/">ERR_SSL_PROTOCOL_ERROR</a>. Make sure 443 (or your custom port) is actually the TLS listener.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-cert-common-name-invalid/">NET::ERR_CERT_COMMON_NAME_INVALID</a></li><li><a href="/web/web-err-ssl-protocol-error/">ERR_SSL_PROTOCOL_ERROR</a></li><li><a href="/web/web-nginx-no-ssl-certificate-is-defined/">nginx: [emerg] no &quot;ssl_certificate&quot; is defined for the &quot;listen ... ssl&quot; directive</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

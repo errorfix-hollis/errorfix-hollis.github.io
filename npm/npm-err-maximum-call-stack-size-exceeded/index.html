@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>npm ERR! Maximum call stack size exceeded — how to fix</title>
+<meta name="description" content="npm itself (not your code) overflowed the JavaScript stack during npm install, usually while walking a corrupted or circular dependency tree from a broken package-lock.json or node_modules, or because of an old npm bug.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-err-maximum-call-stack-size-exceeded/">
+<meta property="og:title" content="npm ERR! Maximum call stack size exceeded — how to fix"><meta property="og:description" content="npm itself (not your code) overflowed the JavaScript stack during npm install, usually while walking a corrupted or circular dependency tree from a broken package-lock.json or node_modules, or because of an old npm bug.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-err-maximum-call-stack-size-exceeded/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "npm ERR! Maximum call stack size exceeded \u2014 how to fix", "description": "npm itself (not your code) overflowed the JavaScript stack during npm install, usually while walking a corrupted or circular dependency tree from a broken package-lock.json or node_modules, or because of an old npm bug.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/npm/npm-err-maximum-call-stack-size-exceeded/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "npm ERR! Maximum call stack size exceeded", "item": "https://errorfix-hollis.github.io/npm/npm-err-maximum-call-stack-size-exceeded/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>npm ERR! Maximum call stack size exceeded — how to fix</h1>
+<pre class="err"><code>npm ERR! Maximum call stack size exceeded
+
+npm ERR! A complete log of this run can be found in:
+npm ERR!     /home/me/.npm/_logs/2026-12-03T10_12_44_123Z-debug-0.log
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Delete the install state and reinstall: <code>rm -rf node_modules package-lock.json &amp;&amp; npm cache verify &amp;&amp; npm install</code>. If it persists, update npm (<code>npm install -g npm@latest</code>) and look for a package that depends on itself or a <code>file:</code> link pointing at its own project.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>Maximum call stack size exceeded</code> is a JavaScript <code>RangeError</code>: some function recursed too deeply. When npm prints it as <code>npm ERR!</code> during <code>install</code>, <code>ci</code> or <code>update</code>, the recursion is inside npm's dependency-tree code (Arborist), not in your app. Something in the tree it is building makes the walk loop or go absurdly deep.</p>
+<p>If the error comes from <code>npm run &lt;script&gt;</code> instead, the overflow is in the script you ran; see the <a href="/javascript/js-rangeerror-maximum-call-stack-size-exceeded/">RangeError page</a>.</p>
+<h2 id="fix-1-rebuild-node_modules-and-the-lockfile">Fix 1: rebuild node_modules and the lockfile</h2>
+<p>A half-finished install, a merge conflict resolved badly in <code>package-lock.json</code>, or a lockfile from a very different npm version is the usual cause.</p>
+<pre><code class="language-bash">rm -rf node_modules package-lock.json
+npm cache verify
+npm install
+</code></pre>
+<p>On Windows PowerShell:</p>
+<pre><code class="language-powershell">Remove-Item -Recurse -Force node_modules, package-lock.json
+npm cache verify
+npm install
+</code></pre>
+<p>Deleting the lockfile allows versions to move within your semver ranges. If you need exact versions, first try deleting only <code>node_modules</code> and running <code>npm ci</code>; only regenerate the lock if that fails, then review the diff.</p>
+<h2 id="fix-2-clear-a-corrupted-cache">Fix 2: clear a corrupted cache</h2>
+<p><code>npm cache verify</code> repairs most problems. If the error persists:</p>
+<pre><code class="language-bash">npm cache clean --force
+npm install
+</code></pre>
+<h2 id="fix-3-update-npm-and-nodejs">Fix 3: update npm and Node.js</h2>
+<p>Several npm releases had bugs where specific dependency graphs (peer dependency cycles, deeply nested overrides) blew the stack. Upgrade npm:</p>
+<pre><code class="language-bash">npm --version
+npm install -g npm@latest
+</code></pre>
+<p><code>npm@latest</code> can require a newer Node.js than you have; if it refuses, upgrade Node (for example with <code>nvm install --lts</code>), which bundles a recent npm.</p>
+<h2 id="fix-4-a-package-that-depends-on-itself">Fix 4: a package that depends on itself</h2>
+<p>Check whether <code>package.json</code> lists its own name as a dependency, which happens after running <code>npm install &lt;name&gt;</code> inside the package called <code>&lt;name&gt;</code>:</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;my-lib&quot;,
+  &quot;dependencies&quot;: {
+    &quot;my-lib&quot;: &quot;^1.0.0&quot;
+  }
+}
+</code></pre>
+<p>Remove that line. Similar loops come from <code>file:</code> or <code>link:</code> dependencies that point at the project itself or at each other in a cycle, e.g. <code>"my-lib": "file:."</code>. In a monorepo, check workspace packages for circular references.</p>
+<h2 id="fix-5-problematic-npmrc-or-global-packages">Fix 5: problematic .npmrc or global packages</h2>
+<p>A <code>prefix</code> in <code>~/.npmrc</code> that points inside the project, or a project-level <code>.npmrc</code> with unusual settings, can make npm walk into its own directories. Inspect the effective config:</p>
+<pre><code class="language-bash">npm config list
+</code></pre>
+<p>Temporarily move <code>~/.npmrc</code> aside to test.</p>
+<h2 id="find-where-it-recurses">Find where it recurses</h2>
+<p>The debug log path is printed with the error. Its last lines before the error show which package npm was processing:</p>
+<pre><code class="language-bash">tail -n 60 ~/.npm/_logs/*-debug-0.log
+</code></pre>
+<p>A package name repeating over and over points to the loop. You can also run <code>npm install --loglevel verbose</code> to watch it live.</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-rangeerror-maximum-call-stack-size-exceeded/">RangeError: Maximum call stack size exceeded</a></li><li><a href="/npm/npm-eresolve-unable-to-resolve-dependency-tree/">npm ERR! code ERESOLVE unable to resolve dependency tree</a></li><li><a href="/npm/npm-err-code-enotempty/">npm ERR! code ENOTEMPTY</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

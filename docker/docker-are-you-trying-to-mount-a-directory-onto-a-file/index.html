@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Are you trying to mount a directory onto a file (or vice-versa)? (Docker) — how to fix</title>
+<meta name="description" content="A bind mount&#x27;s host side and container side are different types: one is a file and the other a directory. Most often the host file didn&#x27;t exist, so Docker created an empty directory with that name.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">
+<meta property="og:title" content="Are you trying to mount a directory onto a file (or vice-versa)? (Docker) — how to fix"><meta property="og:description" content="A bind mount&#x27;s host side and container side are different types: one is a file and the other a directory. Most often the host file didn&#x27;t exist, so Docker created an empty directory with that name.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Are you trying to mount a directory onto a file (or vice-versa)? (Docker) \u2014 how to fix", "description": "A bind mount's host side and container side are different types: one is a file and the other a directory. Most often the host file didn't exist, so Docker created an empty directory with that name.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Are you trying to mount a directory onto a file (or vice-versa)?", "item": "https://errorfix-hollis.github.io/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Are you trying to mount a directory onto a file (or vice-versa)? (Docker) — how to fix</h1>
+<pre class="err"><code>docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting &quot;/home/me/app/nginx.conf&quot; to rootfs at &quot;/etc/nginx/nginx.conf&quot;: mount /home/me/app/nginx.conf:/etc/nginx/nginx.conf (via /proc/self/fd/6), flags: 0x5000: not a directory: unknown: Are you trying to mount a directory onto a file (or vice-versa)? Check if the specified host path exists and is the expected type.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the host path with <code>ls -ld ./nginx.conf</code>. If it's an empty directory Docker created, remove it (<code>rmdir nginx.conf</code>), create or restore the real file, and use an absolute path (<code>-v "$PWD/nginx.conf:/etc/nginx/nginx.conf:ro"</code>). Make sure file maps to file and directory to directory.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A bind mount replaces a path inside the container with a path from the host. Linux can mount a file over a file, or a directory over a directory, but not one over the other. When Docker tries, <code>runc</code> fails with <code>not a directory</code> and Docker adds the hint about directories and files.</p>
+<h2 id="cause-1-the-host-file-didnt-exist-so-docker-made-a-directory">Cause 1: the host file didn't exist, so Docker made a directory</h2>
+<p>With <code>-v host:container</code> (and the short <code>volumes:</code> syntax in Compose), a missing host path is <strong>created as an empty directory</strong>. If the image has a <em>file</em> at the target path (e.g. <code>/etc/nginx/nginx.conf</code>), you get this error, and the bogus directory stays on the host.</p>
+<pre><code class="language-bash">ls -ld nginx.conf
+# drwxr-xr-x 2 root root 4096 ... nginx.conf      &lt;- directory, not your config
+</code></pre>
+<p>Fix:</p>
+<pre><code class="language-bash">docker rm -f web                    # remove the failed container
+sudo rmdir nginx.conf               # it's empty; owned by root because dockerd made it
+cp path/to/real/nginx.conf .        # put the actual file there
+docker run -d --name web -v &quot;$PWD/nginx.conf:/etc/nginx/nginx.conf:ro&quot; nginx
+</code></pre>
+<p>Common reasons the file was missing: a typo, running the command from another directory, or the file not being committed to git (e.g. ignored config files on a fresh clone).</p>
+<p>To get an error instead of a silent directory next time, use <code>--mount</code>, which refuses missing sources:</p>
+<pre><code class="language-bash">docker run --mount type=bind,src=&quot;$PWD/nginx.conf&quot;,dst=/etc/nginx/nginx.conf,readonly nginx
+</code></pre>
+<h2 id="cause-2-relative-paths-resolve-somewhere-else">Cause 2: relative paths resolve somewhere else</h2>
+<ul>
+<li><code>docker run -v nginx.conf:/etc/...</code> without <code>./</code> or <code>/</code> is treated as a <strong>named volume</strong> called <code>nginx.conf</code>, not a file. Always use <code>$PWD/...</code> or an absolute path.</li>
+<li>In Compose, relative paths are relative to the directory of the compose file, not your shell's directory.</li>
+</ul>
+<pre><code class="language-yaml">services:
+  web:
+    image: nginx
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+</code></pre>
+<h2 id="cause-3-file-mapped-to-a-directory-or-the-reverse-on-purpose">Cause 3: file mapped to a directory (or the reverse) on purpose</h2>
+<p>Mounting a single file onto a path that is a directory in the image fails the same way. Either target a file inside it:</p>
+<pre><code class="language-bash">-v &quot;$PWD/default.conf:/etc/nginx/conf.d/default.conf:ro&quot;
+</code></pre>
+<p>or mount the whole directory:</p>
+<pre><code class="language-bash">-v &quot;$PWD/conf.d:/etc/nginx/conf.d:ro&quot;
+</code></pre>
+<h2 id="cause-4-docker-desktop-wsl-remote-daemon-paths">Cause 4: Docker Desktop / WSL / remote daemon paths</h2>
+<p>The path is resolved by the Docker daemon, not by your client. If the daemon runs elsewhere (a remote host, <code>DOCKER_HOST</code>, a VM that doesn't share that folder), the file doesn't exist there and gets created as a directory on the daemon side. On Windows with WSL 2, run the command from inside the WSL filesystem and use Linux paths. On Docker Desktop for Mac, make sure the folder is under a shared path in <strong>Settings → Resources → File sharing</strong>.</p>
+<p>Converting a long <code>docker run</code> with mounts to Compose? Try the <a href="/tools/docker-run-to-compose/">docker run to compose converter</a>.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-exec-entrypoint-permission-denied/">exec /usr/local/bin/docker-entrypoint.sh: permission denied</a></li><li><a href="/docker/docker-oci-runtime-create-failed-executable-file-not-found/">OCI runtime create failed: exec: executable file not found in $PATH</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-buildx-build-requires-exactly-1-argument/">ERROR: &quot;docker buildx build&quot; requires exactly 1 argument.</a></li><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>npm ERR! code EEXIST — how to fix</title>
+<meta name="description" content="npm wanted to create a file or folder that already exists. Usually a global install&#x27;s binary collides with one installed another way (Corepack, Homebrew, an older install), or the npm cache is in a broken state.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-err-code-eexist/">
+<meta property="og:title" content="npm ERR! code EEXIST — how to fix"><meta property="og:description" content="npm wanted to create a file or folder that already exists. Usually a global install&#x27;s binary collides with one installed another way (Corepack, Homebrew, an older install), or the npm cache is in a broken state.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-err-code-eexist/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "npm ERR! code EEXIST \u2014 how to fix", "description": "npm wanted to create a file or folder that already exists. Usually a global install's binary collides with one installed another way (Corepack, Homebrew, an older install), or the npm cache is in a broken state.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/npm/npm-err-code-eexist/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "npm ERR! code EEXIST", "item": "https://errorfix-hollis.github.io/npm/npm-err-code-eexist/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>npm ERR! code EEXIST — how to fix</h1>
+<pre class="err"><code>npm ERR! code EEXIST
+npm ERR! path /usr/local/bin/yarn
+npm ERR! EEXIST: file already exists
+npm ERR! File exists: /usr/local/bin/yarn
+npm ERR! Remove the existing file and try again, or run npm
+npm ERR! with --force to overwrite files recklessly.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> For a global bin collision, find who owns the existing file (<code>ls -l /usr/local/bin/yarn</code>), remove it or uninstall the other copy, then reinstall (or add <code>--force</code> if you're sure). For EEXIST inside the npm cache (<code>_cacache</code>), run <code>npm cache verify</code>, and if that doesn't help <code>npm cache clean --force</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>EEXIST</code> is the OS error "file already exists". npm refuses to overwrite files it didn't create. Look at the <code>path</code> line: it tells you which of the two common cases you have. (npm 10+ prints <code>npm error code EEXIST</code> instead of <code>npm ERR!</code>; the fixes are the same.)</p>
+<h2 id="cause-1-global-bin-already-exists-yarn-pnpm-typescript">Cause 1: global bin already exists (yarn, pnpm, typescript...)</h2>
+<p><code>npm install -g yarn</code> creates a link like <code>/usr/local/bin/yarn</code>. If that file already exists from another installer, npm stops. Typical owners:</p>
+<ul>
+<li><strong>Corepack</strong> (ships with Node 16.9+): <code>corepack enable</code> creates <code>yarn</code> and <code>pnpm</code> shims.</li>
+<li><strong>Homebrew</strong>: <code>brew install yarn</code>.</li>
+<li>A previous Node install or version manager.</li>
+</ul>
+<p>Find out what's there:</p>
+<pre><code class="language-bash">ls -l &quot;$(npm prefix -g)/bin/yarn&quot;     # on Linux/macOS
+which -a yarn
+</code></pre>
+<p>Then pick one source and remove the others:</p>
+<pre><code class="language-bash"># you want Corepack's yarn: don't install yarn globally with npm at all
+corepack enable
+
+# you want npm's global yarn: remove the other one first
+corepack disable yarn        # or: brew uninstall yarn
+npm install -g yarn
+</code></pre>
+<p>If the existing file is a leftover link to a deleted install, you can overwrite it:</p>
+<pre><code class="language-bash">npm install -g yarn --force
+</code></pre>
+<p><code>--force</code> overwrites without checking, so only use it when you know the old file is junk.</p>
+<p>On Windows the path is like <code>C:\Users\you\AppData\Roaming\npm\yarn.cmd</code>; delete the <code>yarn</code>, <code>yarn.cmd</code> and <code>yarn.ps1</code> files there and retry.</p>
+<h2 id="cause-2-eexist-inside-the-npm-cache">Cause 2: EEXIST inside the npm cache</h2>
+<pre><code>npm ERR! EEXIST: file already exists, mkdir 'C:\Users\you\AppData\Local\npm-cache\_cacache\content-v2\...'
+</code></pre>
+<p>The cache was interrupted mid-write or is being written by two npm processes at once (parallel CI jobs, an IDE running npm in the background). Check and repair it:</p>
+<pre><code class="language-bash">npm cache verify
+</code></pre>
+<p>If the error persists, wipe it (safe; npm re-downloads what it needs):</p>
+<pre><code class="language-bash">npm cache clean --force
+</code></pre>
+<p>In CI with parallel jobs, give each job its own cache directory: <code>npm ci --cache .npm</code>.</p>
+<p>On Windows, antivirus or indexing can hold files in the cache. Close editors and terminals running npm and retry, or set a cache folder outside synced/scanned locations: <code>npm config set cache D:\npm-cache</code>.</p>
+<h2 id="cause-3-a-file-where-a-folder-should-be-or-vice-versa">Cause 3: a file where a folder should be (or vice versa)</h2>
+<p>If <code>path</code> points inside your project (for example <code>node_modules/.bin/something</code>), a previous install was interrupted:</p>
+<pre><code class="language-bash">rm -rf node_modules
+npm ci          # or npm install if you have no lockfile
+</code></pre>
+<h2 id="dont-use-sudo-to-fix-it">Don't use sudo to "fix" it</h2>
+<p>Running <code>sudo npm install -g</code> can leave root-owned files that cause <code>EEXIST</code> and <code>EACCES</code> later. Use a Node version manager (nvm, fnm, Volta) or set a user-level global prefix instead. See <a href="/npm/npm-eacces-permission-denied/">npm EACCES permission denied</a>.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/npm-eacces-permission-denied/">npm ERR! code EACCES</a></li><li><a href="/npm/npm-err-code-enotempty/">npm ERR! code ENOTEMPTY</a></li><li><a href="/npm/npm-yarn-command-not-found/">yarn: command not found</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

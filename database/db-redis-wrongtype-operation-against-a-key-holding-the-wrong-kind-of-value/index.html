@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WRONGTYPE Operation against a key holding the wrong kind of value — how to fix</title>
+<meta name="description" content="You ran a command for one Redis data type (e.g. GET for strings, HGET for hashes, LPUSH for lists) on a key that already holds a different type.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-redis-wrongtype-operation-against-a-key-holding-the-wrong-kind-of-value/">
+<meta property="og:title" content="WRONGTYPE Operation against a key holding the wrong kind of value — how to fix"><meta property="og:description" content="You ran a command for one Redis data type (e.g. GET for strings, HGET for hashes, LPUSH for lists) on a key that already holds a different type.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-redis-wrongtype-operation-against-a-key-holding-the-wrong-kind-of-value/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "WRONGTYPE Operation against a key holding the wrong kind of value \u2014 how to fix", "description": "You ran a command for one Redis data type (e.g. GET for strings, HGET for hashes, LPUSH for lists) on a key that already holds a different type.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/database/db-redis-wrongtype-operation-against-a-key-holding-the-wrong-kind-of-value/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "WRONGTYPE Operation against a key holding the wrong kind of value", "item": "https://errorfix-hollis.github.io/database/db-redis-wrongtype-operation-against-a-key-holding-the-wrong-kind-of-value/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>WRONGTYPE Operation against a key holding the wrong kind of value — how to fix</h1>
+<pre class="err"><code>(error) WRONGTYPE Operation against a key holding the wrong kind of value
+ReplyError: WRONGTYPE Operation against a key holding the wrong kind of value
+redis.exceptions.ResponseError: WRONGTYPE Operation against a key holding the wrong kind of value
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check what the key is with <code>TYPE mykey</code>, then use the matching command (<code>GET</code> for string, <code>HGETALL</code> for hash, <code>LRANGE key 0 -1</code> for list, <code>SMEMBERS</code> for set, <code>ZRANGE key 0 -1</code> for zset). If two features share the key name, give them separate prefixes, or <code>DEL mykey</code> if the old value is stale.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every Redis key has exactly one type: string, list, hash, set, sorted set (zset), stream, and so on. Commands only work on their own type. <code>GET user:1</code> when <code>user:1</code> is a hash, or <code>LPUSH queue x</code> when <code>queue</code> is a string, returns <code>WRONGTYPE</code>. Redis never converts between types.</p>
+<h2 id="step-1-see-what-the-key-really-is">Step 1: see what the key really is</h2>
+<pre><code class="language-bash">redis-cli TYPE user:1          # string | list | hash | set | zset | stream | none
+redis-cli OBJECT ENCODING user:1
+redis-cli TTL user:1
+</code></pre>
+<p>Then read it with the right command:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Read</th>
+<th>Write</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>string</td>
+<td><code>GET</code></td>
+<td><code>SET</code></td>
+</tr>
+<tr>
+<td>hash</td>
+<td><code>HGET</code>, <code>HGETALL</code></td>
+<td><code>HSET</code></td>
+</tr>
+<tr>
+<td>list</td>
+<td><code>LRANGE key 0 -1</code></td>
+<td><code>LPUSH</code>, <code>RPUSH</code></td>
+</tr>
+<tr>
+<td>set</td>
+<td><code>SMEMBERS</code></td>
+<td><code>SADD</code></td>
+</tr>
+<tr>
+<td>zset</td>
+<td><code>ZRANGE key 0 -1 WITHSCORES</code></td>
+<td><code>ZADD</code></td>
+</tr>
+<tr>
+<td>stream</td>
+<td><code>XRANGE key - +</code></td>
+<td><code>XADD</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="cause-1-wrong-command-in-your-code">Cause 1: wrong command in your code</h2>
+<p>Stored with <code>HSET</code> (or <code>hmset</code>/<code>hset</code> with a dict in redis-py, an object in ioredis), read with <code>GET</code>:</p>
+<pre><code class="language-python">r.hset(&quot;user:1&quot;, mapping={&quot;name&quot;: &quot;Ann&quot;, &quot;age&quot;: 30})
+r.get(&quot;user:1&quot;)        # WRONGTYPE
+r.hgetall(&quot;user:1&quot;)    # correct
+</code></pre>
+<p>If you want a single value per key, store a JSON string with <code>SET</code> and read with <code>GET</code> instead.</p>
+<h2 id="cause-2-two-features-use-the-same-key-name">Cause 2: two features use the same key name</h2>
+<p>A cache writes <code>session:abc</code> as a string, another module writes <code>session:abc</code> as a hash. Or an old version of your app used a list, the new one uses a set. Fix by namespacing keys per feature and version:</p>
+<pre><code class="language-text">cache:v2:user:1     (string, JSON)
+profile:user:1      (hash)
+</code></pre>
+<h2 id="cause-3-stale-data-after-a-format-change">Cause 3: stale data after a format change</h2>
+<p>You changed the data structure in code, but keys from the old format are still in Redis. Options:</p>
+<pre><code class="language-bash">redis-cli DEL user:1                         # one key
+redis-cli --scan --pattern 'user:*' | xargs -r redis-cli UNLINK   # many keys
+</code></pre>
+<p>Run the pattern delete carefully on production (check the <code>--scan</code> output first), or bump the key prefix so old keys just expire. Prefer <code>--scan</code> over <code>KEYS *</code>, which blocks the server on large datasets.</p>
+<h2 id="cause-4-a-library-expects-its-own-structure">Cause 4: a library expects its own structure</h2>
+<p>Session stores, job queues (Bull/BullMQ, Sidekiq, Celery, RQ) and rate limiters create keys with specific types. If your app writes a key with the same name, or two libraries share one prefix on the same DB, they break each other. Give each library its own prefix or Redis logical DB (<code>SELECT 1</code>).</p>
+<h2 id="cause-5-race-between-del-and-a-new-write">Cause 5: race between DEL and a new write</h2>
+<p>Code that "replaces" a hash with a string (<code>DEL</code> then <code>SET</code>) isn't the issue; the issue is a third process writing the old type in between. Use <code>MULTI</code>/<code>EXEC</code> to make the replace atomic, or write to a new key name.</p>
+<h2 id="handling-it-defensively">Handling it defensively</h2>
+<p>If you can't control all writers, check before reading:</p>
+<pre><code class="language-python">t = r.type(key)          # b&quot;hash&quot;, b&quot;string&quot;, ...
+if t == b&quot;hash&quot;:
+    data = r.hgetall(key)
+elif t == b&quot;string&quot;:
+    data = r.get(key)
+</code></pre>
+<p>But a mixed-type key is usually a design bug; fixing the key naming is the real solution.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-redis-could-not-connect-to-redis-connection-refused/">Could not connect to Redis at 127.0.0.1:6379: Connection refused</a></li><li><a href="/database/db-redis-noauth-authentication-required/">NOAUTH Authentication required.</a></li><li><a href="/database/db-redis-oom-command-not-allowed-when-used-memory-maxmemory/">OOM command not allowed when used memory &gt; &#x27;maxmemory&#x27;.</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

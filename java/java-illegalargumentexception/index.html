@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.lang.IllegalArgumentException — how to fix</title>
+<meta name="description" content="A method received an argument it refuses to accept. The message after the colon says what was wrong; the top stack frame in your own code shows which call passed it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-illegalargumentexception/">
+<meta property="og:title" content="java.lang.IllegalArgumentException — how to fix"><meta property="og:description" content="A method received an argument it refuses to accept. The message after the colon says what was wrong; the top stack frame in your own code shows which call passed it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-illegalargumentexception/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.lang.IllegalArgumentException \u2014 how to fix", "description": "A method received an argument it refuses to accept. The message after the colon says what was wrong; the top stack frame in your own code shows which call passed it.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/java/java-illegalargumentexception/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.lang.IllegalArgumentException", "item": "https://errorfix-hollis.github.io/java/java-illegalargumentexception/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.lang.IllegalArgumentException — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.lang.IllegalArgumentException: No enum constant com.example.Color.red
+java.lang.IllegalArgumentException: Name for argument of type [java.lang.String] not specified, and parameter name information not available via reflection. Ensure that the compiler uses the &#x27;-parameters&#x27; flag.
+java.lang.IllegalArgumentException: Illegal character in path at index 27
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the message and the first stack frame from your code. Common fixes: <code>Enum.valueOf</code> needs the exact constant name (use <code>Color.valueOf(s.toUpperCase())</code>); for Spring's '-parameters' error add names (<code>@PathVariable("id")</code>) or compile with <code>-parameters</code>; URL-encode spaces in URIs.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>IllegalArgumentException</code> is an unchecked exception that methods throw when a parameter is invalid: out of range, wrong format, unknown name. It is generic, so the <strong>message</strong> is what tells you the actual problem. (<code>NumberFormatException</code> is a subclass — see <a href="/java/java-numberformatexception-for-input-string/">NumberFormatException</a>.)</p>
+<p>Look at the stack trace: the top frames are inside the library that rejected the value; go down to the first line in your own package — that's the call to fix.</p>
+<h2 id="cause-1-no-enum-constant">Cause 1: "No enum constant ..."</h2>
+<p><code>Enum.valueOf</code> (and <code>MyEnum.valueOf</code>) requires the exact, case-sensitive constant name:</p>
+<pre><code class="language-java">enum Color { RED, GREEN }
+
+Color.valueOf(&quot;red&quot;);    // IllegalArgumentException: No enum constant Color.red
+</code></pre>
+<p>Normalise input and handle unknown values:</p>
+<pre><code class="language-java">static Optional&lt;Color&gt; parse(String s) {
+    try {
+        return Optional.of(Color.valueOf(s.trim().toUpperCase(Locale.ROOT)));
+    } catch (IllegalArgumentException e) {
+        return Optional.empty();
+    }
+}
+</code></pre>
+<p>With Jackson or JPA, the same error appears when stored/JSON values don't match constant names. Map them explicitly (<code>@JsonProperty("red")</code> on the constant, <code>@Enumerated(EnumType.STRING)</code> with matching DB values).</p>
+<h2 id="cause-2-spring-name-for-argument-of-type-not-specified">Cause 2: Spring "Name for argument of type ... not specified"</h2>
+<p>Spring Framework 6.1 (Spring Boot 3.2+) no longer guesses parameter names from debug info. If your build doesn't compile with <code>-parameters</code>, annotations without explicit names fail:</p>
+<pre><code class="language-java">@GetMapping(&quot;/users/{id}&quot;)
+User get(@PathVariable Long id)          // fails without -parameters
+</code></pre>
+<p>Fix either way:</p>
+<pre><code class="language-java">User get(@PathVariable(&quot;id&quot;) Long id)
+@RequestParam(&quot;page&quot;) int page
+</code></pre>
+<p>or enable <code>-parameters</code>. Maven:</p>
+<pre><code class="language-xml">&lt;plugin&gt;
+  &lt;groupId&gt;org.apache.maven.plugins&lt;/groupId&gt;
+  &lt;artifactId&gt;maven-compiler-plugin&lt;/artifactId&gt;
+  &lt;configuration&gt;
+    &lt;parameters&gt;true&lt;/parameters&gt;
+  &lt;/configuration&gt;
+&lt;/plugin&gt;
+</code></pre>
+<p>Gradle:</p>
+<pre><code class="language-groovy">tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs &lt;&lt; '-parameters'
+}
+</code></pre>
+<p>Projects using <code>spring-boot-starter-parent</code> or the Spring Boot Gradle plugin get <code>-parameters</code> by default; this mostly hits custom parents, or running from an IDE that doesn't delegate to the build tool (rebuild after changing settings).</p>
+<h2 id="cause-3-illegal-character-in-pathquery-at-index-n">Cause 3: "Illegal character in path/query at index N"</h2>
+<p><code>java.net.URI</code> rejects unencoded spaces, <code>|</code>, <code>{</code>, <code>}</code> and similar characters. Encode the parts you insert:</p>
+<pre><code class="language-java">String q = URLEncoder.encode(&quot;hello world&quot;, StandardCharsets.UTF_8);
+URI uri = URI.create(&quot;https://api.example.com/search?q=&quot; + q);
+</code></pre>
+<p><code>URLEncoder</code> produces form encoding (spaces become <code>+</code>), which is right for query values. Index N in the message points at the offending character. You can check strings with the <a href="/tools/url-encode-decode/">URL encoder/decoder</a>.</p>
+<h2 id="cause-4-argument-checks-in-your-own-or-library-code">Cause 4: argument checks in your own or library code</h2>
+<p>Validation helpers throw it on purpose:</p>
+<pre><code class="language-java">Objects.checkIndex(i, list.size());              // IndexOutOfBounds, not IAE
+Preconditions.checkArgument(n &gt; 0, &quot;n must be &gt; 0: %s&quot;, n);   // Guava: IAE
+new ArrayList&lt;&gt;(-1);   // IllegalArgumentException: Illegal Capacity: -1
+Thread.sleep(-5);      // IllegalArgumentException: timeout value is negative
+</code></pre>
+<p>Fix the value at its source rather than catching the exception. Log the offending value when you validate so the message is useful.</p>
+<h2 id="cause-5-reflection-argument-type-mismatch">Cause 5: reflection "argument type mismatch"</h2>
+<p><code>Method.invoke</code> throws <code>IllegalArgumentException: argument type mismatch</code> when the arguments' types don't match the method's parameters (e.g. passing <code>Integer</code> for a <code>String</code>, or the wrong number of args). Print <code>method.getParameterTypes()</code> and compare.</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-nullpointerexception/">java.lang.NullPointerException: Cannot invoke &quot;String.length()&quot; because &quot;&lt;local1&gt;&quot; is null</a></li><li><a href="/java/java-numberformatexception-for-input-string/">java.lang.NumberFormatException: For input string</a></li><li><a href="/java/java-spring-failed-to-convert-value-of-type-string-to-required-type/">Failed to convert value of type &#x27;java.lang.String&#x27; to required type</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

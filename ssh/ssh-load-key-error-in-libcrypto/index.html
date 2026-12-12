@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Load key: error in libcrypto (SSH) — how to fix</title>
+<meta name="description" content="OpenSSH found the key file but couldn&#x27;t parse it. The file is usually damaged in transit: Windows line endings, a missing final newline, lost line breaks or a truncated copy, most often when the key comes from a CI secret or was pasted by hand.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-load-key-error-in-libcrypto/">
+<meta property="og:title" content="Load key: error in libcrypto (SSH) — how to fix"><meta property="og:description" content="OpenSSH found the key file but couldn&#x27;t parse it. The file is usually damaged in transit: Windows line endings, a missing final newline, lost line breaks or a truncated copy, most often when the key comes from a CI secret or was pasted by hand.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-load-key-error-in-libcrypto/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Load key: error in libcrypto (SSH) \u2014 how to fix", "description": "OpenSSH found the key file but couldn't parse it. The file is usually damaged in transit: Windows line endings, a missing final newline, lost line breaks or a truncated copy, most often when the key comes from a CI secret or was pasted by hand.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/ssh/ssh-load-key-error-in-libcrypto/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "Load key: error in libcrypto", "item": "https://errorfix-hollis.github.io/ssh/ssh-load-key-error-in-libcrypto/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>Load key: error in libcrypto (SSH) — how to fix</h1>
+<pre class="err"><code>Load key &quot;/home/runner/.ssh/id_ed25519&quot;: error in libcrypto
+git@github.com: Permission denied (publickey).
+fatal: Could not read from remote repository.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the key with <code>ssh-keygen -y -f ~/.ssh/id_ed25519</code>. Fix line endings and the final newline: <code>tr -d '\r' &lt; key &gt; key.fixed &amp;&amp; echo &gt;&gt; key.fixed</code>. In CI write the secret with <code>printf '%s\n' "$SSH_PRIVATE_KEY" &gt; ~/.ssh/id_ed25519 &amp;&amp; chmod 600 ~/.ssh/id_ed25519</code>. Convert PuTTY .ppk keys with <code>puttygen key.ppk -O private-openssh -o id_rsa</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When <code>ssh</code> loads an identity it hands the file to the crypto library (OpenSSL/LibreSSL). <code>error in libcrypto</code> means that library rejected the contents. SSH then skips the key and you get <code>Permission denied (publickey)</code>.</p>
+<p>The key itself is usually fine; the <strong>file</strong> is not. Test it directly, which prints the public key if the file is valid:</p>
+<pre><code class="language-bash">ssh-keygen -y -f ~/.ssh/id_ed25519
+</code></pre>
+<p>Check for the usual damage:</p>
+<pre><code class="language-bash">head -1 ~/.ssh/id_ed25519      # should be -----BEGIN OPENSSH PRIVATE KEY----- (or RSA/EC)
+tail -c 50 ~/.ssh/id_ed25519 | od -c | tail -3   # look for \r and a final \n
+wc -l ~/.ssh/id_ed25519        # a one-line key means line breaks were lost
+</code></pre>
+<h2 id="cause-1-windows-line-endings-crlf">Cause 1: Windows line endings (CRLF)</h2>
+<p>Copying a key through Windows, a web form or some editors turns <code>\n</code> into <code>\r\n</code>. Strip them:</p>
+<pre><code class="language-bash">tr -d '\r' &lt; ~/.ssh/id_ed25519 &gt; /tmp/k &amp;&amp; mv /tmp/k ~/.ssh/id_ed25519
+chmod 600 ~/.ssh/id_ed25519
+</code></pre>
+<p>The <a href="/tools/line-ending-whitespace-inspector/">line ending inspector</a> shows CRLF and trailing whitespace if you'd like to check visually (only use it with test keys, never paste a real private key into a website).</p>
+<h2 id="cause-2-missing-final-newline-ci-secrets">Cause 2: missing final newline (CI secrets)</h2>
+<p>CI systems often trim the trailing newline from secrets. Some OpenSSH versions refuse a key whose last line <code>-----END ... KEY-----</code> isn't followed by a newline.</p>
+<p>GitHub Actions:</p>
+<pre><code class="language-yaml">- run: |
+    mkdir -p ~/.ssh
+    printf '%s\n' &quot;${{ secrets.SSH_PRIVATE_KEY }}&quot; &gt; ~/.ssh/id_ed25519
+    chmod 600 ~/.ssh/id_ed25519
+</code></pre>
+<p>GitLab CI: store the key as a variable of type <strong>File</strong> and ensure it ends with an empty line, or use the same <code>printf '%s\n'</code> trick. <code>echo "$KEY"</code> also adds a newline, but <code>echo -n</code> does not.</p>
+<h2 id="cause-3-line-breaks-were-lost">Cause 3: line breaks were lost</h2>
+<p>If the secret was stored as a single line (spaces instead of newlines), the PEM body can't be decoded. Re-save the secret by pasting the whole file content including the BEGIN/END lines. A robust alternative is to store it base64-encoded:</p>
+<pre><code class="language-bash">base64 -w0 ~/.ssh/id_ed25519          # store this output as the secret (GNU base64)
+echo &quot;$SSH_KEY_B64&quot; | base64 -d &gt; ~/.ssh/id_ed25519
+</code></pre>
+<h2 id="cause-4-wrong-file-public-key-or-putty-key">Cause 4: wrong file (public key or PuTTY key)</h2>
+<ul>
+<li><code>IdentityFile</code> or <code>-i</code> pointing at the <code>.pub</code> file instead of the private key.</li>
+<li>A PuTTY key (first line <code>PuTTY-User-Key-File-...</code>). Convert it:</li>
+</ul>
+<pre><code class="language-bash">puttygen key.ppk -O private-openssh -o ~/.ssh/id_rsa
+</code></pre>
+<p>On Windows, use PuTTYgen: Load, then Conversions &gt; Export OpenSSH key.</p>
+<h2 id="cause-5-truncated-or-edited-key">Cause 5: truncated or edited key</h2>
+<p>A key that was cut off while copying, or edited by hand, can't be repaired. Generate a new one and register the public key where it's needed:</p>
+<pre><code class="language-bash">ssh-keygen -t ed25519 -C &quot;deploy@ci&quot;
+</code></pre>
+<p>After fixing the file, verify end to end:</p>
+<pre><code class="language-bash">ssh -T git@github.com
+</code></pre>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-permission-denied-publickey/">git@github.com: Permission denied (publickey).</a></li><li><a href="/ssh/ssh-load-key-invalid-format/">Load key &quot;id_rsa&quot;: invalid format</a></li><li><a href="/ssh/ssh-permission-denied-publickey/">Permission denied (publickey)</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

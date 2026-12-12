@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>`npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync — how to fix</title>
+<meta name="description" content="npm ci refuses to install because package-lock.json doesn&#x27;t match package.json: a dependency was added or changed without regenerating the lockfile, or the lockfile was made with different npm settings or version.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-ci-can-only-install-packages-when-package-json-and-package-lock-json-are-in-sync/">
+<meta property="og:title" content="`npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync — how to fix"><meta property="og:description" content="npm ci refuses to install because package-lock.json doesn&#x27;t match package.json: a dependency was added or changed without regenerating the lockfile, or the lockfile was made with different npm settings or version.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-ci-can-only-install-packages-when-package-json-and-package-lock-json-are-in-sync/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "`npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync \u2014 how to fix", "description": "npm ci refuses to install because package-lock.json doesn't match package.json: a dependency was added or changed without regenerating the lockfile, or the lockfile was made with different npm settings or version.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/npm/npm-ci-can-only-install-packages-when-package-json-and-package-lock-json-are-in-sync/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "`npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync", "item": "https://errorfix-hollis.github.io/npm/npm-ci-can-only-install-packages-when-package-json-and-package-lock-json-are-in-sync/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>`npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync — how to fix</h1>
+<pre class="err"><code>npm ERR! code EUSAGE
+npm ERR!
+npm ERR! `npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync. Please update your lock file with `npm install` before continuing.
+npm ERR!
+npm ERR! Missing: lodash@4.17.21 from lock file
+npm ERR! Invalid: lock file&#x27;s typescript@5.3.3 does not satisfy typescript@5.6.2
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>npm install</code> locally to update package-lock.json, then commit it: <code>git add package-lock.json &amp;&amp; git commit -m "update lockfile"</code>. If CI uses a different npm major version or <code>legacy-peer-deps</code>, make them match (put <code>legacy-peer-deps=true</code> in a committed .npmrc if you install with that flag).</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>npm ci</code> installs <em>exactly</em> what <code>package-lock.json</code> says and never edits it. Before installing, it checks that every dependency in <code>package.json</code> is in the lockfile with a version that satisfies the range. If not, it stops. The lines after the message tell you which package is wrong:</p>
+<ul>
+<li><code>Missing: foo@1.2.3 from lock file</code> — <code>foo</code> is needed but not in the lockfile.</li>
+<li><code>Invalid: lock file's foo@1.0.0 does not satisfy foo@^2.0.0</code> — the range in <code>package.json</code> changed.</li>
+</ul>
+<h2 id="fix-1-regenerate-the-lockfile-and-commit-it">Fix 1: regenerate the lockfile and commit it</h2>
+<p>The usual cause: someone edited <code>package.json</code> by hand (or merged a branch) without running <code>npm install</code>.</p>
+<pre><code class="language-bash">npm install
+git add package.json package-lock.json
+git commit -m &quot;Sync package-lock.json&quot;
+</code></pre>
+<p>Then <code>npm ci</code> passes locally and in CI. Verify locally with:</p>
+<pre><code class="language-bash">rm -rf node_modules &amp;&amp; npm ci
+</code></pre>
+<h2 id="fix-2-peer-dependency-setting-differs-legacy-peer-deps">Fix 2: peer dependency setting differs (legacy-peer-deps)</h2>
+<p>If you run <code>npm install --legacy-peer-deps</code> locally, peer dependencies are left out of the lockfile. CI then runs plain <code>npm ci</code>, which expects them and reports them as <code>Missing: ... from lock file</code>. Make the setting part of the project so every install uses it:</p>
+<pre><code class="language-bash">echo &quot;legacy-peer-deps=true&quot; &gt;&gt; .npmrc
+npm install
+git add .npmrc package-lock.json
+</code></pre>
+<p>Better long-term: resolve the peer conflict (see the ERESOLVE page) and drop the flag.</p>
+<h2 id="fix-3-different-npm-versions-locally-and-in-ci">Fix 3: different npm versions locally and in CI</h2>
+<p>npm 6 writes lockfile v1; npm 7+ writes v2/v3 and resolves peer deps differently. A lockfile created by one major version can fail <code>npm ci</code> on another. Check both:</p>
+<pre><code class="language-bash">node -v &amp;&amp; npm -v
+</code></pre>
+<p>Pin the Node version in CI to the one you use (for GitHub Actions, <code>actions/setup-node</code> with <code>node-version</code>), and optionally add <code>engines</code> to <code>package.json</code>. Then regenerate the lockfile with that version.</p>
+<h2 id="fix-4-merge-conflict-resolved-badly">Fix 4: merge conflict resolved badly</h2>
+<p>After a merge, <code>package-lock.json</code> may contain one side's entries only. Don't hand-edit it. Take one side and let npm rebuild:</p>
+<pre><code class="language-bash">git checkout --theirs package-lock.json    # or --ours
+npm install
+git add package-lock.json
+</code></pre>
+<h2 id="fix-5-workspaces-monorepo">Fix 5: workspaces / monorepo</h2>
+<p>In npm workspaces there is one lockfile at the root. Running <code>npm install</code> inside a package folder can create a stray <code>package-lock.json</code> there, while the root one goes stale. Delete the nested lockfile, run <code>npm install</code> from the root, and commit the root lockfile.</p>
+<h2 id="fix-6-the-lockfile-isnt-committed-or-is-ignored">Fix 6: the lockfile isn't committed or is ignored</h2>
+<p>Check that <code>package-lock.json</code> isn't in <code>.gitignore</code> and actually exists in the repo:</p>
+<pre><code class="language-bash">git ls-files package-lock.json
+</code></pre>
+<p>Without a lockfile, <code>npm ci</code> fails with a different message telling you a lockfile is required; commit one.</p>
+<h2 id="should-i-use-npm-install-in-ci-instead">Should I use npm install in CI instead?</h2>
+<p><code>npm install</code> in CI hides the problem: it silently updates the lockfile on the CI machine, so builds become non-reproducible. Keep <code>npm ci</code> and fix the lockfile.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/npm-elifecycle/">npm ERR! code ELIFECYCLE</a></li><li><a href="/npm/npm-eresolve-unable-to-resolve-dependency-tree/">npm ERR! code ERESOLVE unable to resolve dependency tree</a></li><li><a href="/npm/npm-warn-old-lockfile/">npm WARN old lockfile The package-lock.json file was created with an old version of npm</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

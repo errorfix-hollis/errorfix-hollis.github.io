@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OOM command not allowed when used memory &gt; &#x27;maxmemory&#x27;. — how to fix</title>
+<meta name="description" content="Redis reached its configured memory limit and its eviction policy does not allow it to free space, so it rejects writes. Reads still work.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-redis-oom-command-not-allowed-when-used-memory-maxmemory/">
+<meta property="og:title" content="OOM command not allowed when used memory &gt; &#x27;maxmemory&#x27;. — how to fix"><meta property="og:description" content="Redis reached its configured memory limit and its eviction policy does not allow it to free space, so it rejects writes. Reads still work.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-redis-oom-command-not-allowed-when-used-memory-maxmemory/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "OOM command not allowed when used memory > 'maxmemory'. \u2014 how to fix", "description": "Redis reached its configured memory limit and its eviction policy does not allow it to free space, so it rejects writes. Reads still work.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/database/db-redis-oom-command-not-allowed-when-used-memory-maxmemory/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "OOM command not allowed when used memory > 'maxmemory'.", "item": "https://errorfix-hollis.github.io/database/db-redis-oom-command-not-allowed-when-used-memory-maxmemory/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>OOM command not allowed when used memory &gt; &#x27;maxmemory&#x27;. — how to fix</h1>
+<pre class="err"><code>(error) OOM command not allowed when used memory &gt; &#x27;maxmemory&#x27;.
+ReplyError: OOM command not allowed when used memory &gt; &#x27;maxmemory&#x27;.
+redis.exceptions.OutOfMemoryError: OOM command not allowed when used memory &gt; &#x27;maxmemory&#x27;.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check <code>redis-cli INFO memory</code> and <code>CONFIG GET maxmemory-policy</code>. For a cache, set an eviction policy: <code>CONFIG SET maxmemory-policy allkeys-lru</code> (then <code>CONFIG REWRITE</code>). Otherwise raise <code>maxmemory</code>, add TTLs to keys, or delete large keys found with <code>redis-cli --bigkeys</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>maxmemory</code> caps how much memory Redis may use for data. When usage goes over it, Redis applies <code>maxmemory-policy</code>. With the default <code>noeviction</code>, it refuses commands that add data (<code>SET</code>, <code>LPUSH</code>, <code>HSET</code>...) and returns this OOM error. Reads and deletes still work.</p>
+<p>Look at the numbers:</p>
+<pre><code class="language-bash">redis-cli INFO memory | grep -E 'used_memory_human|maxmemory_human|maxmemory_policy'
+redis-cli CONFIG GET maxmemory-policy
+</code></pre>
+<h2 id="fix-1-use-an-eviction-policy-redis-as-a-cache">Fix 1: use an eviction policy (Redis as a cache)</h2>
+<p>If the data can be recomputed, let Redis evict old keys:</p>
+<pre><code class="language-bash">redis-cli CONFIG SET maxmemory-policy allkeys-lru
+redis-cli CONFIG REWRITE      # persist to redis.conf
+</code></pre>
+<p>Common policies:</p>
+<table>
+<thead>
+<tr>
+<th>Policy</th>
+<th>Evicts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>noeviction</code></td>
+<td>nothing, writes fail (default)</td>
+</tr>
+<tr>
+<td><code>allkeys-lru</code></td>
+<td>least recently used keys, any key</td>
+</tr>
+<tr>
+<td><code>allkeys-lfu</code></td>
+<td>least frequently used keys, any key</td>
+</tr>
+<tr>
+<td><code>volatile-lru</code> / <code>volatile-ttl</code></td>
+<td>only keys that have a TTL</td>
+</tr>
+</tbody>
+</table>
+<p>With a <code>volatile-*</code> policy, if no keys have an expiry there is nothing to evict and you still get OOM errors. Either add TTLs or use an <code>allkeys-*</code> policy.</p>
+<p>Don't use eviction if Redis holds data you can't lose (queues, sessions you must keep, primary data).</p>
+<h2 id="fix-2-raise-maxmemory">Fix 2: raise <code>maxmemory</code></h2>
+<pre><code class="language-bash">redis-cli CONFIG SET maxmemory 2gb
+redis-cli CONFIG REWRITE
+</code></pre>
+<p>Or in <code>redis.conf</code>:</p>
+<pre><code>maxmemory 2gb
+</code></pre>
+<p>Leave headroom on the machine: forks for RDB/AOF rewrites and replication buffers need extra memory beyond <code>maxmemory</code>.</p>
+<p>On managed services (AWS ElastiCache, Azure Cache, etc.), <code>CONFIG SET</code> is usually blocked: change the parameter group / configuration in the console, or move to a larger node.</p>
+<h2 id="fix-3-find-what-is-using-the-memory">Fix 3: find what is using the memory</h2>
+<pre><code class="language-bash">redis-cli --bigkeys              # largest key per type
+redis-cli --memkeys              # sample keys by memory usage
+redis-cli MEMORY USAGE some:key
+redis-cli INFO keyspace          # keys and how many have expiry
+</code></pre>
+<p>Typical culprits: a list or stream used as a queue that no consumer drains, sessions or cache entries written without TTL, or one huge hash. Fix the producer, then clean up:</p>
+<pre><code class="language-bash">redis-cli --scan --pattern 'cache:*' | xargs -r -n 500 redis-cli UNLINK
+</code></pre>
+<p><code>UNLINK</code> frees memory in the background, unlike <code>DEL</code> on large keys.</p>
+<h2 id="fix-4-always-set-ttls-on-cache-keys">Fix 4: always set TTLs on cache keys</h2>
+<pre><code class="language-bash">SET user:42:profile &quot;{...}&quot; EX 3600
+</code></pre>
+<pre><code class="language-python">r.set(&quot;user:42:profile&quot;, data, ex=3600)
+</code></pre>
+<p>Check how many keys lack an expiry in <code>INFO keyspace</code> (<code>keys=</code> vs <code>expires=</code>).</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-redis-misconf-unable-to-persist-to-disk/">MISCONF Redis is configured to save RDB snapshots, but it&#x27;s currently unable to persist to disk.</a></li><li><a href="/database/db-redis-noauth-authentication-required/">NOAUTH Authentication required.</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

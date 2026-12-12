@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_ADDRESS_UNREACHABLE — how to fix</title>
+<meta name="description" content="Chrome could not find any network route to the IP address. Usually the host is on a different or unreachable network, it is offline, a VPN is taking over routing, or the browser is blocked from the local network.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-address-unreachable/">
+<meta property="og:title" content="ERR_ADDRESS_UNREACHABLE — how to fix"><meta property="og:description" content="Chrome could not find any network route to the IP address. Usually the host is on a different or unreachable network, it is offline, a VPN is taking over routing, or the browser is blocked from the local network.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-address-unreachable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_ADDRESS_UNREACHABLE \u2014 how to fix", "description": "Chrome could not find any network route to the IP address. Usually the host is on a different or unreachable network, it is offline, a VPN is taking over routing, or the browser is blocked from the local network.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/web/web-err-address-unreachable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_ADDRESS_UNREACHABLE", "item": "https://errorfix-hollis.github.io/web/web-err-address-unreachable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_ADDRESS_UNREACHABLE — how to fix</h1>
+<pre class="err"><code>This site can&#x27;t be reached
+192.168.1.50 is unreachable.
+ERR_ADDRESS_UNREACHABLE
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check basic reachability from the same machine: <code>ping 192.168.1.50</code> and <code>ip route get 192.168.1.50</code> (Windows <code>route print</code>). Make sure you're on the same network/subnet as the device, disconnect any VPN, and on macOS allow the browser under Privacy &amp; Security &gt; Local Network.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The browser resolved the name (or you typed an IP), but the operating system said there is no way to reach that address: the network stack returned "host unreachable" or "network unreachable". This differs from:</p>
+<ul>
+<li><code>ERR_CONNECTION_REFUSED</code>: the host answered but nothing listens on that port.</li>
+<li><code>ERR_CONNECTION_TIMED_OUT</code>: packets went out but no reply came back.</li>
+</ul>
+<p>It happens mostly with private addresses (<code>192.168.x.x</code>, <code>10.x.x.x</code>, <code>172.16-31.x.x</code>), such as a router admin page, a NAS, or a dev server on another machine.</p>
+<h2 id="cause-1-the-device-is-offline-or-has-another-ip">Cause 1: the device is offline or has another IP</h2>
+<p>If the target is on your LAN and doesn't answer ARP, the OS reports it unreachable. Check:</p>
+<pre><code class="language-bash">ping 192.168.1.50
+ip neigh | grep 192.168.1.50      # Linux: FAILED/INCOMPLETE means no ARP reply
+arp -a                            # macOS / Windows
+</code></pre>
+<p>Confirm the device is powered on and connected, and look up its current address in the router's DHCP client list. DHCP can hand out a different IP after a reboot; give servers a static lease.</p>
+<h2 id="cause-2-youre-on-a-different-network">Cause 2: you're on a different network</h2>
+<p>Your laptop is on guest Wi-Fi, mobile data, or a different subnet (e.g. <code>192.168.0.x</code> while the device is on <code>192.168.1.x</code>). Compare addresses:</p>
+<pre><code class="language-bash">ip -4 addr          # Linux
+ipconfig            # Windows
+ifconfig            # macOS
+</code></pre>
+<p>To find the router's own address, look at the default gateway (<code>ip route | grep default</code>, or "Default Gateway" in <code>ipconfig</code>) instead of guessing <code>192.168.1.1</code>.</p>
+<h2 id="cause-3-a-vpn-captures-the-route">Cause 3: a VPN captures the route</h2>
+<p>Many VPN clients route all traffic, including private ranges, through the tunnel, or block LAN access outright. Ask the OS which interface it would use:</p>
+<pre><code class="language-bash">ip route get 192.168.1.50                 # Linux
+route -n get 192.168.1.50                 # macOS
+</code></pre>
+<p>If the answer is the VPN interface (<code>tun0</code>, <code>utun3</code>, <code>wg0</code>), disconnect the VPN or enable its "allow LAN access" / split tunneling option. The same applies when your home subnet overlaps the corporate subnet behind the VPN.</p>
+<h2 id="cause-4-macos-local-network-permission">Cause 4: macOS Local Network permission</h2>
+<p>Since macOS Sequoia, apps need permission to talk to devices on the local network. If it was denied for Chrome, local addresses fail while internet sites work. Open System Settings &gt; Privacy &amp; Security &gt; Local Network and enable the browser, then restart it.</p>
+<h2 id="cause-5-a-dev-server-on-a-phone-or-another-machine">Cause 5: a dev server on a phone or another machine</h2>
+<p>Opening <code>http://192.168.1.20:5173</code> from a phone fails if the phone is on mobile data or a guest network isolated from other clients (AP/client isolation). Put both devices on the same non-guest network. Also start the dev server on all interfaces (<code>vite --host</code>, <code>next dev -H 0.0.0.0</code>) — though that mistake usually gives <code>ERR_CONNECTION_REFUSED</code> instead.</p>
+<h2 id="still-failing">Still failing</h2>
+<p>Restart the router and the device, then try another browser or <code>curl -v http://192.168.1.50/</code> to rule out browser extensions or a stale socket pool (<code>chrome://net-internals/#sockets</code> &gt; Flush socket pools).</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-connection-refused/">ERR_CONNECTION_REFUSED</a></li><li><a href="/web/web-err-connection-timed-out/">ERR_CONNECTION_TIMED_OUT</a></li><li><a href="/web/web-err-name-not-resolved/">ERR_NAME_NOT_RESOLVED</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

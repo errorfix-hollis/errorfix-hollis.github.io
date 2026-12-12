@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error response from daemon: client version is too new. Maximum supported API version is (Docker) — how to fix</title>
+<meta name="description" content="The Docker client (CLI, SDK, Compose, Testcontainers) speaks a newer Engine API version than the Docker daemon it&#x27;s connected to supports. Upgrade the daemon or tell the client to use an older API version.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-client-version-is-too-new/">
+<meta property="og:title" content="Error response from daemon: client version is too new. Maximum supported API version is (Docker) — how to fix"><meta property="og:description" content="The Docker client (CLI, SDK, Compose, Testcontainers) speaks a newer Engine API version than the Docker daemon it&#x27;s connected to supports. Upgrade the daemon or tell the client to use an older API version.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-client-version-is-too-new/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error response from daemon: client version is too new. Maximum supported API version is (Docker) \u2014 how to fix", "description": "The Docker client (CLI, SDK, Compose, Testcontainers) speaks a newer Engine API version than the Docker daemon it's connected to supports. Upgrade the daemon or tell the client to use an older API version.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/docker/docker-client-version-is-too-new/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Error response from daemon: client version is too new. Maximum supported API version is", "item": "https://errorfix-hollis.github.io/docker/docker-client-version-is-too-new/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Error response from daemon: client version is too new. Maximum supported API version is (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: client version 1.45 is too new. Maximum supported API version is 1.41
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Pin the client to the daemon's API version: <code>export DOCKER_API_VERSION=1.41</code> (use the number from the error), then retry. The real fix is upgrading the Docker Engine on the server; check both sides with <code>docker version</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The Docker CLI and daemon talk over a versioned REST API. Normally the client negotiates down to whatever the daemon supports. This error appears when the client requests a fixed API version that is newer than the daemon's maximum, for example:</p>
+<ul>
+<li>a new Docker CLI talking to an old Docker Engine on a remote host or older distro package,</li>
+<li>an SDK or tool (Docker SDK for Python, Docker.DotNet, Testcontainers, CI plugins) that pins an API version,</li>
+<li><code>DOCKER_API_VERSION</code> already set in the environment to something too high.</li>
+</ul>
+<p>See both sides:</p>
+<pre><code class="language-bash">docker version
+# Client:  Version: 27.x   API version: 1.47
+# Server:  Engine Version: 20.10.x   API version: 1.41 (minimum version 1.12)
+</code></pre>
+<h2 id="fix-1-set-docker_api_version">Fix 1: set DOCKER_API_VERSION</h2>
+<p>The CLI and most SDKs honour this environment variable:</p>
+<pre><code class="language-bash">export DOCKER_API_VERSION=1.41
+docker ps
+</code></pre>
+<p>Use the "Maximum supported API version" number from the error. Add it to your shell profile or CI environment if you need it permanently. Features newer than that API version won't be available.</p>
+<p>If the variable is already set (check with <code>echo $DOCKER_API_VERSION</code>) to a value higher than the daemon's, unset it so the client negotiates automatically:</p>
+<pre><code class="language-bash">unset DOCKER_API_VERSION
+</code></pre>
+<h2 id="fix-2-upgrade-the-docker-engine">Fix 2: upgrade the Docker Engine</h2>
+<p>An engine that only supports an old API is an old engine, usually missing security fixes. On Ubuntu/Debian using Docker's apt repository:</p>
+<pre><code class="language-bash">sudo apt-get update
+sudo apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl restart docker
+docker version
+</code></pre>
+<p>If the engine came from the distro's <code>docker.io</code> package, it may lag behind; switching to Docker's official repository gets current versions.</p>
+<h2 id="fix-3-sdks-and-libraries">Fix 3: SDKs and libraries</h2>
+<p><strong>Docker SDK for Python:</strong></p>
+<pre><code class="language-python">import docker
+client = docker.from_env(version=&quot;auto&quot;)      # negotiate
+# or pin: docker.DockerClient(base_url=&quot;unix://var/run/docker.sock&quot;, version=&quot;1.41&quot;)
+</code></pre>
+<p>For other tools (Testcontainers, Jenkins/GitLab plugins, IDE integrations), first try <code>DOCKER_API_VERSION</code>, then upgrade the tool or the engine. A library that hard-codes an API version newer than your engine needs one of the two upgraded.</p>
+<h2 id="fix-4-youre-talking-to-a-different-daemon-than-you-think">Fix 4: you're talking to a different daemon than you think</h2>
+<p>The client may be pointed at an old remote engine through a context or <code>DOCKER_HOST</code>:</p>
+<pre><code class="language-bash">docker context ls          # the active one has a *
+echo $DOCKER_HOST
+docker context use default
+</code></pre>
+<h2 id="the-reverse-client-version-is-too-old">The reverse: "client version is too old"</h2>
+<p><code>client version 1.xx is too old. Minimum supported API version is 1.yy</code> means the opposite: the daemon dropped support for the old API your client uses. Upgrade the client, SDK or tool rather than the engine.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li><li><a href="/docker/docker-compose-command-not-found/">docker-compose: command not found</a></li><li><a href="/docker/docker-error-during-connect-pipe-docker-engine/">error during connect: open //./pipe/docker_engine: The system cannot find the file specified.</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

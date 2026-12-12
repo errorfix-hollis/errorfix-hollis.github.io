@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MongooseError: Operation `users.find()` buffering timed out after 10000ms — how to fix</title>
+<meta name="description" content="Mongoose queued your query because the model&#x27;s connection was never opened (or failed to open), and gave up after 10 seconds. The query itself is usually fine; the connection is the problem.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">
+<meta property="og:title" content="MongooseError: Operation `users.find()` buffering timed out after 10000ms — how to fix"><meta property="og:description" content="Mongoose queued your query because the model&#x27;s connection was never opened (or failed to open), and gave up after 10 seconds. The query itself is usually fine; the connection is the problem.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-operation-buffering-timed-out-after-10000ms/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MongooseError: Operation `users.find()` buffering timed out after 10000ms \u2014 how to fix", "description": "Mongoose queued your query because the model's connection was never opened (or failed to open), and gave up after 10 seconds. The query itself is usually fine; the connection is the problem.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/database/db-mongodb-operation-buffering-timed-out-after-10000ms/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "MongooseError: Operation `users.find()` buffering timed out after 10000ms", "item": "https://errorfix-hollis.github.io/database/db-mongodb-operation-buffering-timed-out-after-10000ms/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>MongooseError: Operation `users.find()` buffering timed out after 10000ms — how to fix</h1>
+<pre class="err"><code>MongooseError: Operation `users.findOne()` buffering timed out after 10000ms
+    at Timeout.&lt;anonymous&gt; (node_modules/mongoose/lib/drivers/node-mongodb-native/collection.js)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make sure <code>await mongoose.connect(process.env.MONGODB_URI)</code> runs (and succeeds) before any query, log connection errors with <code>mongoose.connection.on('error', console.error)</code>, and make sure the model is registered on the same mongoose instance/connection you connected. For Atlas, allow your IP in Network Access.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Mongoose lets you call <code>User.find()</code> before the connection is ready: it <em>buffers</em> the operation and runs it once connected. If the model's connection is not open within 10 seconds, the buffered operation fails with this error.</p>
+<p>So the message really means "this model has no working connection". The cause is one of: you never connected, the connection failed, or the model is bound to a different connection than the one you opened.</p>
+<h2 id="cause-1-mongooseconnect-is-never-called-or-not-awaited">Cause 1: <code>mongoose.connect()</code> is never called, or not awaited</h2>
+<p>Check that your entry point actually connects before serving requests:</p>
+<pre><code class="language-js">const mongoose = require('mongoose');
+
+async function main() {
+  await mongoose.connect(process.env.MONGODB_URI);
+  console.log('MongoDB connected');
+  app.listen(3000);
+}
+main().catch(err =&gt; { console.error(err); process.exit(1); });
+</code></pre>
+<p>If <code>MONGODB_URI</code> is <code>undefined</code> (missing <code>.env</code>, <code>dotenv</code> not loaded first), <code>connect()</code> rejects, and an un-awaited promise hides that, so you only see the buffering timeout later.</p>
+<h2 id="cause-2-the-connection-fails-and-the-error-is-swallowed">Cause 2: the connection fails and the error is swallowed</h2>
+<p>Log connection events so you see the real error (auth failure, DNS, timeout):</p>
+<pre><code class="language-js">mongoose.connection.on('error', err =&gt; console.error('Mongo error:', err));
+mongoose.connection.on('disconnected', () =&gt; console.warn('Mongo disconnected'));
+</code></pre>
+<p>Typical real errors behind the timeout:</p>
+<ul>
+<li><strong>MongoDB Atlas IP allowlist</strong>: your server's IP is not in <em>Network Access</em>. Add it (or <code>0.0.0.0/0</code> for testing only).</li>
+<li><strong>Wrong credentials / special characters in the password</strong>: URL-encode them (see the <a href="/tools/url-encode-decode/">URL encoder</a>).</li>
+<li><strong>Local server not running</strong> or listening on IPv4 only while <code>localhost</code> resolves to <code>::1</code>: use <code>mongodb://127.0.0.1:27017/mydb</code>.</li>
+</ul>
+<p>Test the URI outside your app:</p>
+<pre><code class="language-bash">mongosh &quot;$MONGODB_URI&quot; --eval 'db.runCommand({ ping: 1 })'
+</code></pre>
+<h2 id="cause-3-model-registered-on-a-different-connection">Cause 3: model registered on a different connection</h2>
+<p>With <code>mongoose.createConnection()</code>, models must be created on <em>that</em> connection. A model built with <code>mongoose.model()</code> uses the default connection, which you never opened:</p>
+<pre><code class="language-js">// wrong
+const conn = mongoose.createConnection(uri);
+const User = mongoose.model('User', userSchema);   // default connection, never opened
+
+// right
+const conn = mongoose.createConnection(uri);
+const User = conn.model('User', userSchema);
+</code></pre>
+<p>The same happens when two copies of mongoose exist (e.g. a shared package with its own <code>mongoose</code> dependency, or a monorepo). Check with <code>npm ls mongoose</code> and dedupe so there is a single instance.</p>
+<h2 id="cause-4-serverless-nextjs-api-routes">Cause 4: serverless / Next.js API routes</h2>
+<p>In serverless functions each cold start needs a connection, and hot reload can create many. Cache the connection promise and await it in every handler:</p>
+<pre><code class="language-js">let cached = global._mongoose;
+if (!cached) cached = global._mongoose = { promise: null };
+
+export async function dbConnect() {
+  if (!cached.promise) cached.promise = mongoose.connect(process.env.MONGODB_URI);
+  return cached.promise;
+}
+
+// in each route handler
+await dbConnect();
+const users = await User.find();
+</code></pre>
+<h2 id="fail-fast-instead-of-waiting-10-seconds">Fail fast instead of waiting 10 seconds</h2>
+<p>To get an immediate error instead of a buffered timeout, disable buffering globally (before defining models):</p>
+<pre><code class="language-js">mongoose.set('bufferCommands', false);
+</code></pre>
+<p>Queries then throw right away if the connection is not ready, which makes the ordering bug obvious.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-server-selection-timed-out/">MongoServerSelectionError: Server selection timed out after 30000 ms</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-cant-connect-to-local-mysql-server-through-socket/">ERROR 2002 (HY000): Can&#x27;t connect to local MySQL server through socket &#x27;/var/run/mysqld/mysqld.sock&#x27; (2)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

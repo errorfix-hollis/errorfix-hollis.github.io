@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_CACHE_MISS — how to fix</title>
+<meta name="description" content="Chrome wants to show a page that was the result of a form POST, but it has no cached copy and won&#x27;t resend the form without asking. Developers fix it with the Post/Redirect/Get pattern; in Android WebView apps it also appears when the INTERNET permission is missing.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-cache-miss/">
+<meta property="og:title" content="ERR_CACHE_MISS — how to fix"><meta property="og:description" content="Chrome wants to show a page that was the result of a form POST, but it has no cached copy and won&#x27;t resend the form without asking. Developers fix it with the Post/Redirect/Get pattern; in Android WebView apps it also appears when the INTERNET permission is missing.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-cache-miss/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_CACHE_MISS \u2014 how to fix", "description": "Chrome wants to show a page that was the result of a form POST, but it has no cached copy and won't resend the form without asking. Developers fix it with the Post/Redirect/Get pattern; in Android WebView apps it also appears when the INTERNET permission is missing.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/web/web-err-cache-miss/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_CACHE_MISS", "item": "https://errorfix-hollis.github.io/web/web-err-cache-miss/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_CACHE_MISS — how to fix</h1>
+<pre class="err"><code>Confirm Form Resubmission
+This webpage requires data that you entered earlier in order to be properly displayed. You can send this data again, but by doing so you will repeat any action this page previously performed.
+Press the reload button to resubmit the data needed to load the page.
+ERR_CACHE_MISS
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> As a user, press reload and confirm (or open the URL fresh). As a developer, answer form POSTs with a redirect (<code>303 See Other</code> + <code>Location</code>) to a GET page, so back/refresh never re-posts. In an Android WebView, add <code>&lt;uses-permission android:name="android.permission.INTERNET" /&gt;</code> to AndroidManifest.xml.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>net::ERR_CACHE_MISS</code> means the browser was told to load a page <em>only from its cache</em> and the page wasn't there. Chrome does this when you press <strong>Back</strong> or <strong>Reload</strong> on a page that was produced by a <code>POST</code> request: re-fetching it would resubmit the form (possibly charging a card twice), so Chrome shows <em>Confirm Form Resubmission</em> instead.</p>
+<h2 id="if-you-are-just-browsing">If you are just browsing</h2>
+<ul>
+<li>Press <strong>Reload</strong> and confirm to send the form data again — only if repeating the action is OK.</li>
+<li>Or click into the address bar and press Enter to load the page with a normal GET.</li>
+<li>If it happens on every site, clear browsing data for the site or try an incognito window; a broken extension can also cause it.</li>
+</ul>
+<h2 id="fix-1-developers-postredirectget">Fix 1 (developers): Post/Redirect/Get</h2>
+<p>Never render a page directly in response to a form POST. Process the form, then redirect to a GET URL. The browser history then contains only the GET page, so Back and Reload are safe.</p>
+<p>Express:</p>
+<pre><code class="language-js">app.post('/orders', async (req, res) =&gt; {
+  const order = await createOrder(req.body);
+  res.redirect(303, `/orders/${order.id}`);
+});
+</code></pre>
+<p>Flask:</p>
+<pre><code class="language-python">@app.post(&quot;/contact&quot;)
+def contact():
+    save_message(request.form)
+    return redirect(url_for(&quot;thanks&quot;), code=303)
+</code></pre>
+<p>PHP:</p>
+<pre><code class="language-php">&lt;?php
+save($_POST);
+header('Location: /thanks', true, 303);
+exit;
+</code></pre>
+<p><code>303 See Other</code> explicitly tells the browser to follow with GET. <code>302</code> also works in practice for forms, but <code>303</code> is the precise status. See the <a href="/tools/http-status-codes/">HTTP status codes reference</a> for the differences.</p>
+<p>For validation errors, store the errors and input in the session, redirect back to the form (GET) and render them there.</p>
+<h2 id="fix-2-android-webview-shows-neterr_cache_miss">Fix 2: Android WebView shows net::ERR_CACHE_MISS</h2>
+<p>In a WebView-based app (including Cordova, Capacitor and similar), this error on the first page load usually means the app isn't allowed to use the network. Add to <code>AndroidManifest.xml</code>, outside <code>&lt;application&gt;</code>:</p>
+<pre><code class="language-xml">&lt;uses-permission android:name=&quot;android.permission.INTERNET&quot; /&gt;
+</code></pre>
+<p>Then rebuild and reinstall the app. Also check you didn't set <code>webView.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY)</code>, which forces cache-only loads and produces the same error for anything not cached.</p>
+<h2 id="fix-3-devtools-and-cache-headers">Fix 3: DevTools and cache headers</h2>
+<ul>
+<li>Pages sent with <code>Cache-Control: no-store</code> can never be served from cache, so Back after a POST always triggers this screen — that's another reason PRG is the right fix rather than tweaking headers.</li>
+<li>If you only see it while DevTools is open, check that <em>Disable cache</em> and network throttling are set the way you expect.</li>
+</ul>
+<h2 id="fix-4-single-page-apps">Fix 4: single-page apps</h2>
+<p>If an SPA submits a real <code>&lt;form method="post"&gt;</code> and the server responds with HTML, you get the same behaviour. Either submit with <code>fetch()</code> and update the page in JavaScript:</p>
+<pre><code class="language-js">form.addEventListener('submit', async (e) =&gt; {
+  e.preventDefault();
+  const res = await fetch('/api/contact', { method: 'POST', body: new FormData(form) });
+  if (res.ok) location.assign('/thanks');
+});
+</code></pre>
+<p>or have the endpoint redirect as in Fix 1.</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-err-empty-response/">ERR_EMPTY_RESPONSE</a></li><li><a href="/web/web-err-too-many-redirects/">ERR_TOO_MANY_REDIRECTS</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

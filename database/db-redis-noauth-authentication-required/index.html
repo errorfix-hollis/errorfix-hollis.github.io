@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOAUTH Authentication required. — how to fix</title>
+<meta name="description" content="The Redis server has a password (requirepass or ACL users) and the client sent a command without authenticating first. Pass the password in the client, CLI or connection URL.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-redis-noauth-authentication-required/">
+<meta property="og:title" content="NOAUTH Authentication required. — how to fix"><meta property="og:description" content="The Redis server has a password (requirepass or ACL users) and the client sent a command without authenticating first. Pass the password in the client, CLI or connection URL.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-redis-noauth-authentication-required/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "NOAUTH Authentication required. \u2014 how to fix", "description": "The Redis server has a password (requirepass or ACL users) and the client sent a command without authenticating first. Pass the password in the client, CLI or connection URL.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/database/db-redis-noauth-authentication-required/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "NOAUTH Authentication required.", "item": "https://errorfix-hollis.github.io/database/db-redis-noauth-authentication-required/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>NOAUTH Authentication required. — how to fix</h1>
+<pre class="err"><code>(error) NOAUTH Authentication required.
+redis.exceptions.AuthenticationError: Authentication required.
+ReplyError: NOAUTH Authentication required.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Authenticate: <code>redis-cli -a 'yourpassword'</code> (or run <code>AUTH yourpassword</code> after connecting). In apps use a URL with the password: <code>redis://:yourpassword@host:6379/0</code>, or <code>redis://user:password@host:6379/0</code> for Redis 6+ ACL users. Find the password in <code>requirepass</code> in redis.conf or your container's env.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Redis lets any client connect, but when a password is configured every command except <code>AUTH</code> (and <code>HELLO</code> with credentials) is rejected until the connection authenticates. The server answers with <code>NOAUTH Authentication required.</code></p>
+<p>The related error <code>WRONGPASS invalid username-password pair or user is disabled.</code> means you did authenticate, but with the wrong password or username.</p>
+<p>Check whether a password is set (from a session that can authenticate):</p>
+<pre><code class="language-bash">redis-cli -a 'yourpassword' CONFIG GET requirepass
+redis-cli -a 'yourpassword' ACL LIST
+</code></pre>
+<h2 id="fix-1-redis-cli">Fix 1: redis-cli</h2>
+<pre><code class="language-bash">redis-cli -h 127.0.0.1 -p 6379 -a 'yourpassword' PING
+</code></pre>
+<p><code>-a</code> prints a warning because the password is visible in the process list. To avoid that, use the <code>REDISCLI_AUTH</code> environment variable or authenticate interactively:</p>
+<pre><code class="language-bash">export REDISCLI_AUTH='yourpassword'
+redis-cli PING
+
+# or
+redis-cli
+127.0.0.1:6379&gt; AUTH yourpassword
+OK
+</code></pre>
+<p>For an ACL user (Redis 6+): <code>redis-cli --user alice --pass 'secret'</code> or <code>AUTH alice secret</code>.</p>
+<h2 id="fix-2-put-the-password-in-the-connection-url-or-options">Fix 2: put the password in the connection URL or options</h2>
+<p>Most clients accept a URL. The username part is empty for the classic <code>requirepass</code> password:</p>
+<pre><code>redis://:yourpassword@redis.example.com:6379/0
+rediss://user:password@redis.example.com:6380/0   # TLS + ACL user
+</code></pre>
+<p>Python (redis-py):</p>
+<pre><code class="language-python">import redis
+r = redis.Redis(host=&quot;localhost&quot;, port=6379, password=&quot;yourpassword&quot;)
+# or
+r = redis.from_url(&quot;redis://:yourpassword@localhost:6379/0&quot;)
+</code></pre>
+<p>Node (ioredis):</p>
+<pre><code class="language-js">const Redis = require(&quot;ioredis&quot;);
+const redis = new Redis({ host: &quot;localhost&quot;, port: 6379, password: process.env.REDIS_PASSWORD });
+</code></pre>
+<p>If the password contains <code>@</code>, <code>:</code> or <code>/</code>, URL-encode it in the URL (see the <a href="/tools/url-encode-decode/">URL encoder</a>).</p>
+<h2 id="cause-3-a-password-was-added-but-the-app-config-wasnt-updated">Cause 3: a password was added but the app config wasn't updated</h2>
+<p>Common in Docker setups: the Redis service was started with a password, but the app container still uses <code>redis://redis:6379</code>:</p>
+<pre><code class="language-yaml">services:
+  redis:
+    image: redis:7
+    command: [&quot;redis-server&quot;, &quot;--requirepass&quot;, &quot;${REDIS_PASSWORD}&quot;]
+  app:
+    environment:
+      REDIS_URL: &quot;redis://:${REDIS_PASSWORD}@redis:6379/0&quot;
+</code></pre>
+<p>Bitnami Redis images read the password from <code>REDIS_PASSWORD</code>; managed services (AWS ElastiCache, Azure Cache, Upstash) show it in their console. Make sure every component (app, workers, Sidekiq/Celery/BullMQ, health checks) gets it.</p>
+<h2 id="cause-4-health-checks-and-tooling">Cause 4: health checks and tooling</h2>
+<p>A <code>healthcheck</code> that runs <code>redis-cli ping</code> without a password fails with NOAUTH and marks the container unhealthy:</p>
+<pre><code class="language-yaml">healthcheck:
+  test: [&quot;CMD-SHELL&quot;, &quot;REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG&quot;]
+</code></pre>
+<h2 id="cause-5-you-expected-no-password">Cause 5: you expected no password</h2>
+<p>If this is a local dev instance and you didn't intend a password, check <code>requirepass</code> in <code>redis.conf</code> (often <code>/etc/redis/redis.conf</code>) and comment it out, then restart Redis. Don't remove authentication on any Redis reachable from a network; unauthenticated exposed Redis instances are routinely compromised.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-redis-misconf-unable-to-persist-to-disk/">MISCONF Redis is configured to save RDB snapshots, but it&#x27;s currently unable to persist to disk.</a></li><li><a href="/docker/docker-container-exited-with-code-137/">Container exited with code 137</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1093 (HY000): You can&#x27;t specify target table for update in FROM clause (MySQL) — how to fix</title>
+<meta name="description" content="MySQL doesn&#x27;t allow an UPDATE or DELETE to read the same table in a subquery of its WHERE or SET clause. Rewrite it as a multi-table JOIN, or force the subquery to be materialized in a derived table.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1093-you-cant-specify-target-table-for-update-in-from-clause/">
+<meta property="og:title" content="ERROR 1093 (HY000): You can&#x27;t specify target table for update in FROM clause (MySQL) — how to fix"><meta property="og:description" content="MySQL doesn&#x27;t allow an UPDATE or DELETE to read the same table in a subquery of its WHERE or SET clause. Rewrite it as a multi-table JOIN, or force the subquery to be materialized in a derived table.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1093-you-cant-specify-target-table-for-update-in-from-clause/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1093 (HY000): You can't specify target table for update in FROM clause (MySQL) \u2014 how to fix", "description": "MySQL doesn't allow an UPDATE or DELETE to read the same table in a subquery of its WHERE or SET clause. Rewrite it as a multi-table JOIN, or force the subquery to be materialized in a derived table.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1093-you-cant-specify-target-table-for-update-in-from-clause/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1093 (HY000): You can't specify target table for update in FROM clause", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1093-you-cant-specify-target-table-for-update-in-from-clause/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1093 (HY000): You can&#x27;t specify target table for update in FROM clause (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1093 (HY000): You can&#x27;t specify target table &#x27;users&#x27; for update in FROM clause
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Rewrite with a JOIN: <code>DELETE u1 FROM users u1 JOIN users u2 ON u1.email = u2.email AND u1.id &gt; u2.id;</code> or wrap the subquery in a derived table: <code>... WHERE id IN (SELECT id FROM (SELECT id FROM users WHERE ...) AS t)</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>This query fails in MySQL (and MariaDB):</p>
+<pre><code class="language-sql">DELETE FROM users
+WHERE id IN (SELECT id FROM users WHERE last_login &lt; '2024-01-01');
+</code></pre>
+<p>MySQL won't modify a table while reading it in a subquery of the same statement, because the result could depend on rows already changed. PostgreSQL and SQL Server accept such queries; MySQL needs them rewritten.</p>
+<h2 id="fix-1-use-a-multi-table-delete-update-with-a-join">Fix 1: use a multi-table DELETE / UPDATE with a JOIN</h2>
+<p>This is usually the clearest and fastest rewrite.</p>
+<p>Delete duplicate rows, keeping the lowest <code>id</code> per email:</p>
+<pre><code class="language-sql">DELETE u1
+FROM users u1
+JOIN users u2
+  ON u1.email = u2.email
+ AND u1.id &gt; u2.id;
+</code></pre>
+<p>Update from an aggregate of the same table:</p>
+<pre><code class="language-sql">-- fails: UPDATE orders SET is_latest = 1
+--        WHERE id IN (SELECT MAX(id) FROM orders GROUP BY customer_id);
+UPDATE orders o
+JOIN (SELECT MAX(id) AS id FROM orders GROUP BY customer_id) latest
+  ON o.id = latest.id
+SET o.is_latest = 1;
+</code></pre>
+<p>Note the multi-table syntax doesn't allow <code>ORDER BY</code> or <code>LIMIT</code>.</p>
+<h2 id="fix-2-wrap-the-subquery-in-a-derived-table">Fix 2: wrap the subquery in a derived table</h2>
+<p>Putting the subquery inside another <code>SELECT ... FROM (...) AS alias</code> makes MySQL build a temporary result first:</p>
+<pre><code class="language-sql">DELETE FROM users
+WHERE id IN (
+  SELECT id FROM (
+    SELECT id FROM users WHERE last_login &lt; '2024-01-01'
+  ) AS t
+);
+</code></pre>
+<p>The alias (<code>AS t</code>) is required; without it you get <code>ERROR 1248: Every derived table must have its own alias</code>.</p>
+<p>Since MySQL 5.7 the optimizer may <em>merge</em> a simple derived table back into the outer query, which brings the error back. Derived tables containing <code>DISTINCT</code>, <code>GROUP BY</code>, aggregates or <code>LIMIT</code> can't be merged, so adding one of those (e.g. <code>SELECT DISTINCT id ...</code>) forces materialization. MySQL 8 also accepts the <code>NO_MERGE</code> optimizer hint.</p>
+<h2 id="fix-3-simplify-the-where-clause">Fix 3: simplify the WHERE clause</h2>
+<p>Often the subquery isn't needed at all:</p>
+<pre><code class="language-sql">-- instead of WHERE id IN (SELECT id FROM users WHERE status = 'banned')
+DELETE FROM users WHERE status = 'banned';
+</code></pre>
+<h2 id="fix-4-two-steps-with-a-temporary-table">Fix 4: two steps with a temporary table</h2>
+<p>For complex logic, or very large deletes you want to batch:</p>
+<pre><code class="language-sql">CREATE TEMPORARY TABLE to_delete AS
+  SELECT id FROM users WHERE last_login &lt; '2024-01-01';
+
+DELETE users FROM users JOIN to_delete USING (id);
+DROP TEMPORARY TABLE to_delete;
+</code></pre>
+<h2 id="before-running-destructive-fixes">Before running destructive fixes</h2>
+<p>Run the JOIN as a <code>SELECT</code> first to see which rows match:</p>
+<pre><code class="language-sql">SELECT u1.* FROM users u1 JOIN users u2 ON u1.email = u2.email AND u1.id &gt; u2.id;
+</code></pre>
+<p>and do it inside a transaction (<code>START TRANSACTION; ... ROLLBACK;</code>) on InnoDB tables if you want to double-check. The <a href="/tools/sql-formatter/">SQL formatter</a> makes long nested queries easier to read.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1062-duplicate-entry/">ERROR 1062 (23000): Duplicate entry &#x27;1&#x27; for key &#x27;PRIMARY&#x27;</a></li><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-mysql-error-1451-cannot-delete-or-update-a-parent-row/">ERROR 1451 (23000): Cannot delete or update a parent row: a foreign key constraint fails</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

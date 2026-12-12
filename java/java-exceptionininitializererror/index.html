@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.lang.ExceptionInInitializerError — how to fix</title>
+<meta name="description" content="An exception was thrown while a class was being initialized: in a static field initializer or a static { } block. The real problem is the &quot;Caused by&quot; exception further down the stack trace.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-exceptionininitializererror/">
+<meta property="og:title" content="java.lang.ExceptionInInitializerError — how to fix"><meta property="og:description" content="An exception was thrown while a class was being initialized: in a static field initializer or a static { } block. The real problem is the &quot;Caused by&quot; exception further down the stack trace.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-exceptionininitializererror/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.lang.ExceptionInInitializerError \u2014 how to fix", "description": "An exception was thrown while a class was being initialized: in a static field initializer or a static { } block. The real problem is the \"Caused by\" exception further down the stack trace.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/java/java-exceptionininitializererror/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.lang.ExceptionInInitializerError", "item": "https://errorfix-hollis.github.io/java/java-exceptionininitializererror/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.lang.ExceptionInInitializerError — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.lang.ExceptionInInitializerError
+	at com.example.App.main(App.java:5)
+Caused by: java.lang.NullPointerException: Cannot invoke &quot;String.trim()&quot; because the return value of &quot;java.lang.System.getenv(String)&quot; is null
+	at com.example.Config.&lt;clinit&gt;(Config.java:8)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Scroll to the <code>Caused by:</code> line and the frame with <code>&lt;clinit&gt;</code> — that is the static initializer that failed. Fix that exception (missing env var, file, config, bad static field). Avoid heavy work in static initializers; move it into a method you call explicitly. Later <code>NoClassDefFoundError: Could not initialize class X</code> errors go away once the first failure is fixed.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The first time a class is used, the JVM runs its <em>static initialization</em>: static field initializers and <code>static { ... }</code> blocks, compiled into a method shown as <code>&lt;clinit&gt;</code> in stack traces. If that code throws an unchecked exception, the JVM wraps it in <code>ExceptionInInitializerError</code>.</p>
+<p>The wrapper itself tells you nothing. The useful part is:</p>
+<pre><code>Caused by: java.lang.NullPointerException: ...
+    at com.example.Config.&lt;clinit&gt;(Config.java:8)
+</code></pre>
+<p>That is the exception and the exact line of the static code that failed.</p>
+<p>The class is then marked as failed. Every later use of it in the same JVM throws:</p>
+<pre><code>java.lang.NoClassDefFoundError: Could not initialize class com.example.Config
+</code></pre>
+<p>So if you only see that <code>NoClassDefFoundError</code>, search the logs further up for the first <code>ExceptionInInitializerError</code>.</p>
+<h2 id="cause-1-static-code-depends-on-the-environment">Cause 1: static code depends on the environment</h2>
+<p>Typical example:</p>
+<pre><code class="language-java">public class Config {
+    static final String API_KEY = System.getenv(&quot;API_KEY&quot;).trim(); // NPE if unset
+    static final Properties PROPS = load(&quot;app.properties&quot;);        // file missing
+}
+</code></pre>
+<p><strong>Fix:</strong> make the missing thing available (set the env var, put the file on the classpath), and make the code fail clearly or fall back:</p>
+<pre><code class="language-java">static final String API_KEY =
+    Optional.ofNullable(System.getenv(&quot;API_KEY&quot;)).map(String::trim).orElse(&quot;&quot;);
+</code></pre>
+<p>For resources, load from the classpath with <code>Config.class.getResourceAsStream("/app.properties")</code> and check for <code>null</code>, rather than relying on the working directory.</p>
+<h2 id="cause-2-order-of-static-fields">Cause 2: order of static fields</h2>
+<p>Static initializers run top to bottom. A field that uses another static field declared <em>below</em> it sees <code>null</code>/<code>0</code>:</p>
+<pre><code class="language-java">static final Map&lt;String, Integer&gt; LOOKUP = build(); // build() reads NAMES -&gt; null
+static final List&lt;String&gt; NAMES = List.of(&quot;a&quot;, &quot;b&quot;);
+</code></pre>
+<p><strong>Fix:</strong> reorder the declarations, or compute both inside a single <code>static {}</code> block. Enum constants whose constructors touch static fields of the same enum hit the same problem.</p>
+<h2 id="cause-3-heavy-work-in-a-static-initializer">Cause 3: heavy work in a static initializer</h2>
+<p>Opening DB connections, reading config or starting clients in static blocks makes failures hard to handle and also breaks tests. Move the work to a constructor, a factory method, or a lazy holder:</p>
+<pre><code class="language-java">class Db {
+    private static class Holder { static final DataSource DS = createDataSource(); }
+    static DataSource get() { return Holder.DS; }
+}
+</code></pre>
+<h2 id="cause-4-a-library-or-build-tool-incompatible-with-your-jdk">Cause 4: a library or build tool incompatible with your JDK</h2>
+<p>If the <code>&lt;clinit&gt;</code> frames are inside a library (Lombok, an old Groovy/Gradle, Mockito, bytecode tools) rather than your code, the library is usually too old for the JDK you run. Typical signs are <code>Caused by</code> messages mentioning <code>IllegalAccessError</code>, <code>InaccessibleObjectException</code> or JDK internal classes like <code>com.sun.tools.javac...</code>.</p>
+<p><strong>Fix:</strong> upgrade the library (or the Gradle wrapper) to a version that supports your JDK, or build with the JDK version the project expects. Check with <code>java -version</code> and <code>./gradlew --version</code> / <code>mvn -v</code>.</p>
+<h2 id="debugging-tip">Debugging tip</h2>
+<p>If the cause is hidden (logged without stack trace), print it explicitly:</p>
+<pre><code class="language-java">} catch (ExceptionInInitializerError e) {
+    e.getCause().printStackTrace();
+}
+</code></pre>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-noclassdeffounderror/">java.lang.NoClassDefFoundError</a></li><li><a href="/java/java-nullpointerexception/">java.lang.NullPointerException: Cannot invoke &quot;String.length()&quot; because &quot;&lt;local1&gt;&quot; is null</a></li><li><a href="/java/java-unsupported-class-file-major-version/">Unsupported class file major version 65</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

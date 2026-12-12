@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1248 (42000): Every derived table must have its own alias (MySQL) — how to fix</title>
+<meta name="description" content="A subquery in the FROM clause (a &quot;derived table&quot;) has no name. MySQL and MariaDB require an alias after the closing parenthesis, even if you never reference it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1248-every-derived-table-must-have-its-own-alias/">
+<meta property="og:title" content="ERROR 1248 (42000): Every derived table must have its own alias (MySQL) — how to fix"><meta property="og:description" content="A subquery in the FROM clause (a &quot;derived table&quot;) has no name. MySQL and MariaDB require an alias after the closing parenthesis, even if you never reference it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1248-every-derived-table-must-have-its-own-alias/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1248 (42000): Every derived table must have its own alias (MySQL) \u2014 how to fix", "description": "A subquery in the FROM clause (a \"derived table\") has no name. MySQL and MariaDB require an alias after the closing parenthesis, even if you never reference it.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1248-every-derived-table-must-have-its-own-alias/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1248 (42000): Every derived table must have its own alias", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1248-every-derived-table-must-have-its-own-alias/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1248 (42000): Every derived table must have its own alias (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1248 (42000): Every derived table must have its own alias
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add an alias after every subquery in <code>FROM</code> or <code>JOIN</code>: <code>SELECT COUNT(*) FROM (SELECT DISTINCT user_id FROM orders) AS t;</code>. Nested subqueries each need their own alias.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A <strong>derived table</strong> is a <code>SELECT</code> used as a table in <code>FROM</code> or <code>JOIN</code>. SQL needs a name for it so its columns can be referenced, and MySQL enforces that strictly:</p>
+<pre><code class="language-sql">SELECT COUNT(*) FROM (SELECT DISTINCT user_id FROM orders);
+-- ERROR 1248 (42000): Every derived table must have its own alias
+</code></pre>
+<h2 id="fix-add-an-alias">Fix: add an alias</h2>
+<pre><code class="language-sql">SELECT COUNT(*) FROM (SELECT DISTINCT user_id FROM orders) AS t;
+</code></pre>
+<p><code>AS</code> is optional; <code>) t</code> works too. Use a meaningful name if you reference it:</p>
+<pre><code class="language-sql">SELECT u.name, o.total
+FROM users u
+JOIN (
+    SELECT user_id, SUM(amount) AS total
+    FROM orders
+    GROUP BY user_id
+) AS o ON o.user_id = u.id;
+</code></pre>
+<h2 id="nested-subqueries-each-level-needs-one">Nested subqueries: each level needs one</h2>
+<pre><code class="language-sql">-- wrong: the inner derived table has no alias
+SELECT AVG(cnt) FROM (
+    SELECT user_id, COUNT(*) AS cnt FROM (
+        SELECT * FROM orders WHERE status = 'paid'
+    )
+    GROUP BY user_id
+) AS per_user;
+
+-- right
+SELECT AVG(cnt) FROM (
+    SELECT user_id, COUNT(*) AS cnt FROM (
+        SELECT * FROM orders WHERE status = 'paid'
+    ) AS paid
+    GROUP BY user_id
+) AS per_user;
+</code></pre>
+<p>Long queries are easier to check when formatted; paste them into the <a href="/tools/sql-formatter/">SQL formatter</a> to see each parenthesis level.</p>
+<h2 id="columns-of-the-derived-table-need-names-too">Columns of the derived table need names too</h2>
+<p>Expressions in the subquery should get column aliases so the outer query can use them:</p>
+<pre><code class="language-sql">SELECT t.month, t.revenue
+FROM (
+    SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, SUM(amount) AS revenue
+    FROM orders
+    GROUP BY month
+) AS t
+ORDER BY t.month;
+</code></pre>
+<p>Without <code>AS revenue</code>, the column would be named <code>SUM(amount)</code> and you'd have to quote it with backticks.</p>
+<h2 id="subqueries-that-dont-need-an-alias">Subqueries that don't need an alias</h2>
+<p>Only subqueries in <code>FROM</code>/<code>JOIN</code> are derived tables. Subqueries in <code>WHERE</code>, <code>SELECT</code> or <code>IN (...)</code> don't take an alias:</p>
+<pre><code class="language-sql">SELECT * FROM users WHERE id IN (SELECT user_id FROM orders);
+</code></pre>
+<h2 id="consider-a-cte-mysql-80-mariadb-102">Consider a CTE (MySQL 8.0+, MariaDB 10.2+)</h2>
+<p>Common table expressions name the result up front and are easier to read:</p>
+<pre><code class="language-sql">WITH paid AS (
+    SELECT * FROM orders WHERE status = 'paid'
+)
+SELECT user_id, COUNT(*) FROM paid GROUP BY user_id;
+</code></pre>
+<h2 id="orms-and-query-builders">ORMs and query builders</h2>
+<p>If the SQL is generated (Laravel <code>fromSub</code>, <code>DB::table(DB::raw('(...)'))</code>, SQLAlchemy <code>subquery()</code>), make sure you pass an alias:</p>
+<pre><code class="language-php">DB::query()-&gt;fromSub($sub, 't')-&gt;count();
+</code></pre>
+<pre><code class="language-python">sub = select(Order.user_id).distinct().subquery(&quot;t&quot;)
+stmt = select(func.count()).select_from(sub)
+</code></pre>
+<p>SQLAlchemy generates an anonymous alias automatically when you call <code>.subquery()</code>; errors usually come from raw SQL strings.</p>
+<h2 id="same-error-elsewhere">Same error elsewhere</h2>
+<p>PostgreSQL before version 16 reports <code>subquery in FROM must have an alias</code>; see <a href="/database/db-postgres-subquery-in-from-must-have-an-alias/">that page</a>.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-mysql-error-1093-you-cant-specify-target-table-for-update-in-from-clause/">ERROR 1093 (HY000): You can&#x27;t specify target table for update in FROM clause</a></li><li><a href="/database/db-postgres-subquery-in-from-must-have-an-alias/">ERROR: subquery in FROM must have an alias</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

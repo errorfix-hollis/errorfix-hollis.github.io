@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fatal: &#x27;origin/feature&#x27; is not a commit and a branch &#x27;feature&#x27; cannot be created from it (Git) — how to fix</title>
+<meta name="description" content="Git doesn&#x27;t have the remote-tracking branch you&#x27;re trying to start from, usually because you haven&#x27;t fetched it yet, the clone is single-branch/shallow, or the name is misspelled.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-is-not-a-commit-and-a-branch-cannot-be-created-from-it/">
+<meta property="og:title" content="fatal: &#x27;origin/feature&#x27; is not a commit and a branch &#x27;feature&#x27; cannot be created from it (Git) — how to fix"><meta property="og:description" content="Git doesn&#x27;t have the remote-tracking branch you&#x27;re trying to start from, usually because you haven&#x27;t fetched it yet, the clone is single-branch/shallow, or the name is misspelled.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-is-not-a-commit-and-a-branch-cannot-be-created-from-it/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "fatal: 'origin/feature' is not a commit and a branch 'feature' cannot be created from it (Git) \u2014 how to fix", "description": "Git doesn't have the remote-tracking branch you're trying to start from, usually because you haven't fetched it yet, the clone is single-branch/shallow, or the name is misspelled.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/git/git-is-not-a-commit-and-a-branch-cannot-be-created-from-it/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "fatal: 'origin/feature' is not a commit and a branch 'feature' cannot be created from it", "item": "https://errorfix-hollis.github.io/git/git-is-not-a-commit-and-a-branch-cannot-be-created-from-it/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>fatal: &#x27;origin/feature&#x27; is not a commit and a branch &#x27;feature&#x27; cannot be created from it (Git) — how to fix</h1>
+<pre class="err"><code>fatal: &#x27;origin/feature&#x27; is not a commit and a branch &#x27;feature&#x27; cannot be created from it
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Fetch first: <code>git fetch origin</code>, then <code>git switch feature</code> (or <code>git checkout -b feature origin/feature</code>). If it still fails, your clone only tracks one branch: <code>git remote set-branches --add origin feature &amp;&amp; git fetch origin feature</code>. Check the exact name with <code>git ls-remote --heads origin</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>git checkout -b feature origin/feature</code> (or <code>git switch -c feature origin/feature</code>, <code>git branch feature origin/feature</code>) needs <code>origin/feature</code> to exist <strong>locally</strong> as a remote-tracking ref. Git doesn't ask the server; if the ref isn't in your repository, the start point "is not a commit" and the new branch can't be created.</p>
+<p>See what you have locally and what the server has:</p>
+<pre><code class="language-bash">git branch -r                     # remote-tracking branches you've fetched
+git ls-remote --heads origin      # branches on the server
+</code></pre>
+<h2 id="cause-1-the-branch-hasnt-been-fetched-yet">Cause 1: the branch hasn't been fetched yet</h2>
+<p>Someone pushed the branch after your last fetch:</p>
+<pre><code class="language-bash">git fetch origin
+git switch feature                # creates a local branch tracking origin/feature
+</code></pre>
+<p><code>git switch feature</code> (and <code>git checkout feature</code>) auto-create the tracking branch when exactly one remote has a branch of that name.</p>
+<h2 id="cause-2-single-branch-or-shallow-clone">Cause 2: single-branch or shallow clone</h2>
+<p><code>git clone --single-branch</code>, <code>git clone --depth 1</code> (which implies single-branch), and CI checkouts only configure the default branch in the fetch refspec, so <code>git fetch origin</code> never creates <code>origin/feature</code>:</p>
+<pre><code class="language-bash">git config --get-all remote.origin.fetch
+# +refs/heads/main:refs/remotes/origin/main    &lt;- only main
+</code></pre>
+<p>Add the branch (or all branches):</p>
+<pre><code class="language-bash">git remote set-branches --add origin feature
+# or all branches:
+git remote set-branches origin '*'
+
+git fetch origin
+git switch feature
+</code></pre>
+<p>One-off alternative without changing config:</p>
+<pre><code class="language-bash">git fetch origin feature:refs/remotes/origin/feature
+git switch -c feature origin/feature
+</code></pre>
+<p>In GitHub Actions, <code>actions/checkout</code> fetches a single commit by default; use <code>fetch-depth: 0</code> to get all branches and history, or fetch the branch explicitly as above.</p>
+<h2 id="cause-3-wrong-name-or-wrong-remote">Cause 3: wrong name or wrong remote</h2>
+<p>Branch names are case-sensitive and can contain slashes:</p>
+<pre><code class="language-bash">git ls-remote --heads origin | grep -i feat
+# refs/heads/feature/login
+git switch -c feature/login origin/feature/login
+</code></pre>
+<p>If the branch lives on another remote (a fork, <code>upstream</code>), use that remote's name:</p>
+<pre><code class="language-bash">git remote -v
+git fetch upstream
+git switch -c feature upstream/feature
+</code></pre>
+<h2 id="cause-4-the-branch-was-deleted-on-the-server">Cause 4: the branch was deleted on the server</h2>
+<p>If <code>ls-remote</code> doesn't show it, the branch was merged and deleted, or never pushed. Ask for the commit hash, or check the pull request page, and create the branch from that commit:</p>
+<pre><code class="language-bash">git fetch origin pull/123/head:feature     # GitHub PR ref
+git switch feature
+</code></pre>
+<p>Your local stale <code>origin/*</code> refs for deleted branches can be cleaned with <code>git fetch --prune</code>.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-fatal-couldnt-find-remote-ref/">fatal: couldn&#x27;t find remote ref main</a></li><li><a href="/git/git-fatal-invalid-reference/">fatal: invalid reference</a></li><li><a href="/git/git-pathspec-did-not-match/">error: pathspec &#x27;x&#x27; did not match any file(s) known to git</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

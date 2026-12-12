@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR_CONTENT_DECODING_FAILED — how to fix</title>
+<meta name="description" content="The response said it was compressed (Content-Encoding gzip, br or deflate) but the browser could not decompress the body. Usually the body was compressed twice, or not at all, while the header still claims gzip.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-content-decoding-failed/">
+<meta property="og:title" content="ERR_CONTENT_DECODING_FAILED — how to fix"><meta property="og:description" content="The response said it was compressed (Content-Encoding gzip, br or deflate) but the browser could not decompress the body. Usually the body was compressed twice, or not at all, while the header still claims gzip.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-content-decoding-failed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR_CONTENT_DECODING_FAILED \u2014 how to fix", "description": "The response said it was compressed (Content-Encoding gzip, br or deflate) but the browser could not decompress the body. Usually the body was compressed twice, or not at all, while the header still claims gzip.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/web/web-err-content-decoding-failed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "ERR_CONTENT_DECODING_FAILED", "item": "https://errorfix-hollis.github.io/web/web-err-content-decoding-failed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>ERR_CONTENT_DECODING_FAILED — how to fix</h1>
+<pre class="err"><code>This site can&#x27;t be reached
+The webpage at https://example.com/ might be temporarily down or it may have moved permanently to a new web address.
+ERR_CONTENT_DECODING_FAILED
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Compare header and body: <code>curl -s -D - -o body.bin -H 'Accept-Encoding: gzip' URL</code> then <code>file body.bin</code>. Make sure exactly one layer compresses the response: disable either PHP <code>zlib.output_compression</code>/<code>ob_gzhandler</code>, app-level compression middleware, or the proxy's gzip, and never set <code>Content-Encoding</code> by hand on uncompressed data.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When a browser sends <code>Accept-Encoding: gzip, deflate, br</code>, the server may compress the response and say so with a header like <code>Content-Encoding: gzip</code>. The browser then decompresses the body. If the bytes are not valid gzip/brotli/deflate, Chrome gives up with <code>ERR_CONTENT_DECODING_FAILED</code> (Firefox shows <em>Content Encoding Error</em>).</p>
+<p>So the problem is on the server side (or a proxy in between), not in the browser.</p>
+<h2 id="diagnose-with-curl">Diagnose with curl</h2>
+<p>curl doesn't decompress unless you ask it to, so you can see the raw body:</p>
+<pre><code class="language-bash">curl -s -D - -o body.bin -H 'Accept-Encoding: gzip' https://example.com/
+file body.bin
+</code></pre>
+<ul>
+<li>Header <code>Content-Encoding: gzip</code> but <code>file</code> says <em>HTML document</em> or <em>ASCII text</em> → header without compression.</li>
+<li><code>gunzip -c body.bin | file -</code> still says <em>gzip compressed data</em> → compressed twice.</li>
+<li><code>curl --compressed -v https://example.com/ -o /dev/null</code> reports an error decoding → same fault curl can see.</li>
+</ul>
+<p>Repeat with <code>-H 'Accept-Encoding: br'</code> if the site uses brotli.</p>
+<h2 id="cause-1-double-compression-php">Cause 1: double compression (PHP)</h2>
+<p>Classic PHP case: <code>zlib.output_compression = On</code> in <code>php.ini</code> <em>and</em> the code calls <code>ob_start('ob_gzhandler')</code>, or PHP compresses and a plugin compresses again. Use one:</p>
+<pre><code class="language-ini">; php.ini
+zlib.output_compression = Off
+</code></pre>
+<p>and remove <code>ob_start("ob_gzhandler")</code>, or keep PHP's and turn off the plugin/server compression. In WordPress, caching or "speed" plugins with a GZIP option are frequent culprits.</p>
+<h2 id="cause-2-app-and-proxy-both-compress">Cause 2: app and proxy both compress</h2>
+<p>Node <code>compression()</code> middleware, Django <code>GZipMiddleware</code> or Spring <code>server.compression.enabled</code> plus nginx/Apache/CDN compression usually works, because nginx's gzip skips responses that already have <code>Content-Encoding</code>. Problems appear when something strips or rewrites headers in between (e.g. a proxy that removes <code>Content-Encoding</code> but forwards the compressed bytes, or a custom proxy that decompresses but keeps the header). Simplest fix: compress in one place only, typically the outermost proxy.</p>
+<h2 id="cause-3-header-set-manually-on-plain-data">Cause 3: header set manually on plain data</h2>
+<p>Code like this breaks every browser:</p>
+<pre><code class="language-js">res.setHeader('Content-Encoding', 'gzip');
+res.end(html);            // html is not gzipped
+</code></pre>
+<p>Only set <code>Content-Encoding</code> when you actually send compressed bytes, e.g. a precompressed <code>app.js.gz</code>. Equally, if you serve <code>.gz</code> files directly, make sure the server isn't serving them <em>without</em> the header for the <code>.js</code> URL and <em>with</em> it for the <code>.gz</code> one in a mismatched way. In nginx, <code>gzip_static on;</code> handles this correctly.</p>
+<h2 id="cause-4-wrong-content-length-or-truncated-body">Cause 4: wrong Content-Length or truncated body</h2>
+<p>A compressed body that is cut off (wrong <code>Content-Length</code> after a filter changed the body, a crashed upstream) can't be decoded either. Check the server error log for crashes, and don't hard-code <code>Content-Length</code> when a later layer compresses the output. A cut-off chunked response shows up as <a href="/web/web-err-incomplete-chunked-encoding/">ERR_INCOMPLETE_CHUNKED_ENCODING</a> instead.</p>
+<h2 id="cause-5-local-proxy-or-antivirus">Cause 5: local proxy or antivirus</h2>
+<p>If only one machine is affected, a security product that scans HTTP traffic, or a corporate proxy, may be mangling the body. Test from another network or with the HTTPS scanning feature disabled.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-empty-response/">ERR_EMPTY_RESPONSE</a></li><li><a href="/web/web-err-http2-protocol-error/">net::ERR_HTTP2_PROTOCOL_ERROR</a></li><li><a href="/web/web-err-incomplete-chunked-encoding/">net::ERR_INCOMPLETE_CHUNKED_ENCODING</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

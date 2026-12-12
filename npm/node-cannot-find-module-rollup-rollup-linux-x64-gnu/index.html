@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: Cannot find module @rollup/rollup-linux-x64-gnu (Node.js) — how to fix</title>
+<meta name="description" content="Rollup (used by Vite, Astro, SvelteKit and others) ships its native code as platform-specific optional packages. The one for your OS/CPU was not installed, usually because the lockfile or node_modules came from a different platform.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">
+<meta property="og:title" content="Error: Cannot find module @rollup/rollup-linux-x64-gnu (Node.js) — how to fix"><meta property="og:description" content="Rollup (used by Vite, Astro, SvelteKit and others) ships its native code as platform-specific optional packages. The one for your OS/CPU was not installed, usually because the lockfile or node_modules came from a different platform.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: Cannot find module @rollup/rollup-linux-x64-gnu (Node.js) \u2014 how to fix", "description": "Rollup (used by Vite, Astro, SvelteKit and others) ships its native code as platform-specific optional packages. The one for your OS/CPU was not installed, usually because the lockfile or node_modules came from a different platform.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "Error: Cannot find module @rollup/rollup-linux-x64-gnu", "item": "https://errorfix-hollis.github.io/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>Error: Cannot find module @rollup/rollup-linux-x64-gnu (Node.js) — how to fix</h1>
+<pre class="err"><code>Error: Cannot find module @rollup/rollup-linux-x64-gnu. npm has a bug related to optional dependencies (https://github.com/npm/cli/issues/4828). Please try `npm i` again after removing both package-lock.json and node_modules directory.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Delete and reinstall on the machine that runs the build: <code>rm -rf node_modules package-lock.json &amp;&amp; npm install</code>. In Docker, add <code>node_modules</code> to <code>.dockerignore</code> and run <code>npm ci</code> inside the image; don't install with <code>--omit=optional</code> / <code>--no-optional</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Rollup 4 uses a native binary. Instead of compiling on install, it lists one package per platform as <code>optionalDependencies</code> (<code>@rollup/rollup-linux-x64-gnu</code>, <code>@rollup/rollup-darwin-arm64</code>, <code>@rollup/rollup-win32-x64-msvc</code>, ...). npm installs only the one matching the current machine.</p>
+<p>The error means the package for the platform you're running on is missing from <code>node_modules</code>. The module name tells you which platform that is: <code>linux-x64-gnu</code> is 64-bit Linux with glibc, <code>linux-x64-musl</code> is Alpine, <code>linux-arm64-gnu</code> is ARM Linux.</p>
+<h2 id="cause-1-lockfile-created-on-another-os-npm-optional-deps-bug">Cause 1: lockfile created on another OS (npm optional-deps bug)</h2>
+<p>With some npm versions, a <code>package-lock.json</code> generated on macOS or Windows doesn't get the Linux optional package installed later (npm issue 4828, linked in the message). That's why it often fails in CI or Docker but works locally.</p>
+<p>Fix by regenerating:</p>
+<pre><code class="language-bash">rm -rf node_modules package-lock.json
+npm install
+</code></pre>
+<p>Commit the new lockfile. If CI still fails, you can add the missing platform package as an explicit optional dependency, pinned to the same version as <code>rollup</code> (check it with <code>npm ls rollup</code>):</p>
+<pre><code class="language-json">&quot;optionalDependencies&quot;: {
+  &quot;@rollup/rollup-linux-x64-gnu&quot;: &quot;4.x.x&quot;
+}
+</code></pre>
+<p>Replace <code>4.x.x</code> with the exact installed rollup version.</p>
+<h2 id="cause-2-node_modules-copied-into-docker">Cause 2: <code>node_modules</code> copied into Docker</h2>
+<p><code>COPY . .</code> copies your host's <code>node_modules</code> (built for macOS/Windows) into a Linux image. Exclude it and install inside the image:</p>
+<pre><code># .dockerignore
+node_modules
+dist
+</code></pre>
+<pre><code class="language-dockerfile">FROM node:20
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+</code></pre>
+<p>The same applies to bind mounts in <code>docker compose</code> for development: mount the source, but keep the container's own <code>node_modules</code> with an anonymous volume:</p>
+<pre><code class="language-yaml">volumes:
+  - .:/app
+  - /app/node_modules
+</code></pre>
+<h2 id="cause-3-optional-dependencies-were-skipped">Cause 3: optional dependencies were skipped</h2>
+<p>Installing with <code>npm ci --omit=optional</code>, <code>--no-optional</code>, or <code>optional=false</code> in <code>.npmrc</code> skips the platform package entirely. Remove that flag/setting.</p>
+<p>With Yarn or pnpm, check for similar settings (e.g. pnpm <code>--no-optional</code>), then reinstall.</p>
+<h2 id="cause-4-wrong-libc-or-cpu-alpine-arm">Cause 4: wrong libc or CPU (Alpine, ARM)</h2>
+<p>On Alpine (<code>node:*-alpine</code>), Rollup needs <code>@rollup/rollup-linux-x64-musl</code>. If the lockfile or <code>node_modules</code> was produced on a glibc system, the musl package is missing. Reinstall inside the Alpine container, or use a Debian-based image (<code>node:20-slim</code>).</p>
+<p>On Apple Silicon running an x64 Node (Rosetta), or an arm64 Docker image built on an x64 host, the expected package changes. Check what Node reports:</p>
+<pre><code class="language-bash">node -p &quot;process.platform + ' ' + process.arch&quot;
+</code></pre>
+<h2 id="still-failing">Still failing?</h2>
+<p>Clear npm's cache and reinstall:</p>
+<pre><code class="language-bash">npm cache verify
+rm -rf node_modules package-lock.json
+npm install
+</code></pre>
+<p>Updating npm (<code>npm install -g npm@latest</code>) and Rollup/Vite to current versions also helps, since newer releases handle optional dependencies better.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/npm-err-code-ebadplatform/">npm ERR! code EBADPLATFORM</a></li><li><a href="/npm/npm-sh-vite-not-found/">sh: vite: not found</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li><li><a href="/npm/node-err-invalid-arg-type-path-must-be-of-type-string/">TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined</a></li><li><a href="/npm/node-err-module-not-found/">Error [ERR_MODULE_NOT_FOUND]: Cannot find module</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

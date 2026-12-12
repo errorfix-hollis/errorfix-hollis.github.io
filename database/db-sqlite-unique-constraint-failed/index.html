@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UNIQUE constraint failed — how to fix</title>
+<meta name="description" content="An INSERT or UPDATE would create a second row with the same value in a column (or column set) that has a UNIQUE or PRIMARY KEY constraint.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-sqlite-unique-constraint-failed/">
+<meta property="og:title" content="UNIQUE constraint failed — how to fix"><meta property="og:description" content="An INSERT or UPDATE would create a second row with the same value in a column (or column set) that has a UNIQUE or PRIMARY KEY constraint.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-sqlite-unique-constraint-failed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "UNIQUE constraint failed \u2014 how to fix", "description": "An INSERT or UPDATE would create a second row with the same value in a column (or column set) that has a UNIQUE or PRIMARY KEY constraint.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/database/db-sqlite-unique-constraint-failed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "UNIQUE constraint failed", "item": "https://errorfix-hollis.github.io/database/db-sqlite-unique-constraint-failed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>UNIQUE constraint failed — how to fix</h1>
+<pre class="err"><code>sqlite3.IntegrityError: UNIQUE constraint failed: users.email
+SQLITE_CONSTRAINT: UNIQUE constraint failed: users.email
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find the existing row: <code>SELECT * FROM users WHERE email = ?;</code>. If duplicates are expected, use an upsert: <code>INSERT INTO users(email, name) VALUES(?, ?) ON CONFLICT(email) DO UPDATE SET name = excluded.name;</code> or <code>INSERT OR IGNORE</code>. Don't set explicit ids for INTEGER PRIMARY KEY columns.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The text after the colon names the column(s): <code>users.email</code>, or <code>orders.user_id, orders.product_id</code> for a composite constraint. A row with that value already exists, or the same statement/batch contains the value twice. The constraint comes from <code>UNIQUE</code>, <code>PRIMARY KEY</code>, or a <code>CREATE UNIQUE INDEX</code>.</p>
+<p>Same problem in other databases: MySQL <code>1062 Duplicate entry</code>, Postgres <code>duplicate key value violates unique constraint</code>.</p>
+<h2 id="find-what-clashes">Find what clashes</h2>
+<pre><code class="language-sql">-- the existing row
+SELECT * FROM users WHERE email = 'a@example.com';
+
+-- duplicates inside data you're about to import (staging table)
+SELECT email, COUNT(*) FROM staging GROUP BY email HAVING COUNT(*) &gt; 1;
+
+-- which indexes are unique
+PRAGMA index_list('users');
+</code></pre>
+<p>Remember SQLite compares text case-sensitively by default: <code>A@x.com</code> and <code>a@x.com</code> are different unless the column uses <code>COLLATE NOCASE</code>.</p>
+<h2 id="fix-1-upsert-when-the-row-may-already-exist">Fix 1: upsert when the row may already exist</h2>
+<p>SQLite 3.24.0 and newer support <code>ON CONFLICT ... DO UPDATE</code>:</p>
+<pre><code class="language-sql">INSERT INTO users (email, name)
+VALUES ('a@example.com', 'Ann')
+ON CONFLICT(email) DO UPDATE SET name = excluded.name;
+</code></pre>
+<p>To skip duplicates silently:</p>
+<pre><code class="language-sql">INSERT OR IGNORE INTO users (email, name) VALUES ('a@example.com', 'Ann');
+-- or: ... ON CONFLICT(email) DO NOTHING;
+</code></pre>
+<p><code>INSERT OR REPLACE</code> also works, but it <strong>deletes</strong> the old row and inserts a new one: the rowid can change, unspecified columns reset to defaults, and <code>ON DELETE</code> actions can fire. Prefer <code>DO UPDATE</code>.</p>
+<h2 id="fix-2-dont-insert-explicit-primary-keys">Fix 2: don't insert explicit primary keys</h2>
+<p><code>UNIQUE constraint failed: users.id</code> usually means the code or a fixture sets <code>id</code> manually and it collides with an existing row. Leave <code>INTEGER PRIMARY KEY</code> out of the insert and SQLite assigns the next rowid:</p>
+<pre><code class="language-python">cur.execute(&quot;INSERT INTO users (email) VALUES (?)&quot;, (email,))
+new_id = cur.lastrowid
+</code></pre>
+<h2 id="fix-3-handle-it-in-application-code">Fix 3: handle it in application code</h2>
+<p>Python:</p>
+<pre><code class="language-python">import sqlite3
+try:
+    conn.execute(&quot;INSERT INTO users (email) VALUES (?)&quot;, (email,))
+    conn.commit()
+except sqlite3.IntegrityError as e:
+    if &quot;UNIQUE constraint failed&quot; in str(e):
+        return &quot;Email already registered&quot;
+    raise
+</code></pre>
+<p>Check-then-insert (<code>SELECT</code> first, then <code>INSERT</code>) is racy with concurrent writers; catching the error or using an upsert is safer.</p>
+<h2 id="framework-variants">Framework variants</h2>
+<ul>
+<li><strong>Django</strong>: <code>django.db.utils.IntegrityError: UNIQUE constraint failed: app_user.username</code>. Use <code>Model.objects.get_or_create(...)</code> or <code>update_or_create(...)</code>. During tests, look for fixtures or factories reusing the same value.</li>
+<li><strong>Prisma</strong>: error code <code>P2002</code> "Unique constraint failed on the fields". Use <code>prisma.user.upsert({ where, update, create })</code>.</li>
+<li><strong>SQLAlchemy</strong>: <code>sqlalchemy.exc.IntegrityError</code>; call <code>session.rollback()</code> after catching it before using the session again.</li>
+</ul>
+<h2 id="fix-4-the-migration-adds-a-unique-index-to-existing-data">Fix 4: the migration adds a unique index to existing data</h2>
+<p>Creating a unique index fails if the table already has duplicates. Clean them first, keeping the lowest rowid:</p>
+<pre><code class="language-sql">DELETE FROM users
+WHERE rowid NOT IN (SELECT MIN(rowid) FROM users GROUP BY email);
+CREATE UNIQUE INDEX idx_users_email ON users(email);
+</code></pre>
+<p>Back up the database file before running deletes.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1062-duplicate-entry/">ERROR 1062 (23000): Duplicate entry &#x27;1&#x27; for key &#x27;PRIMARY&#x27;</a></li><li><a href="/database/db-postgres-duplicate-key-value-violates-unique-constraint/">ERROR: duplicate key value violates unique constraint</a></li><li><a href="/database/db-sqlite-database-is-locked/">sqlite3.OperationalError: database is locked</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

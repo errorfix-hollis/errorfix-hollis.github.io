@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2589: Type instantiation is excessively deep and possibly infinite. (TypeScript) — how to fix</title>
+<meta name="description" content="TypeScript gave up while expanding a recursive or very large generic type. It&#x27;s usually caused by deeply recursive utility types, very large inferred types, or two incompatible copies of a library&#x27;s types.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2589-type-instantiation-is-excessively-deep-and-possibly-infinite/">
+<meta property="og:title" content="TS2589: Type instantiation is excessively deep and possibly infinite. (TypeScript) — how to fix"><meta property="og:description" content="TypeScript gave up while expanding a recursive or very large generic type. It&#x27;s usually caused by deeply recursive utility types, very large inferred types, or two incompatible copies of a library&#x27;s types.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2589-type-instantiation-is-excessively-deep-and-possibly-infinite/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2589: Type instantiation is excessively deep and possibly infinite. (TypeScript) \u2014 how to fix", "description": "TypeScript gave up while expanding a recursive or very large generic type. It's usually caused by deeply recursive utility types, very large inferred types, or two incompatible copies of a library's types.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/javascript/js-ts2589-type-instantiation-is-excessively-deep-and-possibly-infinite/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2589: Type instantiation is excessively deep and possibly infinite.", "item": "https://errorfix-hollis.github.io/javascript/js-ts2589-type-instantiation-is-excessively-deep-and-possibly-infinite/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2589: Type instantiation is excessively deep and possibly infinite. (TypeScript) — how to fix</h1>
+<pre class="err"><code>src/form.ts:18:3 - error TS2589: Type instantiation is excessively deep and possibly infinite.
+
+18   const { register } = useForm&lt;FormValues&gt;();
+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check for duplicate library versions first (<code>npm ls zod</code> / <code>npm ls @types/react</code>) and dedupe them. Otherwise annotate the type explicitly instead of letting TS infer it, add a depth limit to your recursive type, or as a last resort <code>// @ts-expect-error</code> on that line.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When TypeScript resolves a generic type it can recurse into it. It has fixed internal limits on how deep instantiation can go; past them it stops and reports TS2589 instead of hanging. The code may be perfectly fine at runtime; this is only a type-checker limit.</p>
+<p>Common sources: recursive helper types (<code>DeepPartial</code>, <code>Paths&lt;T&gt;</code>, <code>DeepKeys</code>), schema libraries that infer types (Zod, Yup, tRPC, Drizzle, Prisma), form libraries that compute field paths (react-hook-form), and huge union types.</p>
+<h2 id="cause-1-two-copies-of-the-same-librarys-types">Cause 1: two copies of the same library's types</h2>
+<p>This is the most common cause in real projects. If a library's types are installed twice in different versions, structural comparisons between "the same" type from both copies can explode.</p>
+<pre><code class="language-bash">npm ls zod
+npm ls @types/react
+</code></pre>
+<p>If you see more than one version, align them:</p>
+<pre><code class="language-bash">npm dedupe
+# or pin one version via package.json &quot;overrides&quot; (npm) / &quot;resolutions&quot; (yarn)
+</code></pre>
+<p>Then restart the TypeScript server in your editor (VS Code: "TypeScript: Restart TS Server").</p>
+<h2 id="cause-2-unbounded-recursive-type">Cause 2: unbounded recursive type</h2>
+<pre><code class="language-ts">type Paths&lt;T&gt; = T extends object
+  ? { [K in keyof T]: K | `${K &amp; string}.${Paths&lt;T[K]&gt; &amp; string}` }[keyof T]
+  : never;
+</code></pre>
+<p>Applied to a deep or self-referencing type this never terminates. Add a depth counter:</p>
+<pre><code class="language-ts">type Prev = [never, 0, 1, 2, 3, 4, 5];
+type Paths&lt;T, D extends number = 5&gt; = [D] extends [never]
+  ? never
+  : T extends object
+    ? { [K in keyof T]: K | `${K &amp; string}.${Paths&lt;T[K], Prev[D]&gt; &amp; string}` }[keyof T]
+    : never;
+</code></pre>
+<h2 id="cause-3-inference-is-too-expensive">Cause 3: inference is too expensive</h2>
+<p>Letting TypeScript infer a massive type (a long chain of schema <code>.extend()</code> / <code>.merge()</code> calls, a large router) can hit the limit. Give it an explicit type so it doesn't have to compute it:</p>
+<pre><code class="language-ts">interface FormValues {
+  name: string;
+  address: { street: string; city: string };
+}
+const form = useForm&lt;FormValues&gt;();
+</code></pre>
+<p>For Zod, define the interface yourself and check the schema against it:</p>
+<pre><code class="language-ts">const userSchema: z.ZodType&lt;User&gt; = z.object({ /* ... */ });
+</code></pre>
+<p>Splitting a huge schema/router into smaller named parts also helps, because named types are cached.</p>
+<h2 id="cause-4-library-or-typescript-version-mismatch">Cause 4: library or TypeScript version mismatch</h2>
+<p>Some libraries have had TS2589 bugs fixed in later releases, and some need a minimum TypeScript version. Check the library's changelog and issues for TS2589, and make sure your editor uses the workspace TypeScript (<code>"typescript.tsdk": "node_modules/typescript/lib"</code> in VS Code settings) instead of a bundled one.</p>
+<h2 id="last-resort-suppress-it">Last resort: suppress it</h2>
+<p>If the runtime code is correct and you can't simplify the type:</p>
+<pre><code class="language-ts">// @ts-expect-error TS2589 - deep type from library
+const { register } = useForm&lt;FormValues&gt;();
+</code></pre>
+<p>Prefer <code>@ts-expect-error</code> over <code>@ts-ignore</code>: it will tell you when the error goes away after an upgrade. Casting a value to <code>any</code> at the boundary also stops the expansion, at the cost of type safety for that value.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-ts2322-type-is-not-assignable-to-type/">TS2322: Type &#x27;X&#x27; is not assignable to type &#x27;Y&#x27;</a></li><li><a href="/javascript/js-ts2345-argument-of-type-is-not-assignable-to-parameter/">TS2345: Argument of type &#x27;string | undefined&#x27; is not assignable to parameter of type &#x27;string&#x27;.</a></li><li><a href="/javascript/js-ts2769-no-overload-matches-this-call/">TS2769: No overload matches this call.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

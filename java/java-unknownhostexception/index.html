@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.net.UnknownHostException — how to fix</title>
+<meta name="description" content="The JVM could not resolve the hostname to an IP address. The name is wrong, DNS is not working where the code runs, or the request must go through a proxy.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-unknownhostexception/">
+<meta property="og:title" content="java.net.UnknownHostException — how to fix"><meta property="og:description" content="The JVM could not resolve the hostname to an IP address. The name is wrong, DNS is not working where the code runs, or the request must go through a proxy.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-unknownhostexception/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.net.UnknownHostException \u2014 how to fix", "description": "The JVM could not resolve the hostname to an IP address. The name is wrong, DNS is not working where the code runs, or the request must go through a proxy.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/java/java-unknownhostexception/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.net.UnknownHostException", "item": "https://errorfix-hollis.github.io/java/java-unknownhostexception/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.net.UnknownHostException — how to fix</h1>
+<pre class="err"><code>java.net.UnknownHostException: api.example.com
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:567)
+	at java.base/java.net.Socket.connect(Socket.java:751)
+java.net.UnknownHostException: api.example.com: Name or service not known
+java.net.UnknownHostException: Unable to resolve host &quot;api.example.com&quot;: No address associated with hostname
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the exact host in the message (no <code>https://</code>, no path, no spaces). Test resolution where the code runs: <code>getent hosts api.example.com</code> or <code>nslookup api.example.com</code>. Fix DNS in the container/VM, set proxy properties (<code>-Dhttps.proxyHost=... -Dhttps.proxyPort=...</code>) on corporate networks, and on Android add the INTERNET permission.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Before opening a socket, Java resolves the hostname via the operating system resolver. <code>UnknownHostException</code> means that lookup failed. Nothing reached the server, so this is a name/DNS problem, not a firewall or port problem (that would be <code>ConnectException</code> or a timeout).</p>
+<p>The text after the colon is the name Java tried to resolve. Read it carefully.</p>
+<h2 id="cause-1-the-hostname-is-malformed">Cause 1: the hostname is malformed</h2>
+<p>If the message says <code>UnknownHostException: https</code> or <code>UnknownHostException: api.example.com/v1</code>, a full URL was passed where only a host is expected, or a config value has a typo, whitespace or quotes.</p>
+<pre><code class="language-java">// wrong: host must not contain scheme or path
+new Socket(&quot;https://api.example.com&quot;, 443);
+
+// right
+new Socket(&quot;api.example.com&quot;, 443);
+// or let URI parse it
+URI uri = URI.create(&quot;https://api.example.com/v1&quot;);
+String host = uri.getHost();
+</code></pre>
+<p>In Spring/properties files check for trailing spaces and unresolved placeholders such as <code>${API_HOST}</code> ending up as the literal host.</p>
+<h2 id="cause-2-dns-doesnt-work-where-the-code-runs">Cause 2: DNS doesn't work where the code runs</h2>
+<p>Test from the same machine or container:</p>
+<pre><code class="language-bash">getent hosts api.example.com
+nslookup api.example.com
+docker exec -it myapp getent hosts api.example.com
+</code></pre>
+<ul>
+<li><strong>Docker:</strong> containers on a user-defined network resolve other services by service/container name only on that network. Using <code>localhost</code> or a name from another network fails. Check <code>docker network inspect</code>.</li>
+<li><strong>Docker DNS:</strong> if no names resolve inside containers, set DNS servers in <code>/etc/docker/daemon.json</code> (<code>"dns": ["1.1.1.1", "8.8.8.8"]</code>) and restart Docker.</li>
+<li><strong>Kubernetes:</strong> service names are <code>service.namespace.svc.cluster.local</code>; a short name only works in the same namespace.</li>
+<li><strong>VPN / internal names:</strong> internal hostnames only resolve with the VPN connected or the right search domain.</li>
+</ul>
+<h2 id="cause-3-youre-behind-a-proxy">Cause 3: you're behind a proxy</h2>
+<p>On corporate networks the machine cannot resolve external names directly; traffic must go through an HTTP proxy. Java does not use the OS/browser proxy by default.</p>
+<pre><code class="language-bash">java -Dhttps.proxyHost=proxy.corp.local -Dhttps.proxyPort=8080 \
+     -Dhttp.proxyHost=proxy.corp.local -Dhttp.proxyPort=8080 \
+     -Dhttp.nonProxyHosts=&quot;localhost|*.corp.local&quot; -jar app.jar
+</code></pre>
+<p>Or try <code>-Djava.net.useSystemProxies=true</code>. For Maven and Gradle, configure the proxy in <code>~/.m2/settings.xml</code> or <code>gradle.properties</code> (<code>systemProp.https.proxyHost=...</code>).</p>
+<h2 id="cause-4-android">Cause 4: Android</h2>
+<p><code>Unable to resolve host "...": No address associated with hostname</code> on Android usually means no network on the device/emulator, or the app lacks the permission:</p>
+<pre><code class="language-xml">&lt;uses-permission android:name=&quot;android.permission.INTERNET&quot; /&gt;
+</code></pre>
+<p>Restarting the emulator (or using a cold boot) fixes emulators that lost DNS.</p>
+<h2 id="cause-5-stale-or-cached-dns">Cause 5: stale or cached DNS</h2>
+<p>The JVM caches lookups. If a host's address changed or a failure was cached, set the TTL in <code>$JAVA_HOME/conf/security/java.security</code>:</p>
+<pre><code>networkaddress.cache.ttl=30
+networkaddress.cache.negative.ttl=10
+</code></pre>
+<p>Then restart the application.</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-connectexception-connection-refused/">java.net.ConnectException: Connection refused</a></li><li><a href="/java/java-sockettimeoutexception-read-timed-out/">java.net.SocketTimeoutException: Read timed out</a></li><li><a href="/linux/linux-temporary-failure-in-name-resolution/">Temporary failure in name resolution</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: package does not exist (Java) — how to fix</title>
+<meta name="description" content="javac can&#x27;t find the package you import on the compile classpath. Usually the dependency is missing, has the wrong scope, or the package was renamed (javax to jakarta).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-error-package-does-not-exist/">
+<meta property="og:title" content="error: package does not exist (Java) — how to fix"><meta property="og:description" content="javac can&#x27;t find the package you import on the compile classpath. Usually the dependency is missing, has the wrong scope, or the package was renamed (javax to jakarta).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-error-package-does-not-exist/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: package does not exist (Java) \u2014 how to fix", "description": "javac can't find the package you import on the compile classpath. Usually the dependency is missing, has the wrong scope, or the package was renamed (javax to jakarta).", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/java/java-error-package-does-not-exist/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "error: package does not exist", "item": "https://errorfix-hollis.github.io/java/java-error-package-does-not-exist/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>error: package does not exist (Java) — how to fix</h1>
+<pre class="err"><code>src/main/java/com/example/App.java:3: error: package org.apache.commons.lang3 does not exist
+import org.apache.commons.lang3.StringUtils;
+                               ^
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add the library that contains the package to your build (Maven <code>&lt;dependency&gt;</code> or Gradle <code>implementation</code>), check its scope (a <code>test</code>-scoped JUnit can't be used from <code>src/main</code>), then reload the project in your IDE. For <code>javax.*</code> errors on Spring Boot 3 / Jakarta EE 9+, change imports to <code>jakarta.*</code>. With plain javac, pass the jar: <code>javac -cp lib/x.jar ...</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>import com.foo.bar.Baz;</code> makes the compiler look for the package <code>com.foo.bar</code> on the classpath (or in your own sources). If no jar or source folder provides it, compilation stops with <code>package ... does not exist</code>. Follow-up <code>cannot find symbol</code> errors for every class from that package are side effects; fix this one first.</p>
+<h2 id="cause-1-the-dependency-isnt-declared">Cause 1: the dependency isn't declared</h2>
+<p>Find which artifact contains the package (search the package name on Maven Central) and add it.</p>
+<p>Maven:</p>
+<pre><code class="language-xml">&lt;dependency&gt;
+  &lt;groupId&gt;org.apache.commons&lt;/groupId&gt;
+  &lt;artifactId&gt;commons-lang3&lt;/artifactId&gt;
+  &lt;version&gt;3.14.0&lt;/version&gt;
+&lt;/dependency&gt;
+</code></pre>
+<p>Gradle:</p>
+<pre><code class="language-groovy">dependencies {
+    implementation 'org.apache.commons:commons-lang3:3.14.0'
+}
+</code></pre>
+<p>Then rebuild from the command line to rule out IDE issues:</p>
+<pre><code class="language-bash">mvn -q clean compile
+./gradlew clean compileJava
+</code></pre>
+<h2 id="cause-2-wrong-scope-configuration">Cause 2: wrong scope / configuration</h2>
+<ul>
+<li>Maven <code>&lt;scope&gt;test&lt;/scope&gt;</code> (e.g. JUnit, Mockito) is only on the classpath for <code>src/test/java</code>. Using it in <code>src/main/java</code> gives this error.</li>
+<li>Gradle <code>testImplementation</code> works the same way.</li>
+<li>In multi-module builds, Gradle <code>implementation</code> dependencies of module A are <strong>not</strong> visible to module B that depends on A. Either add the dependency to B too, or declare it as <code>api</code> in A (requires the <code>java-library</code> plugin).</li>
+</ul>
+<p>Check what's actually on the classpath:</p>
+<pre><code class="language-bash">mvn dependency:tree
+./gradlew dependencies --configuration compileClasspath
+</code></pre>
+<h2 id="cause-3-javax-vs-jakarta">Cause 3: javax vs jakarta</h2>
+<p>Spring Boot 3, Jakarta EE 9+, Hibernate 6 and Tomcat 10 moved from <code>javax.*</code> to <code>jakarta.*</code>:</p>
+<pre><code>error: package javax.persistence does not exist
+error: package javax.servlet.http does not exist
+error: package javax.validation.constraints does not exist
+</code></pre>
+<p>Update the imports:</p>
+<pre><code class="language-java">import jakarta.persistence.Entity;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.constraints.NotNull;
+</code></pre>
+<p>For <code>javax.validation</code> on Spring Boot, also add <code>spring-boot-starter-validation</code>; it is no longer pulled in by the web starter.</p>
+<p>Packages removed from the JDK (Java 11+) need dependencies too: <code>javax.xml.bind</code> -&gt; <code>jakarta.xml.bind:jakarta.xml.bind-api</code>, <code>javax.annotation</code> -&gt; <code>jakarta.annotation:jakarta.annotation-api</code>.</p>
+<h2 id="cause-4-compiling-with-plain-javac">Cause 4: compiling with plain javac</h2>
+<p>javac only sees jars you pass with <code>-cp</code> and sources you give it:</p>
+<pre><code class="language-bash">javac -cp &quot;lib/*&quot; -d out $(find src -name &quot;*.java&quot;)
+java  -cp &quot;out:lib/*&quot; com.example.App      # use ; instead of : on Windows
+</code></pre>
+<p>For your own packages, the directory layout must match: <code>package com.example.util;</code> must live in <code>src/com/example/util/</code>, and you must compile from <code>src</code> (or pass <code>-sourcepath src</code>).</p>
+<h2 id="cause-5-ide-out-of-sync">Cause 5: IDE out of sync</h2>
+<p>The build works on the command line but the IDE shows red imports:</p>
+<ul>
+<li><strong>IntelliJ</strong>: Maven/Gradle tool window -&gt; Reload All Projects; if that doesn't help, File -&gt; Invalidate Caches.</li>
+<li><strong>VS Code</strong>: run "Java: Clean Java Language Server Workspace".</li>
+<li><strong>Eclipse</strong>: Maven -&gt; Update Project (Alt+F5).</li>
+</ul>
+<h2 id="cause-6-a-typo-or-a-class-that-isnt-a-package">Cause 6: a typo or a class that isn't a package</h2>
+<p><code>import java.util.List.*;</code> or a misspelled segment (<code>org.junit.jupitor</code>) also triggers it. Static imports need <code>import static</code>:</p>
+<pre><code class="language-java">import static org.junit.jupiter.api.Assertions.assertEquals;
+</code></pre>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-error-cannot-find-symbol/">error: cannot find symbol</a></li><li><a href="/java/java-execution-failed-for-task-compilejava/">Execution failed for task &#x27;:compileJava&#x27;.</a></li><li><a href="/java/java-gradle-could-not-resolve-all-dependencies/">Could not resolve all dependencies for configuration</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

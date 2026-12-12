@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error response from daemon: client version is too old. Minimum supported API version is (Docker) — how to fix</title>
+<meta name="description" content="The tool talking to Docker (an old CLI, Traefik, Portainer, an SDK, a CI plugin) uses an Engine API version older than the daemon&#x27;s minimum. Upgrade the client, or, as a stopgap, lower the daemon&#x27;s minimum API version.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-client-version-is-too-old/">
+<meta property="og:title" content="Error response from daemon: client version is too old. Minimum supported API version is (Docker) — how to fix"><meta property="og:description" content="The tool talking to Docker (an old CLI, Traefik, Portainer, an SDK, a CI plugin) uses an Engine API version older than the daemon&#x27;s minimum. Upgrade the client, or, as a stopgap, lower the daemon&#x27;s minimum API version.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-client-version-is-too-old/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error response from daemon: client version is too old. Minimum supported API version is (Docker) \u2014 how to fix", "description": "The tool talking to Docker (an old CLI, Traefik, Portainer, an SDK, a CI plugin) uses an Engine API version older than the daemon's minimum. Upgrade the client, or, as a stopgap, lower the daemon's minimum API version.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/docker/docker-client-version-is-too-old/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Error response from daemon: client version is too old. Minimum supported API version is", "item": "https://errorfix-hollis.github.io/docker/docker-client-version-is-too-old/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Error response from daemon: client version is too old. Minimum supported API version is (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: client version 1.41 is too old. Minimum supported API version is 1.44, please upgrade your client to a newer version
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find which client is failing (<code>docker version</code> shows both sides) and upgrade it: newer Docker CLI, newer image of Traefik/Portainer/Watchtower, newer Docker SDK or Testcontainers. Setting <code>DOCKER_API_VERSION</code> on the client can't help here. Temporary workaround on Docker Engine 29: start dockerd with <code>DOCKER_MIN_API_VERSION=1.24</code> via a systemd override.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Clients call the Docker Engine over a versioned REST API (<code>/v1.41/containers/json</code>). Each daemon release supports a range of API versions. Docker Engine 29 raised the minimum to API 1.44 (the API of Docker 25), so anything that hard-codes an older version is now rejected. This hit many setups right after a routine <code>apt upgrade</code> of docker-ce, while the CLI kept working.</p>
+<p>The opposite error, <code>client version is too new</code>, has its own page: <a href="/docker/docker-client-version-is-too-new/">client version is too new</a>.</p>
+<h2 id="step-1-find-out-which-client-is-old">Step 1: find out which client is old</h2>
+<p>The daemon is usually fine; something that talks to it isn't. Check the Docker CLI first:</p>
+<pre><code class="language-bash">docker version
+# Client: API version: 1.4x
+# Server: API version: 1.5x (minimum version 1.44)
+</code></pre>
+<p>If the CLI works, the error comes from another program using <code>/var/run/docker.sock</code>: look at whose logs show it. Typical culprits:</p>
+<ul>
+<li>reverse proxies and dashboards that read the socket: Traefik, Portainer, Watchtower, Homepage, Dozzle, cAdvisor,</li>
+<li>CI agents and plugins (Jenkins, GitLab runner, Drone),</li>
+<li>language SDKs pinned to an API version: docker-py, docker-java, Docker.DotNet, Testcontainers,</li>
+<li>an old <code>docker</code> CLI baked into a container image (<code>docker:20.10</code> in CI).</li>
+</ul>
+<h2 id="fix-1-upgrade-the-client">Fix 1: upgrade the client</h2>
+<ul>
+<li><strong>Containers</strong>: pull a newer image tag and recreate, e.g. update the Traefik/Portainer image in your compose file, then <code>docker compose pull &amp;&amp; docker compose up -d</code>.</li>
+<li><strong>SDKs</strong>: upgrade the library (<code>pip install -U docker</code>, bump <code>testcontainers</code>/<code>docker-java</code> in your build) and remove any hard-coded <code>version="1.41"</code> argument; most SDKs can auto-negotiate.</li>
+<li><strong>CI images</strong>: use a current <code>docker:</code> CLI image instead of an old pinned one.</li>
+<li><strong>Environment</strong>: if <code>DOCKER_API_VERSION</code> is set to an old number, unset it; that variable forces the client onto that version.</li>
+</ul>
+<pre><code class="language-bash">env | grep DOCKER_API_VERSION
+unset DOCKER_API_VERSION
+</code></pre>
+<h2 id="fix-2-stopgap-lower-the-daemons-minimum">Fix 2 (stopgap): lower the daemon's minimum</h2>
+<p>If you can't upgrade the client yet, Docker Engine 29 still accepts older API versions when the daemon is started with the <code>DOCKER_MIN_API_VERSION</code> environment variable:</p>
+<pre><code class="language-bash">sudo systemctl edit docker
+</code></pre>
+<pre><code class="language-ini">[Service]
+Environment=DOCKER_MIN_API_VERSION=1.24
+</code></pre>
+<pre><code class="language-bash">sudo systemctl restart docker
+docker version     # Server &quot;minimum version&quot; should now show 1.24
+</code></pre>
+<p>Treat this as temporary and remove it once clients are updated.</p>
+<h2 id="fix-3-stopgap-hold-the-engine-version">Fix 3 (stopgap): hold the engine version</h2>
+<p>If an upgrade broke production, you can downgrade to the previous engine and pin it until the clients are ready. On Debian/Ubuntu:</p>
+<pre><code class="language-bash">apt-cache madison docker-ce
+sudo apt-get install docker-ce=&lt;version&gt; docker-ce-cli=&lt;version&gt;
+sudo apt-mark hold docker-ce docker-ce-cli
+</code></pre>
+<p>Remember to <code>apt-mark unhold</code> later, otherwise you'll miss security updates.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li><li><a href="/docker/docker-client-version-is-too-new/">Error response from daemon: client version is too new. Maximum supported API version is</a></li><li><a href="/docker/docker-permission-denied-docker-sock/">permission denied while trying to connect to the Docker daemon socket</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

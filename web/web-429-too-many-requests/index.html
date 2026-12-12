@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>429 Too Many Requests — how to fix</title>
+<meta name="description" content="The server is rate limiting you: the client sent more requests than allowed in a time window. Slow down, honour Retry-After, or raise the limit if you own the server.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-429-too-many-requests/">
+<meta property="og:title" content="429 Too Many Requests — how to fix"><meta property="og:description" content="The server is rate limiting you: the client sent more requests than allowed in a time window. Slow down, honour Retry-After, or raise the limit if you own the server.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-429-too-many-requests/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "429 Too Many Requests \u2014 how to fix", "description": "The server is rate limiting you: the client sent more requests than allowed in a time window. Slow down, honour Retry-After, or raise the limit if you own the server.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/web/web-429-too-many-requests/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "429 Too Many Requests", "item": "https://errorfix-hollis.github.io/web/web-429-too-many-requests/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>429 Too Many Requests — how to fix</h1>
+<pre class="err"><code>HTTP/1.1 429 Too Many Requests
+Retry-After: 30
+requests.exceptions.HTTPError: 429 Client Error: Too Many Requests for url: https://api.example.com/v1/items
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On the client, wait the number of seconds in the <code>Retry-After</code> header and retry with exponential backoff; batch or cache requests and authenticate (API keys usually get higher limits). On your own nginx, tune <code>limit_req zone=... burst=20 nodelay</code> and set <code>limit_req_status 429</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>429</code> is the HTTP status for rate limiting. The server counts requests per client (by IP, API key, token or account) and rejects them once you go over a quota. Many APIs send a <code>Retry-After</code> header (seconds, or an HTTP date) and headers such as <code>X-RateLimit-Remaining</code> / <code>X-RateLimit-Reset</code> (names vary by provider). See the <a href="/tools/http-status-codes/">HTTP status codes reference</a> for related codes.</p>
+<p>Look at the response headers first:</p>
+<pre><code class="language-bash">curl -sI https://api.example.com/v1/items | grep -i -E 'retry-after|ratelimit'
+</code></pre>
+<h2 id="cause-1-your-client-sends-requests-too-fast">Cause 1: your client sends requests too fast</h2>
+<p>Loops that fire requests back to back, parallel workers, or retries without delay all hit limits quickly.</p>
+<p><strong>Fix:</strong> retry with backoff and respect <code>Retry-After</code>. Python:</p>
+<pre><code class="language-python">import time, random, requests
+
+def get_with_retry(url, max_tries=6, **kw):
+    for attempt in range(max_tries):
+        r = requests.get(url, timeout=30, **kw)
+        if r.status_code != 429:
+            r.raise_for_status()
+            return r
+        wait = r.headers.get(&quot;Retry-After&quot;)
+        delay = int(wait) if wait and wait.isdigit() else 2 ** attempt
+        time.sleep(delay + random.random())
+    raise RuntimeError(&quot;still rate limited&quot;)
+</code></pre>
+<p>JavaScript:</p>
+<pre><code class="language-js">async function fetchRetry(url, opts = {}, tries = 6) {
+  for (let i = 0; i &lt; tries; i++) {
+    const res = await fetch(url, opts);
+    if (res.status !== 429) return res;
+    const ra = Number(res.headers.get(&quot;retry-after&quot;));
+    await new Promise(r =&gt; setTimeout(r, (ra || 2 ** i) * 1000));
+  }
+  throw new Error(&quot;still rate limited&quot;);
+}
+</code></pre>
+<p>Also limit concurrency (a small worker pool instead of <code>Promise.all</code> over thousands of URLs).</p>
+<h2 id="cause-2-unauthenticated-or-shared-quota">Cause 2: unauthenticated or shared quota</h2>
+<p>Anonymous requests often get a much lower limit, and the quota is shared by everyone behind the same IP (office NAT, CI runners, cloud functions). GitHub's API is a well known example.</p>
+<p><strong>Fix:</strong> send your API key or token, cache responses you request repeatedly, and use bulk/batch endpoints where the API offers them. If you need more, check the provider's plan or ask for a quota increase.</p>
+<h2 id="cause-3-your-own-servers-rate-limiter-is-too-strict">Cause 3: your own server's rate limiter is too strict</h2>
+<p>nginx's <code>limit_req</code> rejects excess requests with <strong>503</strong> by default; many setups change it to 429. A burst of page assets or an SPA making many API calls can trip it.</p>
+<pre><code class="language-nginx">http {
+    limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+
+    server {
+        location /api/ {
+            limit_req zone=api burst=20 nodelay;
+            limit_req_status 429;
+            proxy_pass http://backend;
+        }
+    }
+}
+</code></pre>
+<p><code>burst</code> lets short spikes through instead of rejecting every request above the rate. Behind a load balancer or CDN, make sure <code>$binary_remote_addr</code> is the real client IP (use the <code>realip</code> module), otherwise all users share one bucket.</p>
+<p>For app-level limiters (express-rate-limit, Django Ratelimit, Spring/Bucket4j), check the same two things: the limit value and which key identifies a client.</p>
+<h2 id="cause-4-bot-protection-waf">Cause 4: bot protection / WAF</h2>
+<p>Cloudflare and other WAFs can return 429 for scrapers or traffic that looks automated. Slow down, identify your client with a real <code>User-Agent</code>, and use the site's official API if there is one.</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-toomanyrequests-pull-rate-limit/">toomanyrequests: You have reached your pull rate limit.</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li><li><a href="/web/web-curl-60-ssl-certificate-problem/">curl: (60) SSL certificate problem: unable to get local issuer certificate</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

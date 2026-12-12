@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: failed to select a version for the requirement (Rust) — how to fix</title>
+<meta name="description" content="Cargo couldn&#x27;t find a version of a crate that satisfies every requirement: the version doesn&#x27;t exist (yet), your registry index is stale, it was yanked, or two crates need incompatible versions or the same native library.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-failed-to-select-a-version-for-the-requirement/">
+<meta property="og:title" content="error: failed to select a version for the requirement (Rust) — how to fix"><meta property="og:description" content="Cargo couldn&#x27;t find a version of a crate that satisfies every requirement: the version doesn&#x27;t exist (yet), your registry index is stale, it was yanked, or two crates need incompatible versions or the same native library.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-failed-to-select-a-version-for-the-requirement/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: failed to select a version for the requirement (Rust) \u2014 how to fix", "description": "Cargo couldn't find a version of a crate that satisfies every requirement: the version doesn't exist (yet), your registry index is stale, it was yanked, or two crates need incompatible versions or the same native library.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/rust/rust-failed-to-select-a-version-for-the-requirement/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error: failed to select a version for the requirement", "item": "https://errorfix-hollis.github.io/rust/rust-failed-to-select-a-version-for-the-requirement/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error: failed to select a version for the requirement (Rust) — how to fix</h1>
+<pre class="err"><code>error: failed to select a version for the requirement `serde = &quot;^1.0.300&quot;`
+candidate versions found which didn&#x27;t match: 1.0.210, 1.0.209, 1.0.208, ...
+location searched: crates.io index
+required by package `myapp v0.1.0 (/home/me/myapp)`
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the versions that exist with <code>cargo search &lt;crate&gt;</code> or <code>cargo info &lt;crate&gt;</code> and fix the version in Cargo.toml. Refresh the index with <code>cargo update</code>. For conflicts between dependencies, inspect with <code>cargo tree -i &lt;crate&gt;</code> and upgrade the crate that pins the old version; for <code>links</code> conflicts (e.g. two versions of libsqlite3-sys), make all crates use the same major version.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Cargo resolves every dependency in your tree to one concrete version that satisfies all <code>Cargo.toml</code> requirements and the lockfile. When no candidate works, it prints this error. The lines below it tell you which situation you're in.</p>
+<h2 id="cause-1-the-version-doesnt-exist-typo-or-too-new">Cause 1: the version doesn't exist (typo or too new)</h2>
+<p><code>candidate versions found which didn't match</code> lists what does exist. Check:</p>
+<pre><code class="language-bash">cargo search serde --limit 1
+cargo info serde          # cargo 1.82+
+</code></pre>
+<p>and correct Cargo.toml:</p>
+<pre><code class="language-toml">[dependencies]
+serde = &quot;1.0&quot;
+</code></pre>
+<p>Common mistakes are copying a version from a newer README or GitHub <code>main</code> that isn't published yet, or a typo like <code>"1.0.2100"</code>.</p>
+<h2 id="cause-2-a-stale-local-index-or-offline-mode">Cause 2: a stale local index or offline mode</h2>
+<p>If the version was released recently, your cached index may not know it. Update:</p>
+<pre><code class="language-bash">cargo update
+</code></pre>
+<p>If you're building with <code>--offline</code>, <code>--frozen</code> or <code>net.offline = true</code> in <code>.cargo/config.toml</code>, Cargo only uses what it has cached. Build once online, or vendor dependencies (<code>cargo vendor</code>).</p>
+<p>Behind a mirror or a company registry (<code>[source]</code> replacement), the mirror may lag behind crates.io.</p>
+<h2 id="cause-3-the-version-was-yanked">Cause 3: the version was yanked</h2>
+<p>Yanked versions can't be newly selected. <code>cargo info</code> and the crate's page on crates.io show yanked releases. Choose another version. An existing <code>Cargo.lock</code> that already references a yanked version keeps working.</p>
+<h2 id="cause-4-two-dependencies-need-incompatible-versions">Cause 4: two dependencies need incompatible versions</h2>
+<pre><code>error: failed to select a version for `tokio`.
+    ... required by package `old-crate v0.3.0`
+versions that meet the requirements `^0.2` are: 0.2.25, ...
+</code></pre>
+<p>Find who requires what:</p>
+<pre><code class="language-bash">cargo tree -i tokio            # who depends on tokio
+cargo tree -d                  # crates present in several versions
+</code></pre>
+<p>Fix by upgrading the crate that pins the old version (<code>cargo update -p old-crate</code>, or bump it in Cargo.toml), or pin a version that satisfies everyone:</p>
+<pre><code class="language-bash">cargo update -p tokio --precise 1.38.0
+</code></pre>
+<p>Cargo can normally keep two <em>semver-incompatible</em> versions (e.g. 0.2 and 1.x) side by side, so this conflict usually means both requirements are within the same compatibility range, or <code>links</code> is involved.</p>
+<h2 id="cause-5-native-library-links-conflict">Cause 5: native library <code>links</code> conflict</h2>
+<pre><code>package `libsqlite3-sys` links to the native library `sqlite3`, but it conflicts with a previous package which links to `sqlite3` as well
+</code></pre>
+<p>Only one crate in the whole graph may link a given native library, so you can't have two versions of <code>libsqlite3-sys</code> (or <code>openssl-sys</code>, <code>rusqlite</code> + <code>sqlx</code> combinations) at once. Pick versions of the higher-level crates (<code>rusqlite</code>, <code>sqlx</code>, <code>diesel</code>) that depend on the same <code>libsqlite3-sys</code> major version; their changelogs list which they use.</p>
+<h2 id="cause-6-rust-version-msrv">Cause 6: rust-version (MSRV)</h2>
+<p>If a candidate requires a newer Rust than you have, update the toolchain (<code>rustup update</code>) or pin an older crate version. Since Rust 1.84, the resolver can prefer versions compatible with your <code>rust-version</code> (<code>resolver = "3"</code>, default in edition 2024).</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-e0432-unresolved-import/">error[E0432]: unresolved import</a></li><li><a href="/rust/rust-e0463-cant-find-crate/">error[E0463]: can&#x27;t find crate for `std`</a></li><li><a href="/rust/rust-failed-to-run-custom-build-command-for-openssl-sys/">failed to run custom build command for `openssl-sys`</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

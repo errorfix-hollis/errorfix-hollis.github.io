@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SQLSTATE[HY000] [2002] Connection refused (MySQL) — how to fix</title>
+<meta name="description" content="PHP (PDO, Laravel, Symfony, WordPress) couldn&#x27;t reach the MySQL server: nothing is listening on the host and port in your config, or the host is wrong for where PHP runs, such as 127.0.0.1 inside a Docker container.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-sqlstate-hy000-2002-connection-refused/">
+<meta property="og:title" content="SQLSTATE[HY000] [2002] Connection refused (MySQL) — how to fix"><meta property="og:description" content="PHP (PDO, Laravel, Symfony, WordPress) couldn&#x27;t reach the MySQL server: nothing is listening on the host and port in your config, or the host is wrong for where PHP runs, such as 127.0.0.1 inside a Docker container.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-sqlstate-hy000-2002-connection-refused/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "SQLSTATE[HY000] [2002] Connection refused (MySQL) \u2014 how to fix", "description": "PHP (PDO, Laravel, Symfony, WordPress) couldn't reach the MySQL server: nothing is listening on the host and port in your config, or the host is wrong for where PHP runs, such as 127.0.0.1 inside a Docker container.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/database/db-mysql-sqlstate-hy000-2002-connection-refused/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "SQLSTATE[HY000] [2002] Connection refused", "item": "https://errorfix-hollis.github.io/database/db-mysql-sqlstate-hy000-2002-connection-refused/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>SQLSTATE[HY000] [2002] Connection refused (MySQL) — how to fix</h1>
+<pre class="err"><code>SQLSTATE[HY000] [2002] Connection refused (Connection: mysql, SQL: select * from `users` where `email` = ? limit 1)
+PDOException: SQLSTATE[HY000] [2002] No such file or directory
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check <code>DB_HOST</code> and <code>DB_PORT</code> in <code>.env</code>. In Docker/Laravel Sail use the service name (<code>DB_HOST=mysql</code>), not <code>127.0.0.1</code>. Make sure MySQL is running (<code>sudo systemctl status mysql</code> or <code>docker compose ps</code>). After editing <code>.env</code>, run <code>php artisan config:clear</code>. For <code>No such file or directory</code>, use <code>DB_HOST=127.0.0.1</code> instead of <code>localhost</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>2002</code> is the MySQL client error for "can't connect". PHP's PDO reports it as <code>SQLSTATE[HY000] [2002]</code> plus the operating system's reason:</p>
+<ul>
+<li><strong><code>Connection refused</code></strong>: TCP connection to <code>DB_HOST:DB_PORT</code> was rejected. Nothing listens there.</li>
+<li><strong><code>No such file or directory</code></strong>: PHP tried a Unix socket (because the host was <code>localhost</code>) and the socket file doesn't exist at the configured path.</li>
+<li><strong><code>Connection timed out</code></strong>: the host is unreachable (firewall, wrong IP, security group).</li>
+</ul>
+<p>Credentials are not checked yet. A wrong password gives <code>[1045] Access denied</code> instead.</p>
+<h2 id="cause-1-wrong-host-inside-docker-laravel-sail">Cause 1: wrong host inside Docker / Laravel Sail</h2>
+<p>Inside a container, <code>127.0.0.1</code> is the container itself, not the MySQL container.</p>
+<pre><code class="language-env"># .env for Sail or docker compose
+DB_HOST=mysql        # the service name from docker-compose.yml
+DB_PORT=3306         # the container port, not the published host port
+</code></pre>
+<p>If PHP runs on the host and MySQL in Docker, it's the other way round: <code>DB_HOST=127.0.0.1</code> and the <em>published</em> port (<code>ports: "3307:3306"</code> → <code>DB_PORT=3307</code>).</p>
+<p>Also, <code>php artisan migrate</code> run on the host uses the same <code>.env</code> as the app in the container. Run it inside: <code>./vendor/bin/sail artisan migrate</code> or <code>docker compose exec app php artisan migrate</code>.</p>
+<h2 id="cause-2-mysql-isnt-running-or-is-still-starting">Cause 2: MySQL isn't running or is still starting</h2>
+<pre><code class="language-bash">sudo systemctl status mysql        # or mariadb
+sudo ss -ltnp | grep 3306
+docker compose ps
+docker compose logs mysql
+</code></pre>
+<p>Start it (<code>sudo systemctl start mysql</code>). In Docker Compose, the app container often starts before MySQL accepts connections; add a healthcheck and <code>depends_on: condition: service_healthy</code>, or retry on startup.</p>
+<h2 id="cause-3-cached-configuration">Cause 3: cached configuration</h2>
+<p>Laravel caches config. After changing <code>.env</code>, old values stay in effect:</p>
+<pre><code class="language-bash">php artisan config:clear
+php artisan cache:clear
+</code></pre>
+<p>Never use <code>config:cache</code> in local development if you edit <code>.env</code> often.</p>
+<h2 id="cause-4-localhost-vs-127001-no-such-file-or-directory">Cause 4: <code>localhost</code> vs <code>127.0.0.1</code> (No such file or directory)</h2>
+<p>With <code>localhost</code>, PHP's MySQL driver connects via a Unix socket. If MySQL's socket is somewhere other than PHP's default (<code>pdo_mysql.default_socket</code> in <code>php.ini</code>), you get <code>No such file or directory</code>.</p>
+<p><strong>Fix:</strong> use <code>DB_HOST=127.0.0.1</code> to force TCP, or set the socket explicitly. Find MySQL's socket with:</p>
+<pre><code class="language-sql">SHOW VARIABLES LIKE 'socket';
+</code></pre>
+<p>and set <code>DB_SOCKET=/path/to/mysqld.sock</code> in Laravel's <code>.env</code>. On macOS with MAMP or Homebrew, the socket path often differs from PHP's default.</p>
+<h2 id="cause-5-mysql-listens-on-another-interface-or-port">Cause 5: MySQL listens on another interface or port</h2>
+<p>If MySQL is on a remote host and <code>bind-address = 127.0.0.1</code> is set in <code>mysqld.cnf</code>, remote connections are refused. Set <code>bind-address = 0.0.0.0</code> (or the server's private IP), restart MySQL, and open port 3306 in the firewall only for the app servers. Check the port with <code>SHOW VARIABLES LIKE 'port';</code>.</p>
+<p>Test outside PHP to separate PHP problems from network ones:</p>
+<pre><code class="language-bash">mysql -h 127.0.0.1 -P 3306 -u laravel -p
+</code></pre>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-cant-connect-to-local-mysql-server-through-socket/">ERROR 2002 (HY000): Can&#x27;t connect to local MySQL server through socket &#x27;/var/run/mysqld/mysqld.sock&#x27; (2)</a></li><li><a href="/database/db-mysql-error-2003-cant-connect-to-mysql-server/">ERROR 2003 (HY000): Can&#x27;t connect to MySQL server on &#x27;host&#x27; (111)</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

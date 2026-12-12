@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>params should be awaited before using its properties (JavaScript) — how to fix</title>
+<meta name="description" content="Since Next.js 15, `params` and `searchParams` in pages, layouts and route handlers (and `cookies()`, `headers()`, `draftMode()`) are asynchronous. Reading their properties synchronously triggers this error.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-nextjs-params-should-be-awaited/">
+<meta property="og:title" content="params should be awaited before using its properties (JavaScript) — how to fix"><meta property="og:description" content="Since Next.js 15, `params` and `searchParams` in pages, layouts and route handlers (and `cookies()`, `headers()`, `draftMode()`) are asynchronous. Reading their properties synchronously triggers this error.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-nextjs-params-should-be-awaited/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "params should be awaited before using its properties (JavaScript) \u2014 how to fix", "description": "Since Next.js 15, `params` and `searchParams` in pages, layouts and route handlers (and `cookies()`, `headers()`, `draftMode()`) are asynchronous. Reading their properties synchronously triggers this error.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/javascript/js-nextjs-params-should-be-awaited/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "params should be awaited before using its properties", "item": "https://errorfix-hollis.github.io/javascript/js-nextjs-params-should-be-awaited/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>params should be awaited before using its properties (JavaScript) — how to fix</h1>
+<pre class="err"><code>Error: Route &quot;/blog/[slug]&quot; used `params.slug`. `params` should be awaited before using its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Await them: <code>export default async function Page({ params }: { params: Promise&lt;{ slug: string }&gt; }) { const { slug } = await params; }</code>. In Client Components use <code>const { slug } = React.use(params)</code>. Also <code>await cookies()</code> and <code>await headers()</code>. The codemod <code>npx @next/codemod@canary next-async-request-api .</code> updates most files automatically.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In the App Router, Next.js 15 changed the "request-time" APIs to return Promises so the framework can start rendering before request data is needed. Affected:</p>
+<ul>
+<li><code>params</code> in <code>page</code>, <code>layout</code>, <code>route</code>, <code>default</code> and metadata functions (<code>generateMetadata</code>)</li>
+<li><code>searchParams</code> in <code>page</code></li>
+<li><code>cookies()</code>, <code>headers()</code> and <code>draftMode()</code> from <code>next/headers</code></li>
+</ul>
+<p>For migration, Next.js 15 still lets you read them synchronously but logs this error (in development) for each access. Treat it as required work: synchronous access is deprecated.</p>
+<h2 id="fix-1-server-component-pages-and-layouts">Fix 1: Server Component pages and layouts</h2>
+<p>Before:</p>
+<pre><code class="language-tsx">export default function Page({ params }: { params: { slug: string } }) {
+  return &lt;h1&gt;{params.slug}&lt;/h1&gt;;
+}
+</code></pre>
+<p>After:</p>
+<pre><code class="language-tsx">type Props = {
+  params: Promise&lt;{ slug: string }&gt;;
+  searchParams: Promise&lt;{ [key: string]: string | string[] | undefined }&gt;;
+};
+
+export default async function Page({ params, searchParams }: Props) {
+  const { slug } = await params;
+  const { page = &quot;1&quot; } = await searchParams;
+  return &lt;h1&gt;{slug} (page {page})&lt;/h1&gt;;
+}
+</code></pre>
+<p>Layouts are the same: <code>const { lang } = await params;</code>.</p>
+<h2 id="fix-2-generatemetadata">Fix 2: generateMetadata</h2>
+<pre><code class="language-tsx">export async function generateMetadata({ params }: Props) {
+  const { slug } = await params;
+  return { title: `Post: ${slug}` };
+}
+</code></pre>
+<h2 id="fix-3-route-handlers">Fix 3: Route Handlers</h2>
+<pre><code class="language-ts">export async function GET(
+  request: Request,
+  { params }: { params: Promise&lt;{ id: string }&gt; }
+) {
+  const { id } = await params;
+  return Response.json({ id });
+}
+</code></pre>
+<h2 id="fix-4-client-components">Fix 4: Client Components</h2>
+<p>Client Components can't be <code>async</code>. Unwrap the Promise with React's <code>use</code>:</p>
+<pre><code class="language-tsx">&quot;use client&quot;;
+import { use } from &quot;react&quot;;
+
+export default function Page({ params }: { params: Promise&lt;{ slug: string }&gt; }) {
+  const { slug } = use(params);
+  return &lt;p&gt;{slug}&lt;/p&gt;;
+}
+</code></pre>
+<p>Alternatively, use the <code>useParams()</code> and <code>useSearchParams()</code> hooks from <code>next/navigation</code>, which return values synchronously in Client Components (<code>useSearchParams</code> needs a Suspense boundary for static rendering).</p>
+<h2 id="fix-5-cookies-and-headers">Fix 5: cookies() and headers()</h2>
+<pre><code class="language-ts">import { cookies, headers } from &quot;next/headers&quot;;
+
+const cookieStore = await cookies();
+const token = cookieStore.get(&quot;token&quot;)?.value;
+const ua = (await headers()).get(&quot;user-agent&quot;);
+</code></pre>
+<h2 id="use-the-codemod">Use the codemod</h2>
+<p>Next.js provides a codemod that rewrites most cases, including type annotations:</p>
+<pre><code class="language-bash">npx @next/codemod@canary next-async-request-api .
+</code></pre>
+<p>Review the diff afterwards. Where it can't infer the right change, it leaves a comment to fix by hand. Also check for TypeScript errors from <code>PageProps</code>-style types you defined yourself: <code>params</code> must be typed as a <code>Promise</code>.</p>
+<h2 id="common-pitfall-destructuring-in-the-signature">Common pitfall: destructuring in the signature</h2>
+<pre><code class="language-tsx">export default async function Page({ params: { slug } }) { ... }   // still sync access
+</code></pre>
+<p>Destructure after awaiting instead, as in Fix 1.</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-hydration-failed-initial-ui-does-not-match/">Hydration failed because the initial UI does not match what was rendered on the server</a></li><li><a href="/javascript/js-usesearchparams-should-be-wrapped-in-a-suspense-boundary/">useSearchParams() should be wrapped in a suspense boundary at page</a></li><li><a href="/javascript/js-youre-importing-a-component-that-needs-usestate/">You&#x27;re importing a component that needs useState. It only works in a Client Component but none of its parents are marked with &quot;use client&quot;</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

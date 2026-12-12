@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: more than one row returned by a subquery used as an expression (PostgreSQL) — how to fix</title>
+<meta name="description" content="A scalar subquery (one used where a single value is expected, e.g. after = or in the SELECT list) returned several rows. Make it return one row, or use IN / ANY / a JOIN.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-more-than-one-row-returned-by-a-subquery-used-as-an-expression/">
+<meta property="og:title" content="ERROR: more than one row returned by a subquery used as an expression (PostgreSQL) — how to fix"><meta property="og:description" content="A scalar subquery (one used where a single value is expected, e.g. after = or in the SELECT list) returned several rows. Make it return one row, or use IN / ANY / a JOIN.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-more-than-one-row-returned-by-a-subquery-used-as-an-expression/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: more than one row returned by a subquery used as an expression (PostgreSQL) \u2014 how to fix", "description": "A scalar subquery (one used where a single value is expected, e.g. after = or in the SELECT list) returned several rows. Make it return one row, or use IN / ANY / a JOIN.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/database/db-postgres-more-than-one-row-returned-by-a-subquery-used-as-an-expression/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: more than one row returned by a subquery used as an expression", "item": "https://errorfix-hollis.github.io/database/db-postgres-more-than-one-row-returned-by-a-subquery-used-as-an-expression/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: more than one row returned by a subquery used as an expression (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  more than one row returned by a subquery used as an expression
+SQL state: 21000
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> If you want any of several matches, change <code>= (SELECT ...)</code> to <code>IN (SELECT ...)</code> or <code>= ANY (SELECT ...)</code>. If you want one specific row, add <code>ORDER BY ... LIMIT 1</code> or an aggregate like <code>max()</code>. If the subquery should only ever match one row, find the duplicates with <code>GROUP BY ... HAVING count(*) &gt; 1</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A subquery in parentheses used as a <em>value</em> must produce at most one row and one column. Postgres raises SQLSTATE <code>21000</code> (cardinality_violation) at run time as soon as it gets a second row. The query may have worked for months and started failing once duplicate data appeared.</p>
+<p>Typical places:</p>
+<pre><code class="language-sql">SELECT * FROM orders WHERE customer_id = (SELECT id FROM customers WHERE email = 'a@b.com');
+SELECT o.id, (SELECT name FROM items i WHERE i.order_id = o.id) AS item FROM orders o;
+UPDATE users SET plan = (SELECT plan FROM upgrades u WHERE u.user_id = users.id);
+</code></pre>
+<h2 id="fix-1-you-want-rows-matching-any-of-the-results">Fix 1: you want rows matching any of the results</h2>
+<p>Use <code>IN</code> or <code>= ANY</code> instead of <code>=</code>:</p>
+<pre><code class="language-sql">SELECT * FROM orders
+WHERE customer_id IN (SELECT id FROM customers WHERE email = 'a@b.com');
+</code></pre>
+<p>Or rewrite as a join (add <code>DISTINCT</code> if the join multiplies rows):</p>
+<pre><code class="language-sql">SELECT o.*
+FROM orders o
+JOIN customers c ON c.id = o.customer_id
+WHERE c.email = 'a@b.com';
+</code></pre>
+<h2 id="fix-2-you-want-one-specific-row">Fix 2: you want one specific row</h2>
+<p>Decide which row wins and say so:</p>
+<pre><code class="language-sql">SELECT o.id,
+       (SELECT name FROM items i
+        WHERE i.order_id = o.id
+        ORDER BY i.created_at DESC
+        LIMIT 1) AS latest_item
+FROM orders o;
+</code></pre>
+<p><code>LIMIT 1</code> without <code>ORDER BY</code> returns an arbitrary row; only use it when any match is fine.</p>
+<h2 id="fix-3-aggregate-the-rows">Fix 3: aggregate the rows</h2>
+<p>If you want all values combined, aggregate them inside the subquery so it returns a single row:</p>
+<pre><code class="language-sql">SELECT o.id,
+       (SELECT string_agg(name, ', ') FROM items i WHERE i.order_id = o.id) AS items,
+       (SELECT count(*)              FROM items i WHERE i.order_id = o.id) AS item_count
+FROM orders o;
+</code></pre>
+<p><code>array_agg()</code>, <code>max()</code>, <code>sum()</code> and <code>json_agg()</code> work the same way.</p>
+<h2 id="fix-4-update-set-col-subquery">Fix 4: UPDATE ... SET col = (subquery)</h2>
+<p>Use <code>UPDATE ... FROM</code> and make sure the joined table has one row per target row:</p>
+<pre><code class="language-sql">UPDATE users u
+SET plan = up.plan
+FROM (
+  SELECT DISTINCT ON (user_id) user_id, plan
+  FROM upgrades
+  ORDER BY user_id, created_at DESC
+) up
+WHERE up.user_id = u.id;
+</code></pre>
+<h2 id="fix-5-the-subquery-should-be-unique-but-the-data-isnt">Fix 5: the subquery should be unique, but the data isn't</h2>
+<p>Find the duplicates:</p>
+<pre><code class="language-sql">SELECT email, count(*)
+FROM customers
+GROUP BY email
+HAVING count(*) &gt; 1;
+</code></pre>
+<p>Clean them up, then add a unique constraint so it can't happen again:</p>
+<pre><code class="language-sql">ALTER TABLE customers ADD CONSTRAINT customers_email_key UNIQUE (email);
+</code></pre>
+<h2 id="note-set-returning-functions">Note: set-returning functions</h2>
+<p>The same error appears with functions that return several rows used as a value, e.g. <code>WHERE id = (SELECT unnest(ids) FROM ...)</code>. Use <code>= ANY(ids)</code> with the array directly instead.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-column-must-appear-in-the-group-by-clause/">ERROR: column must appear in the GROUP BY clause or be used in an aggregate function</a></li><li><a href="/database/db-postgres-duplicate-key-value-violates-unique-constraint/">ERROR: duplicate key value violates unique constraint</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

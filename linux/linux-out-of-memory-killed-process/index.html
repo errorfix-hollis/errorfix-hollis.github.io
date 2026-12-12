@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Out of memory: Killed process (Linux) — how to fix</title>
+<meta name="description" content="The kernel&#x27;s OOM killer ended your process because the system (or its cgroup/container) ran out of memory. The shell only prints &quot;Killed&quot; and the exit status is 137; the details are in the kernel log.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-out-of-memory-killed-process/">
+<meta property="og:title" content="Out of memory: Killed process (Linux) — how to fix"><meta property="og:description" content="The kernel&#x27;s OOM killer ended your process because the system (or its cgroup/container) ran out of memory. The shell only prints &quot;Killed&quot; and the exit status is 137; the details are in the kernel log.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-out-of-memory-killed-process/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Out of memory: Killed process (Linux) \u2014 how to fix", "description": "The kernel's OOM killer ended your process because the system (or its cgroup/container) ran out of memory. The shell only prints \"Killed\" and the exit status is 137; the details are in the kernel log.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/linux/linux-out-of-memory-killed-process/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "Out of memory: Killed process", "item": "https://errorfix-hollis.github.io/linux/linux-out-of-memory-killed-process/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>Out of memory: Killed process (Linux) — how to fix</h1>
+<pre class="err"><code>$ ./import-data
+Killed
+
+$ sudo dmesg -T | grep -i -E &#x27;out of memory|killed process&#x27;
+[Fri Dec 11 10:42:17 2026] Out of memory: Killed process 4821 (java) total-vm:9512340kB, anon-rss:7340032kB, file-rss:0kB, shmem-rss:0kB, UID:1000 pgtables:15020kB oom_score_adj:0
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Confirm with <code>sudo dmesg -T | grep -i -E 'out of memory|killed process'</code> or <code>journalctl -k | grep -i oom</code>. Then reduce the program's memory use (e.g. JVM <code>-Xmx</code>, Node <code>--max-old-space-size</code>, process data in chunks), add RAM or swap, or raise the memory limit of the container/systemd unit (<code>MemoryMax=</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When Linux can't satisfy a memory allocation and can't free enough memory (page cache, swap), the OOM killer picks a process, usually the one using the most memory, and sends it <code>SIGKILL</code>. A killed foreground command just prints <code>Killed</code>; the exit status is <code>128 + 9 = 137</code>:</p>
+<pre><code class="language-bash">./import-data; echo &quot;exit=$?&quot;
+# Killed
+# exit=137
+</code></pre>
+<p>Find the evidence in the kernel log:</p>
+<pre><code class="language-bash">sudo dmesg -T | grep -i -E 'out of memory|killed process|oom-kill'
+journalctl -k --since &quot;1 hour ago&quot; | grep -i oom
+</code></pre>
+<p>Two variants:</p>
+<ul>
+<li><code>Out of memory: Killed process ...</code>: the <strong>whole machine</strong> ran out of RAM and swap.</li>
+<li><code>Memory cgroup out of memory: Killed process ...</code>: a <strong>cgroup limit</strong> was hit (Docker/Kubernetes container limit, systemd <code>MemoryMax=</code>), even though the host may have free RAM.</li>
+</ul>
+<p><code>anon-rss</code> in the log line is roughly how much memory the process was using when it was killed.</p>
+<h2 id="fix-1-make-the-program-use-less-memory">Fix 1: make the program use less memory</h2>
+<p>Often the real fix. Common examples:</p>
+<ul>
+<li>Load data in chunks instead of all at once (stream files, paginate queries, <code>pandas.read_csv(..., chunksize=...)</code>).</li>
+<li>Cap runtimes that otherwise grow up to the machine size:</li>
+</ul>
+<pre><code class="language-bash">java -Xmx2g -jar app.jar
+node --max-old-space-size=2048 server.js
+</code></pre>
+<ul>
+<li>Reduce parallelism: fewer worker processes or threads, e.g. <code>make -j2</code> instead of <code>make -j$(nproc)</code> on small machines, or fewer gunicorn/PHP-FPM workers.</li>
+</ul>
+<p>Watch usage while reproducing:</p>
+<pre><code class="language-bash">free -h
+top -o %MEM          # or: htop
+</code></pre>
+<h2 id="fix-2-add-swap-small-vms">Fix 2: add swap (small VMs)</h2>
+<p>Many cloud VMs have no swap at all, so a short spike kills the process. Add a swap file:</p>
+<pre><code class="language-bash">sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+swapon --show
+</code></pre>
+<p>Swap prevents crashes from brief peaks but is slow; if the process constantly needs more than the RAM, add RAM or fix memory use.</p>
+<h2 id="fix-3-raise-the-container-or-service-limit">Fix 3: raise the container or service limit</h2>
+<p>If the log says <em>Memory cgroup out of memory</em>, the limit is the problem, not the host:</p>
+<pre><code class="language-bash">docker stats --no-stream            # current usage vs limit
+docker run -m 4g myimage            # raise the limit
+</code></pre>
+<p>For a systemd service:</p>
+<pre><code class="language-bash">systemctl show myapp -p MemoryMax
+sudo systemctl edit myapp           # add: [Service] MemoryMax=4G
+sudo systemctl restart myapp
+</code></pre>
+<p>For Kubernetes see <a href="/kubernetes/k8s-oomkilled/">OOMKilled</a>; for Docker exit code 137 see <a href="/docker/docker-container-exited-with-code-137/">container exited with code 137</a>.</p>
+<h2 id="fix-4-protect-important-processes">Fix 4: protect important processes</h2>
+<p>You can make a process less (or more) likely to be chosen. Values range from -1000 (never kill) to 1000:</p>
+<pre><code class="language-bash">echo -500 | sudo tee /proc/$(pgrep -o postgres)/oom_score_adj
+</code></pre>
+<p>For services, set <code>OOMScoreAdjust=-500</code> in the systemd unit. This only changes <em>who</em> gets killed; the system is still out of memory.</p>
+<h2 id="fix-5-find-a-memory-leak">Fix 5: find a memory leak</h2>
+<p>If memory grows steadily until the kill, it's a leak. Record usage over time (<code>ps -o pid,rss,cmd -p PID</code> in a loop, or your monitoring system) and use a language profiler (heap dumps for Java, <code>--inspect</code> heap snapshots for Node, <code>tracemalloc</code> for Python).</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-container-exited-with-code-137/">Container exited with code 137</a></li><li><a href="/kubernetes/k8s-oomkilled/">OOMKilled (exit code 137)</a></li><li><a href="/npm/node-javascript-heap-out-of-memory/">FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

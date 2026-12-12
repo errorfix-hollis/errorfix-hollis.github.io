@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>503 Service Unavailable — how to fix</title>
+<meta name="description" content="The server (or a proxy/load balancer in front of it) is up but can&#x27;t handle the request right now: the backend is down, overloaded, in maintenance, or has no healthy instances.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-503-service-unavailable/">
+<meta property="og:title" content="503 Service Unavailable — how to fix"><meta property="og:description" content="The server (or a proxy/load balancer in front of it) is up but can&#x27;t handle the request right now: the backend is down, overloaded, in maintenance, or has no healthy instances.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-503-service-unavailable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "503 Service Unavailable \u2014 how to fix", "description": "The server (or a proxy/load balancer in front of it) is up but can't handle the request right now: the backend is down, overloaded, in maintenance, or has no healthy instances.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/web/web-503-service-unavailable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "503 Service Unavailable", "item": "https://errorfix-hollis.github.io/web/web-503-service-unavailable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>503 Service Unavailable — how to fix</h1>
+<pre class="err"><code>HTTP/1.1 503 Service Unavailable
+503 Service Temporarily Unavailable
+no healthy upstream
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find which layer returns the 503: check the response headers (<code>curl -sI https://example.com</code>) and the proxy/load balancer logs. Then fix that layer: restart or scale the backend, fix failing health checks so targets are healthy, check Kubernetes Service endpoints with <code>kubectl get endpoints &lt;svc&gt;</code>, or raise nginx <code>limit_req</code>/<code>limit_conn</code> limits if they're rejecting traffic.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>503 means "temporarily can't serve". Unlike 502 (bad reply from upstream) or 504 (upstream too slow), a 503 is usually generated on purpose by something that knows the service isn't available: a load balancer with no healthy targets, a proxy whose rate limit was hit, an app server whose worker pool is full, or a maintenance page. Servers may send a <code>Retry-After</code> header saying when to try again. See the <a href="/tools/http-status-codes/">HTTP status codes reference</a>.</p>
+<p>As a <strong>visitor</strong>, all you can do is wait and retry. The rest of this page is for whoever runs the site.</p>
+<h2 id="step-1-find-who-sends-the-503">Step 1: find who sends the 503</h2>
+<pre><code class="language-bash">curl -sI https://example.com/ | head -20
+</code></pre>
+<p>The <code>Server</code> header and body text are clues: <code>no healthy upstream</code> is Envoy/Istio, <code>503 Service Temporarily Unavailable</code> with <code>nginx</code> is nginx itself, <code>awselb/2.0</code> is an AWS load balancer, Cloudflare and CDNs have their own branded pages. Then read that component's logs.</p>
+<h2 id="cause-1-no-healthy-backends-behind-the-load-balancer">Cause 1: no healthy backends behind the load balancer</h2>
+<p>The load balancer marks targets unhealthy when health checks fail, and returns 503 when none are left (for example an AWS ALB with no healthy registered targets).</p>
+<ul>
+<li>Check that the app is running and listening on the port the health check uses.</li>
+<li>Request the health check path yourself from inside the network: <code>curl -i http://10.0.1.5:8080/health</code>.</li>
+<li>Make sure the health endpoint returns 200 quickly and doesn't depend on slow external services.</li>
+</ul>
+<h2 id="cause-2-kubernetes-service-has-no-endpoints">Cause 2: Kubernetes Service has no endpoints</h2>
+<p>An ingress controller returns 503 when the Service has no ready Pods:</p>
+<pre><code class="language-bash">kubectl get endpoints myapp -n myns     # empty = no ready pods selected
+kubectl get pods -n myns -l app=myapp
+kubectl describe svc myapp -n myns
+</code></pre>
+<p>Typical reasons: the Service <code>selector</code> doesn't match the Pod labels, readiness probes fail, Pods are in <code>CrashLoopBackOff</code>, or the deployment is scaled to 0.</p>
+<h2 id="cause-3-nginx-rate-or-connection-limits">Cause 3: nginx rate or connection limits</h2>
+<p><code>limit_req</code> and <code>limit_conn</code> reject excess requests with 503 by default. The error log shows <code>limiting requests, excess: ...</code>. Raise the limits, add <code>burst</code>, or return 429 instead, which is clearer for clients:</p>
+<pre><code class="language-nginx">limit_req zone=api burst=20 nodelay;
+limit_req_status 429;
+limit_conn_status 429;
+</code></pre>
+<h2 id="cause-4-backend-overloaded-or-out-of-workers">Cause 4: backend overloaded or out of workers</h2>
+<p>App servers return 503 when their queue is full (PHP-FPM <code>max_children</code> reached, a thread pool exhausted, Gunicorn workers all busy behind a proxy that gives up). Check CPU/memory, the app server's own logs, and slow database queries. Scale horizontally, add workers if there's spare CPU and RAM, and fix slow endpoints.</p>
+<h2 id="cause-5-maintenance-mode-or-a-deploy-in-progress">Cause 5: maintenance mode or a deploy in progress</h2>
+<p>Frameworks have maintenance switches (<code>php artisan down</code> in Laravel returns 503 until <code>php artisan up</code>). WordPress shows "Briefly unavailable for scheduled maintenance" while a <code>.maintenance</code> file exists in the site root; delete it if an update crashed. Rolling deploys that stop all instances at once also cause short 503 bursts.</p>
+<h2 id="cause-6-the-service-crashed">Cause 6: the service crashed</h2>
+<p>On a plain server:</p>
+<pre><code class="language-bash">systemctl status myapp
+journalctl -u myapp -n 100
+</code></pre>
+<p>Fix the crash and set <code>Restart=on-failure</code> in the unit so it comes back automatically.</p>
+<h2 id="for-api-clients">For API clients</h2>
+<p>Treat 503 as retryable: retry with exponential backoff and honour <code>Retry-After</code> if present. Don't retry non-idempotent requests blindly.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li><li><a href="/web/web-nginx-502-bad-gateway/">502 Bad Gateway (nginx)</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li><li><a href="/web/web-curl-60-ssl-certificate-problem/">curl: (60) SSL certificate problem: unable to get local issuer certificate</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

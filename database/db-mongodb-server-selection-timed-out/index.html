@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MongoServerSelectionError: Server selection timed out after 30000 ms — how to fix</title>
+<meta name="description" content="The MongoDB driver couldn&#x27;t find a usable server within the timeout (30 s by default). With Atlas it&#x27;s almost always the IP Access List; otherwise it&#x27;s a wrong host/port, DNS failing on the mongodb+srv lookup, a firewall, or a replica set advertising hostnames your client can&#x27;t reach.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-server-selection-timed-out/">
+<meta property="og:title" content="MongoServerSelectionError: Server selection timed out after 30000 ms — how to fix"><meta property="og:description" content="The MongoDB driver couldn&#x27;t find a usable server within the timeout (30 s by default). With Atlas it&#x27;s almost always the IP Access List; otherwise it&#x27;s a wrong host/port, DNS failing on the mongodb+srv lookup, a firewall, or a replica set advertising hostnames your client can&#x27;t reach.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-server-selection-timed-out/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MongoServerSelectionError: Server selection timed out after 30000 ms \u2014 how to fix", "description": "The MongoDB driver couldn't find a usable server within the timeout (30 s by default). With Atlas it's almost always the IP Access List; otherwise it's a wrong host/port, DNS failing on the mongodb+srv lookup, a firewall, or a replica set advertising hostnames your client can't reach.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/database/db-mongodb-server-selection-timed-out/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "MongoServerSelectionError: Server selection timed out after 30000 ms", "item": "https://errorfix-hollis.github.io/database/db-mongodb-server-selection-timed-out/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>MongoServerSelectionError: Server selection timed out after 30000 ms — how to fix</h1>
+<pre class="err"><code>MongoServerSelectionError: Server selection timed out after 30000 ms
+MongooseServerSelectionError: Could not connect to any servers in your MongoDB Atlas cluster. One common reason is that you&#x27;re trying to access the database from an IP that isn&#x27;t whitelisted. Make sure your current IP address is on your Atlas cluster&#x27;s IP whitelist
+pymongo.errors.ServerSelectionTimeoutError: cluster0-shard-00-00.abcde.mongodb.net:27017: connection closed, Timeout: 30s
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Atlas: add your current IP under Network Access (or <code>0.0.0.0/0</code> temporarily to test). Then test the connection with <code>mongosh "&lt;your connection string&gt;"</code>. Local or Docker single-node replica set: add <code>directConnection=true</code> to the URI or fix the member hostnames. Use <code>127.0.0.1</code> instead of <code>localhost</code> if ECONNREFUSED ::1 shows up.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Before every operation, MongoDB drivers do <em>server selection</em>: they pick a reachable server of the right type (for example the primary for writes). If no such server is found within <code>serverSelectionTimeoutMS</code> (30 seconds by default), you get this error. The timeout itself isn't the problem. Something prevents the driver from reaching any suitable server.</p>
+<p>The detailed reason is usually inside the error. Print the whole error object (in Node, <code>err.reason</code>, which lists each server and its last error).</p>
+<h2 id="cause-1-your-ip-isnt-on-the-atlas-ip-access-list">Cause 1: your IP isn't on the Atlas IP Access List</h2>
+<p>Atlas refuses connections from IPs not listed under <strong>Security → Network Access</strong>. Your home IP changes, a new office/VPN/cloud host has a different IP, so it "suddenly" stops working.</p>
+<p><strong>Fix:</strong> in Atlas, open <em>Network Access → Add IP Address → Add Current IP Address</em>. For servers, add the server's public egress IP (for PaaS hosts, see their docs for static outbound IPs). <code>0.0.0.0/0</code> allows everyone and is fine for a quick test, but restrict it again afterwards.</p>
+<p>Changes take a minute or two to apply.</p>
+<h2 id="cause-2-wrong-connection-string-or-credentials">Cause 2: wrong connection string or credentials</h2>
+<p>Copy the string again from <em>Database → Connect → Drivers</em> and test it outside your app:</p>
+<pre><code class="language-bash">mongosh &quot;mongodb+srv://user:PASSWORD@cluster0.abcde.mongodb.net/mydb&quot;
+</code></pre>
+<p>Special characters in the password (<code>@</code>, <code>:</code>, <code>/</code>, <code>%</code>) must be percent-encoded. The <a href="/tools/url-encode-decode/">URL encoder</a> does that. Authentication failures normally have their own error (see <a href="/database/db-mongodb-bad-auth-authentication-failed/">bad auth</a>), but some drivers only show the selection timeout.</p>
+<h2 id="cause-3-dns-cant-resolve-the-mongodbsrv-record">Cause 3: DNS can't resolve the mongodb+srv record</h2>
+<p><code>mongodb+srv://</code> needs DNS SRV and TXT lookups. Some routers, corporate DNS servers and VPNs don't answer them, and you see <code>querySrv ECONNREFUSED</code> or <code>querySrv ETIMEOUT</code> before the timeout.</p>
+<pre><code class="language-bash">nslookup -type=SRV _mongodb._tcp.cluster0.abcde.mongodb.net
+</code></pre>
+<p><strong>Fix:</strong> use a public DNS resolver on the machine, or use the standard (non-SRV) connection string Atlas offers for older drivers, which lists the hosts directly.</p>
+<h2 id="cause-4-firewall-or-network-blocks-port-27017">Cause 4: firewall or network blocks port 27017</h2>
+<p>Many corporate and school networks block outbound 27017. Test from the same machine:</p>
+<pre><code class="language-bash">nc -vz cluster0-shard-00-00.abcde.mongodb.net 27017
+</code></pre>
+<p>If it times out, try another network (phone hotspot) to confirm, then ask for the port to be opened.</p>
+<h2 id="cause-5-local-replica-set-with-unreachable-member-names">Cause 5: local replica set with unreachable member names</h2>
+<p>A replica set (including a single-node one in Docker) tells the driver its members' hostnames from its config. If that says <code>mongo1:27017</code> or a container ID, a client on the host can't resolve it, even though the initial connection worked.</p>
+<p><strong>Fix:</strong> connect straight to the one node:</p>
+<pre><code class="language-text">mongodb://127.0.0.1:27017/mydb?directConnection=true
+</code></pre>
+<p>Or configure the replica set with hostnames the clients can resolve (<code>rs.conf()</code> shows them).</p>
+<h2 id="cause-6-localhost-resolves-to-1">Cause 6: localhost resolves to ::1</h2>
+<p>Node 17+ may resolve <code>localhost</code> to IPv6 <code>::1</code> while mongod listens only on <code>127.0.0.1</code>, which gives <code>ECONNREFUSED ::1:27017</code> inside the selection error. Use <code>mongodb://127.0.0.1:27017</code>. See <a href="/database/db-mongodb-connect-econnrefused-27017/">connect ECONNREFUSED 27017</a>.</p>
+<h2 id="fail-faster-while-debugging">Fail faster while debugging</h2>
+<pre><code class="language-js">await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+</code></pre>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-cant-connect-to-local-mysql-server-through-socket/">ERROR 2002 (HY000): Can&#x27;t connect to local MySQL server through socket &#x27;/var/run/mysqld/mysqld.sock&#x27; (2)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

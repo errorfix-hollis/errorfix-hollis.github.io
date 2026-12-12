@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E11000 duplicate key error collection — how to fix</title>
+<meta name="description" content="An insert or update would create a second document with the same value in a field that has a unique index. The message names the collection, the index and the duplicate value.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-e11000-duplicate-key-error-collection/">
+<meta property="og:title" content="E11000 duplicate key error collection — how to fix"><meta property="og:description" content="An insert or update would create a second document with the same value in a field that has a unique index. The message names the collection, the index and the duplicate value.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-e11000-duplicate-key-error-collection/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "E11000 duplicate key error collection \u2014 how to fix", "description": "An insert or update would create a second document with the same value in a field that has a unique index. The message names the collection, the index and the duplicate value.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/database/db-mongodb-e11000-duplicate-key-error-collection/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "E11000 duplicate key error collection", "item": "https://errorfix-hollis.github.io/database/db-mongodb-e11000-duplicate-key-error-collection/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>E11000 duplicate key error collection — how to fix</h1>
+<pre class="err"><code>MongoServerError: E11000 duplicate key error collection: test.users index: email_1 dup key: { email: &quot;ada@example.com&quot; }
+MongoServerError: E11000 duplicate key error collection: test.users index: username_1 dup key: { username: null }
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the <code>index:</code> and <code>dup key:</code> parts. If the value really exists, update instead of insert (or use an upsert). If the dup key is <code>null</code>, documents are missing that field: drop the stale index with <code>db.users.dropIndex("username_1")</code> or recreate it with a <code>partialFilterExpression</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The collection has a unique index (every collection has one on <code>_id</code>), and the write would produce a second document with the same indexed value. The error tells you exactly where:</p>
+<ul>
+<li><code>collection: test.users</code> - database <code>test</code>, collection <code>users</code></li>
+<li><code>index: email_1</code> - the unique index that blocked the write</li>
+<li><code>dup key: { email: "ada@example.com" }</code> - the conflicting value</li>
+</ul>
+<p>List the indexes to see what is unique:</p>
+<pre><code class="language-js">db.users.getIndexes()
+</code></pre>
+<h2 id="cause-1-the-value-really-already-exists">Cause 1: the value really already exists</h2>
+<pre><code class="language-js">db.users.findOne({ email: &quot;ada@example.com&quot; })
+</code></pre>
+<p>If you meant "create or update", use an upsert:</p>
+<pre><code class="language-js">db.users.updateOne(
+  { email: &quot;ada@example.com&quot; },
+  { $set: { name: &quot;Ada&quot; } },
+  { upsert: true }
+)
+</code></pre>
+<p>In application code, catch the error (<code>err.code === 11000</code>) and return a friendly "already registered" message instead of a 500. Two concurrent upserts on the same key can still race; retry once on 11000.</p>
+<h2 id="cause-2-dup-key-field-null-missing-fields">Cause 2: <code>dup key: { field: null }</code> - missing fields</h2>
+<p>A normal unique index treats a missing field as <code>null</code>, so only one document may lack it. The second document without <code>username</code> fails.</p>
+<p>This often comes from a <strong>stale index</strong>: you once had a <code>username</code> field with <code>unique: true</code>, removed it from your schema, but the index is still in the database.</p>
+<pre><code class="language-js">db.users.dropIndex(&quot;username_1&quot;)
+</code></pre>
+<p>If the field is optional but must be unique when present, use a partial index:</p>
+<pre><code class="language-js">db.users.createIndex(
+  { username: 1 },
+  { unique: true, partialFilterExpression: { username: { $type: &quot;string&quot; } } }
+)
+</code></pre>
+<h2 id="cause-3-duplicate-_id">Cause 3: duplicate <code>_id</code></h2>
+<p><code>index: _id_</code> means you are inserting a document with an <code>_id</code> that already exists, often by reusing the same object in a loop (the driver adds <code>_id</code> to the object on the first insert):</p>
+<pre><code class="language-js">for (const name of names) {
+  await col.insertOne({ name });   // new object each time - fine
+}
+</code></pre>
+<p>Don't insert the same JavaScript object twice, and don't copy <code>_id</code> when cloning documents.</p>
+<h2 id="cause-4-mongoose-unique-true">Cause 4: Mongoose <code>unique: true</code></h2>
+<p>In Mongoose, <code>unique</code> is not a validator; it only asks Mongoose to build a unique index. Consequences:</p>
+<ul>
+<li>Adding <code>unique: true</code> to a field with existing duplicates fails to build the index (and errors with E11000). Clean up duplicates first.</li>
+<li>Removing <code>unique: true</code> does not drop the index. Drop it manually (Cause 2).</li>
+</ul>
+<p>Find duplicates before creating the index:</p>
+<pre><code class="language-js">db.users.aggregate([
+  { $group: { _id: &quot;$email&quot;, n: { $sum: 1 }, ids: { $push: &quot;$_id&quot; } } },
+  { $match: { n: { $gt: 1 } } }
+])
+</code></pre>
+<h2 id="cause-5-bulk-inserts">Cause 5: bulk inserts</h2>
+<p><code>insertMany</code> stops at the first duplicate by default. To insert everything else and skip duplicates, pass <code>{ ordered: false }</code> and handle the error that lists the failed documents.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mysql-error-1062-duplicate-entry/">ERROR 1062 (23000): Duplicate entry &#x27;1&#x27; for key &#x27;PRIMARY&#x27;</a></li><li><a href="/database/db-postgres-duplicate-key-value-violates-unique-constraint/">ERROR: duplicate key value violates unique constraint</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li><li><a href="/database/db-mongodb-server-selection-timed-out/">MongoServerSelectionError: Server selection timed out after 30000 ms</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>package X is not in std (Go) — how to fix</title>
+<meta name="description" content="Go treated an import path as a standard library package and didn&#x27;t find it in GOROOT. Either the package is newer than your Go toolchain (slices, maps, log/slog...), or a local import path doesn&#x27;t start with your module path.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-package-is-not-in-std/">
+<meta property="og:title" content="package X is not in std (Go) — how to fix"><meta property="og:description" content="Go treated an import path as a standard library package and didn&#x27;t find it in GOROOT. Either the package is newer than your Go toolchain (slices, maps, log/slog...), or a local import path doesn&#x27;t start with your module path.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-package-is-not-in-std/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "package X is not in std (Go) \u2014 how to fix", "description": "Go treated an import path as a standard library package and didn't find it in GOROOT. Either the package is newer than your Go toolchain (slices, maps, log/slog...), or a local import path doesn't start with your module path.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/go/go-package-is-not-in-std/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "package X is not in std", "item": "https://errorfix-hollis.github.io/go/go-package-is-not-in-std/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>package X is not in std (Go) — how to fix</h1>
+<pre class="err"><code>main.go:5:2: package slices is not in GOROOT (/usr/lib/go-1.19/src/slices)
+main.go:6:2: package myapp/internal/config is not in std (/usr/local/go/src/myapp/internal/config)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check <code>go version</code>: <code>slices</code>, <code>maps</code>, <code>cmp</code> and <code>log/slog</code> need Go 1.21+, so upgrade Go. For your own packages, import them with the full module path from go.mod (e.g. <code>example.com/myapp/internal/config</code>), and make sure you're inside a module (<code>go mod init example.com/myapp</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>An import path whose first element has no dot (<code>fmt</code>, <code>slices</code>, <code>myapp/config</code>) is looked up in the standard library. If no such directory exists under <code>$GOROOT/src</code>, Go reports <code>is not in std</code> (older versions say <code>is not in GOROOT</code>). The path in parentheses shows exactly where it looked.</p>
+<p>Two very different situations produce it.</p>
+<h2 id="cause-1-the-std-package-is-newer-than-your-go">Cause 1: the std package is newer than your Go</h2>
+<p>Standard library packages are added in specific releases. With an older toolchain they simply don't exist:</p>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Added in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>slices</code>, <code>maps</code>, <code>cmp</code>, <code>log/slog</code></td>
+<td>Go 1.21</td>
+</tr>
+<tr>
+<td><code>math/rand/v2</code></td>
+<td>Go 1.22</td>
+</tr>
+<tr>
+<td><code>iter</code>, <code>unique</code></td>
+<td>Go 1.23</td>
+</tr>
+</tbody>
+</table>
+<p>Check the version that's actually running:</p>
+<pre><code class="language-bash">go version
+which -a go
+go env GOROOT
+</code></pre>
+<p>Distro packages are often old (the <code>/usr/lib/go-1.19</code> path above is an Ubuntu package). Install a current release from go.dev/dl, or let the toolchain switch automatically by requiring a newer version in <code>go.mod</code>, which works with Go 1.21+:</p>
+<pre><code class="language-bash">go get go@1.23
+</code></pre>
+<p>For code that must still build on old Go, use <code>golang.org/x/exp/slices</code> / <code>golang.org/x/exp/maps</code> instead.</p>
+<p>Also check your editor: VS Code and GoLand may use a different Go binary than your terminal.</p>
+<h2 id="cause-2-local-import-without-the-module-path">Cause 2: local import without the module path</h2>
+<p>In module mode, your own packages are imported with the module path from <code>go.mod</code> as prefix:</p>
+<pre><code>// go.mod
+module example.com/myapp
+</code></pre>
+<pre><code class="language-go">import &quot;myapp/internal/config&quot;                 // wrong: looked up in std
+import &quot;example.com/myapp/internal/config&quot;     // right
+</code></pre>
+<p>If your <code>go.mod</code> really says <code>module myapp</code>, then <code>myapp/internal/config</code> is correct and the problem is that Go isn't using that <code>go.mod</code> (see Cause 3). Module paths without a dot work locally, but a dotted path (e.g. <code>github.com/you/myapp</code>) avoids confusion with std.</p>
+<h2 id="cause-3-not-inside-a-module-or-go111moduleoff">Cause 3: not inside a module (or GO111MODULE=off)</h2>
+<p>If there's no <code>go.mod</code> in the current directory or any parent, or modules are turned off, Go falls back to GOPATH/std lookups:</p>
+<pre><code class="language-bash">go env GOMOD          # empty or /dev/null = no module found
+go env GO111MODULE    # should be empty or &quot;on&quot;
+</code></pre>
+<p>Fix:</p>
+<pre><code class="language-bash">go mod init example.com/myapp
+go mod tidy
+go env -u GO111MODULE     # if it was set to off
+</code></pre>
+<p>Run <code>go build ./...</code> from the directory containing <code>go.mod</code> (or use a <code>go.work</code> file for multi-module setups).</p>
+<h2 id="cause-4-typo-in-a-std-import">Cause 4: typo in a std import</h2>
+<p><code>import "string"</code> (instead of <code>strings</code>) or <code>"encoding/Json"</code> gives the same message. Import paths are case-sensitive. Let <code>goimports</code> or your editor manage imports to avoid this.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li><li><a href="/go/go-module-requires-go-running-go/">go: go.mod requires go &gt;= 1.xx (running go 1.yy; GOTOOLCHAIN=local)</a></li><li><a href="/go/go-no-required-module-provides-package/">no required module provides package</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-use-as-value-in-assignment/">cannot use x (variable of type T) as U value in assignment</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

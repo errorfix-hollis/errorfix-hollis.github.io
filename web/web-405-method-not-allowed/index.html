@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>405 Method Not Allowed — how to fix</title>
+<meta name="description" content="The server found the URL but doesn&#x27;t accept the HTTP method you used on it, e.g. a POST to a route that only handles GET, or a POST to a static file.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-405-method-not-allowed/">
+<meta property="og:title" content="405 Method Not Allowed — how to fix"><meta property="og:description" content="The server found the URL but doesn&#x27;t accept the HTTP method you used on it, e.g. a POST to a route that only handles GET, or a POST to a static file.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-405-method-not-allowed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "405 Method Not Allowed \u2014 how to fix", "description": "The server found the URL but doesn't accept the HTTP method you used on it, e.g. a POST to a route that only handles GET, or a POST to a static file.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/web/web-405-method-not-allowed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "405 Method Not Allowed", "item": "https://errorfix-hollis.github.io/web/web-405-method-not-allowed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>405 Method Not Allowed — how to fix</h1>
+<pre class="err"><code>HTTP/1.1 405 Method Not Allowed
+Allow: GET, HEAD
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check which methods the endpoint accepts (the <code>Allow</code> response header lists them: <code>curl -i -X OPTIONS https://host/path</code>). Then either send the right method or register the method on the server route (<code>@app.route('/x', methods=['GET','POST'])</code>, <code>app.post(...)</code>, <code>@PostMapping</code>). Watch for redirects turning POST into GET and for a missing or extra trailing slash.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>405</code> means the path exists but the method is not supported for it. It differs from <code>404</code> (no such path) and <code>403</code> (allowed method, but you may not). Per the HTTP spec the server must send an <code>Allow</code> header listing the methods it does accept, so look at it first:</p>
+<pre><code class="language-bash">curl -i -X POST https://example.com/api/items
+curl -i -X OPTIONS https://example.com/api/items
+</code></pre>
+<p>See the <a href="/tools/http-status-codes/">HTTP status codes reference</a> for how 405 relates to 404, 403 and 501.</p>
+<h2 id="cause-1-the-route-doesnt-register-that-method">Cause 1: the route doesn't register that method</h2>
+<p>Most frameworks only accept the methods you declare.</p>
+<p>Flask (default is GET only):</p>
+<pre><code class="language-python">@app.route(&quot;/items&quot;, methods=[&quot;GET&quot;, &quot;POST&quot;])
+def items(): ...
+</code></pre>
+<p>Express:</p>
+<pre><code class="language-js">app.get(&quot;/items&quot;, list);
+app.post(&quot;/items&quot;, create);   // without this, POST /items is not handled
+</code></pre>
+<p>Express itself answers an unmatched method with 404, but routers and frameworks built on it may return 405.</p>
+<p>Spring:</p>
+<pre><code class="language-java">@PostMapping(&quot;/items&quot;)
+public Item create(@RequestBody Item item) { ... }
+</code></pre>
+<p>Django class-based views return 405 for any method without a matching handler method (<code>def post(self, request)</code>), and <code>@require_POST</code> / <code>@require_http_methods</code> restrict them explicitly.</p>
+<h2 id="cause-2-post-to-a-static-file-or-directory">Cause 2: POST to a static file or directory</h2>
+<p>Web servers serve static files with GET/HEAD only. nginx answers <code>405 Not Allowed</code> when you POST to a static <code>.html</code> file, which happens when a form's <code>action</code> points at a page rather than at your backend. Point the form at the API route, and in nginx proxy that path to the app:</p>
+<pre><code class="language-nginx">location /api/ {
+    proxy_pass http://127.0.0.1:3000;
+}
+</code></pre>
+<h2 id="cause-3-a-redirect-changed-the-method">Cause 3: a redirect changed the method</h2>
+<p>If <code>/items</code> redirects to <code>/items/</code> (or HTTP to HTTPS) with <code>301</code> or <code>302</code>, most clients repeat the request as GET, and the body is lost. The final URL may then reject GET, or a GET-only route gets what should have been a POST. Check with:</p>
+<pre><code class="language-bash">curl -i -X POST http://example.com/items
+</code></pre>
+<p>If you see <code>Location:</code>, call the final URL directly (matching trailing slash, <code>https://</code>). Servers that must redirect a POST should use <code>307</code> or <code>308</code>, which keep the method.</p>
+<h2 id="cause-4-the-form-or-client-sends-the-wrong-method">Cause 4: the form or client sends the wrong method</h2>
+<p>HTML forms only send GET or POST; <code>&lt;form method="PUT"&gt;</code> silently becomes GET. Use <code>fetch</code>:</p>
+<pre><code class="language-js">await fetch(&quot;/items/42&quot;, {
+  method: &quot;PUT&quot;,
+  headers: { &quot;Content-Type&quot;: &quot;application/json&quot; },
+  body: JSON.stringify(data),
+});
+</code></pre>
+<p>Frameworks like Rails and Laravel simulate PUT/DELETE in forms with a hidden <code>_method</code> field, which must be present.</p>
+<h2 id="cause-5-cors-preflight-options-not-handled">Cause 5: CORS preflight (OPTIONS) not handled</h2>
+<p>For cross-origin requests with JSON bodies or custom headers, the browser first sends <code>OPTIONS</code>. If the server has no handler for it, the preflight gets 405 and the browser reports a CORS error. Enable CORS middleware on the server (e.g. <code>cors()</code> in Express, <code>flask-cors</code>, <code>@CrossOrigin</code> in Spring), which answers OPTIONS.</p>
+<h2 id="cause-6-iis-webdav-blocking-putdelete">Cause 6: IIS WebDAV blocking PUT/DELETE</h2>
+<p>On IIS, the WebDAV module can intercept PUT and DELETE before they reach ASP.NET and return 405. If you don't use WebDAV, remove the <code>WebDAVModule</code> module and <code>WebDAV</code> handler in <code>web.config</code>.</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-spring-request-method-post-not-supported/">Request method &#x27;POST&#x27; is not supported</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li><li><a href="/web/web-nginx-403-forbidden/">403 Forbidden nginx</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

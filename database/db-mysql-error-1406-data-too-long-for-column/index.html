@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1406 (22001): Data too long for column (MySQL) — how to fix</title>
+<meta name="description" content="You tried to store a value longer than the column allows, and MySQL is in strict mode, so it rejects the row instead of truncating it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1406-data-too-long-for-column/">
+<meta property="og:title" content="ERROR 1406 (22001): Data too long for column (MySQL) — how to fix"><meta property="og:description" content="You tried to store a value longer than the column allows, and MySQL is in strict mode, so it rejects the row instead of truncating it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1406-data-too-long-for-column/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1406 (22001): Data too long for column (MySQL) \u2014 how to fix", "description": "You tried to store a value longer than the column allows, and MySQL is in strict mode, so it rejects the row instead of truncating it.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1406-data-too-long-for-column/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1406 (22001): Data too long for column", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1406-data-too-long-for-column/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1406 (22001): Data too long for column (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1406 (22001): Data too long for column &#x27;title&#x27; at row 1
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the column with <code>SHOW CREATE TABLE t;</code> then widen it: <code>ALTER TABLE t MODIFY title VARCHAR(500) NOT NULL;</code> (or <code>TEXT</code> for long content). Keep strict mode on; validate or trim the value in your app if a hard limit is intended.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The value for the named column doesn't fit its declared type: a string longer than <code>VARCHAR(n)</code> / <code>CHAR(n)</code>, a blob bigger than <code>BLOB</code>, or text over <code>TEXT</code>'s 65,535-byte limit. With <code>STRICT_TRANS_TABLES</code> or <code>STRICT_ALL_TABLES</code> in <code>sql_mode</code> (the default in modern MySQL), the statement fails with 1406. Without strict mode MySQL silently cuts the value and only raises warning 1265 <code>Data truncated</code>.</p>
+<p>The Postgres equivalent is <code>value too long for type character varying(n)</code>.</p>
+<h2 id="find-the-limit-and-the-culprit">Find the limit and the culprit</h2>
+<pre><code class="language-sql">SHOW CREATE TABLE posts\G
+SELECT @@sql_mode;
+</code></pre>
+<p>Then measure what you're inserting. <code>VARCHAR(n)</code> counts <strong>characters</strong>; <code>TEXT</code>/<code>BLOB</code> limits are in <strong>bytes</strong>:</p>
+<pre><code class="language-sql">SELECT CHAR_LENGTH('your value'), LENGTH('your value');   -- characters, bytes
+</code></pre>
+<h2 id="fix-1-widen-the-column">Fix 1: widen the column</h2>
+<pre><code class="language-sql">ALTER TABLE posts MODIFY title VARCHAR(500) NOT NULL;
+</code></pre>
+<p>Repeat the existing attributes (<code>NOT NULL</code>, <code>DEFAULT</code>, <code>COMMENT</code>, charset) in <code>MODIFY</code>, otherwise they're dropped. For free-form content switch type:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Max size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TEXT</code></td>
+<td>65,535 bytes</td>
+</tr>
+<tr>
+<td><code>MEDIUMTEXT</code></td>
+<td>16 MB</td>
+</tr>
+<tr>
+<td><code>LONGTEXT</code></td>
+<td>4 GB</td>
+</tr>
+</tbody>
+</table>
+<p>A big <code>ALTER</code> on a large table rewrites it; schedule it or use an online schema change tool.</p>
+<h2 id="fix-2-the-limit-is-intentional-validate-in-the-app">Fix 2: the limit is intentional, validate in the app</h2>
+<p>If <code>username VARCHAR(30)</code> is a business rule, check length before inserting and return a proper validation error instead of letting the database throw. Or trim deliberately:</p>
+<pre><code class="language-sql">INSERT INTO posts (title) VALUES (LEFT(?, 255));
+</code></pre>
+<h2 id="cause-multi-byte-characters-in-text-columns">Cause: multi-byte characters in TEXT columns</h2>
+<p>Emoji and many non-Latin characters take up to 4 bytes in <code>utf8mb4</code>. A <code>TEXT</code> column holds 65,535 bytes, which may be far fewer characters than you expect. Use <code>MEDIUMTEXT</code> if you store long multilingual content.</p>
+<h2 id="cause-orm-model-and-database-out-of-sync">Cause: ORM model and database out of sync</h2>
+<p>The model says <code>max_length=255</code> but an old migration created <code>VARCHAR(100)</code>, or the reverse. Compare the model with <code>SHOW CREATE TABLE</code> and generate a migration (Django <code>makemigrations</code>, Rails <code>change_column</code>, Laravel <code>-&gt;change()</code>, Prisma <code>@db.VarChar(500)</code> then <code>prisma migrate dev</code>).</p>
+<h2 id="cause-wrong-data-in-the-column">Cause: wrong data in the column</h2>
+<p>Sometimes the length is fine and the value is wrong: a whole JSON blob, a base64 image or an HTML page ending up in a <code>name</code> field because of a mapping bug. Log the value before blaming the schema.</p>
+<h2 id="cause-enum-set-and-numeric-columns">Cause: ENUM, SET and numeric columns</h2>
+<p>For an <code>ENUM</code> column, a value not in the list gives <code>1265 Data truncated for column</code> in strict mode, not 1406. For numeric types out of range the error is <code>1264 Out of range value</code>. Check <code>SHOW CREATE TABLE</code> for the column type.</p>
+<h2 id="dont-just-turn-off-strict-mode">Don't just turn off strict mode</h2>
+<p><code>SET GLOBAL sql_mode = ''</code> makes the error disappear, but MySQL then stores truncated data without telling your app. Fix the column size or the input instead.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1062-duplicate-entry/">ERROR 1062 (23000): Duplicate entry &#x27;1&#x27; for key &#x27;PRIMARY&#x27;</a></li><li><a href="/database/db-mysql-error-1366-incorrect-string-value/">ERROR 1366 (HY000): Incorrect string value</a></li><li><a href="/database/db-postgres-value-too-long-for-type-character-varying/">ERROR: value too long for type character varying(255)</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

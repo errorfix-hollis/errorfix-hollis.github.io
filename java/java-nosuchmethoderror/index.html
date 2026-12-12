@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.lang.NoSuchMethodError — how to fix</title>
+<meta name="description" content="Your code was compiled against one version of a class, but at runtime a different version without that method (or with a different signature) was loaded. It&#x27;s almost always a dependency version conflict or a stale build.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-nosuchmethoderror/">
+<meta property="og:title" content="java.lang.NoSuchMethodError — how to fix"><meta property="og:description" content="Your code was compiled against one version of a class, but at runtime a different version without that method (or with a different signature) was loaded. It&#x27;s almost always a dependency version conflict or a stale build.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-nosuchmethoderror/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.lang.NoSuchMethodError \u2014 how to fix", "description": "Your code was compiled against one version of a class, but at runtime a different version without that method (or with a different signature) was loaded. It's almost always a dependency version conflict or a stale build.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/java/java-nosuchmethoderror/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.lang.NoSuchMethodError", "item": "https://errorfix-hollis.github.io/java/java-nosuchmethoderror/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.lang.NoSuchMethodError — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.lang.NoSuchMethodError: &#x27;com.google.common.collect.ImmutableList com.google.common.collect.ImmutableList.toImmutableList()&#x27;
+	at com.example.App.run(App.java:42)
+	at com.example.App.main(App.java:12)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find which versions are in play: <code>mvn dependency:tree -Dverbose -Dincludes=&lt;groupId&gt;</code> or <code>./gradlew dependencyInsight --dependency &lt;name&gt; --configuration runtimeClasspath</code>. Force one compatible version (dependencyManagement / Gradle constraints), then do a clean build: <code>mvn clean package</code> / <code>./gradlew clean build</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The compiler checked that the method exists in the class version on your <strong>compile</strong> classpath. At runtime the JVM loaded the class from somewhere else, and that version doesn't have a method with that exact name, parameter types and return type. The message names the missing method and its signature; the class it belongs to tells you which library to investigate.</p>
+<p>It's an <code>Error</code>, not an <code>Exception</code>: it means the build is inconsistent, so don't catch it.</p>
+<h2 id="cause-1-two-versions-of-a-library-on-the-classpath">Cause 1: two versions of a library on the classpath</h2>
+<p>Library A needs <code>guava:32</code>, library B pulls in <code>guava:19</code>, and the build tool picks one. Code compiled for the newer API then fails on the older one.</p>
+<p><strong>Maven:</strong></p>
+<pre><code class="language-bash">mvn dependency:tree -Dverbose -Dincludes=com.google.guava
+</code></pre>
+<p>Then pin the version:</p>
+<pre><code class="language-xml">&lt;dependencyManagement&gt;
+  &lt;dependencies&gt;
+    &lt;dependency&gt;
+      &lt;groupId&gt;com.google.guava&lt;/groupId&gt;
+      &lt;artifactId&gt;guava&lt;/artifactId&gt;
+      &lt;version&gt;33.0.0-jre&lt;/version&gt;
+    &lt;/dependency&gt;
+  &lt;/dependencies&gt;
+&lt;/dependencyManagement&gt;
+</code></pre>
+<p>or add an <code>&lt;exclusions&gt;</code> block on the dependency that drags in the old one.</p>
+<p><strong>Gradle:</strong></p>
+<pre><code class="language-bash">./gradlew dependencyInsight --dependency guava --configuration runtimeClasspath
+</code></pre>
+<pre><code class="language-kotlin">dependencies {
+    constraints {
+        implementation(&quot;com.google.guava:guava:33.0.0-jre&quot;)
+    }
+}
+</code></pre>
+<p>Choose a version that satisfies all users of the library; check the libraries' release notes.</p>
+<h2 id="cause-2-spring-boot-framework-version-mismatch">Cause 2: Spring Boot / framework version mismatch</h2>
+<p>Mixing a Spring Boot version with modules from another release (e.g. a <code>spring-data</code> or <code>spring-cloud</code> version meant for a different Boot line, or Hibernate overridden by hand) is a classic source. Let the Boot BOM manage versions: remove explicit versions from starters, and use the Spring Cloud release train that matches your Boot version.</p>
+<h2 id="cause-3-stale-build-output">Cause 3: stale build output</h2>
+<p>Old <code>.class</code> files or an outdated module jar can survive incremental builds, especially in multi-module projects and IDEs:</p>
+<pre><code class="language-bash">mvn clean install          # or
+./gradlew clean build
+</code></pre>
+<p>In IntelliJ, <strong>Build → Rebuild Project</strong>; check that the IDE and the command line use the same build.</p>
+<h2 id="cause-4-compiled-for-a-newer-jdk-api-run-on-an-older-jdk">Cause 4: compiled for a newer JDK API, run on an older JDK</h2>
+<pre><code>java.lang.NoSuchMethodError: java.nio.ByteBuffer.flip()Ljava/nio/ByteBuffer;
+</code></pre>
+<p>Compiling with JDK 9+ using <code>-source 8 -target 8</code> links against the newer JDK's method signatures, which don't exist on Java 8. Compile with <code>--release 8</code> instead (Maven: <code>&lt;maven.compiler.release&gt;8&lt;/maven.compiler.release&gt;</code>), which checks against the real Java 8 API.</p>
+<h2 id="cause-5-the-server-provides-its-own-copy">Cause 5: the server provides its own copy</h2>
+<p>Application servers (Tomcat <code>lib/</code>, WildFly modules), Spark/Hadoop clusters and plugin hosts put their own jars on the classpath, which can win over yours. Remove the duplicate from your artifact, mark it <code>provided</code> if the container supplies a compatible version, or shade/relocate your copy.</p>
+<h2 id="find-where-the-class-really-came-from">Find where the class really came from</h2>
+<p>Run with class-loading logging:</p>
+<pre><code class="language-bash">java -verbose:class -jar app.jar | grep ImmutableList
+</code></pre>
+<p>or print it in code:</p>
+<pre><code class="language-java">System.out.println(com.google.common.collect.ImmutableList.class
+    .getProtectionDomain().getCodeSource().getLocation());
+</code></pre>
+<p>That path shows the exact jar that's winning.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-classnotfoundexception-com-mysql-cj-jdbc-driver/">java.lang.ClassNotFoundException: com.mysql.cj.jdbc.Driver</a></li><li><a href="/java/java-noclassdeffounderror/">java.lang.NoClassDefFoundError</a></li><li><a href="/java/java-unsupportedclassversionerror/">java.lang.UnsupportedClassVersionError: has been compiled by a more recent version of the Java Runtime</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

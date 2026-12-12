@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sign_and_send_pubkey: signing failed: agent refused operation (SSH) — how to fix</title>
+<meta name="description" content="ssh asked the running SSH agent to sign the login with your key, and the agent said no. Usually the key file has wrong permissions, the agent (often GNOME Keyring or gpg-agent) couldn&#x27;t show a passphrase or confirmation prompt, or a hardware key wasn&#x27;t touched.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-agent-refused-operation/">
+<meta property="og:title" content="sign_and_send_pubkey: signing failed: agent refused operation (SSH) — how to fix"><meta property="og:description" content="ssh asked the running SSH agent to sign the login with your key, and the agent said no. Usually the key file has wrong permissions, the agent (often GNOME Keyring or gpg-agent) couldn&#x27;t show a passphrase or confirmation prompt, or a hardware key wasn&#x27;t touched.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-agent-refused-operation/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "sign_and_send_pubkey: signing failed: agent refused operation (SSH) \u2014 how to fix", "description": "ssh asked the running SSH agent to sign the login with your key, and the agent said no. Usually the key file has wrong permissions, the agent (often GNOME Keyring or gpg-agent) couldn't show a passphrase or confirmation prompt, or a hardware key wasn't touched.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/ssh/ssh-agent-refused-operation/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "sign_and_send_pubkey: signing failed: agent refused operation", "item": "https://errorfix-hollis.github.io/ssh/ssh-agent-refused-operation/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>sign_and_send_pubkey: signing failed: agent refused operation (SSH) — how to fix</h1>
+<pre class="err"><code>sign_and_send_pubkey: signing failed for ED25519 &quot;/home/me/.ssh/id_ed25519&quot; from agent: agent refused operation
+git@github.com: Permission denied (publickey).
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Fix key permissions: <code>chmod 600 ~/.ssh/id_ed25519</code> and <code>chmod 700 ~/.ssh</code>. Then reload the key into the agent: <code>ssh-add -D &amp;&amp; ssh-add ~/.ssh/id_ed25519</code>. With gpg-agent run <code>gpg-connect-agent updatestartuptty /bye</code>. Test with <code>ssh -T git@github.com</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When an SSH agent is running (<code>SSH_AUTH_SOCK</code> is set), ssh doesn't read your private key itself. It asks the agent to sign the login. If the agent refuses, ssh falls back to the other methods and usually ends with <code>Permission denied (publickey)</code>.</p>
+<p>See which agent you're talking to and which keys it holds:</p>
+<pre><code class="language-bash">echo &quot;$SSH_AUTH_SOCK&quot;
+ssh-add -l
+</code></pre>
+<p>A socket under <code>/run/user/&lt;uid&gt;/keyring/</code> belongs to GNOME Keyring, one under <code>/run/user/&lt;uid&gt;/gnupg/</code> belongs to gpg-agent, and <code>/tmp/ssh-XXXX/agent.N</code> is a plain <code>ssh-agent</code>.</p>
+<p>Run ssh with <code>-v</code> to see the attempt in detail:</p>
+<pre><code class="language-bash">ssh -v git@github.com 2&gt;&amp;1 | grep -iE &quot;offering|sign|agent&quot;
+</code></pre>
+<h2 id="cause-1-the-private-key-file-has-wrong-permissions">Cause 1: the private key file has wrong permissions</h2>
+<p>Some agents re-read the key file and refuse to use it when it's readable by other users. This often happens after copying keys from another machine or a backup.</p>
+<p><strong>Fix:</strong></p>
+<pre><code class="language-bash">chmod 700 ~/.ssh
+chmod 600 ~/.ssh/id_ed25519 ~/.ssh/id_rsa 2&gt;/dev/null
+chmod 644 ~/.ssh/*.pub
+ssh-add -D                      # forget cached keys
+ssh-add ~/.ssh/id_ed25519
+</code></pre>
+<h2 id="cause-2-the-agent-couldnt-ask-for-the-passphrase-or-confirmation">Cause 2: the agent couldn't ask for the passphrase or confirmation</h2>
+<p>The agent has the key listed, but needs to unlock it or confirm its use, and no prompt can be shown, for example in an SSH session on a remote host, a TTY without a desktop, or a container.</p>
+<p><strong>gpg-agent as SSH agent:</strong> tell it which terminal to use for pinentry:</p>
+<pre><code class="language-bash">gpg-connect-agent updatestartuptty /bye
+</code></pre>
+<p>Add <code>export GPG_TTY=$(tty)</code> to your shell profile so pinentry knows the terminal.</p>
+<p><strong>Key added with confirmation (<code>ssh-add -c</code>):</strong> each use needs an <code>ssh-askpass</code> dialog. Install one (<code>sudo apt install ssh-askpass</code>) or re-add the key without <code>-c</code>.</p>
+<p><strong>GNOME Keyring:</strong> unlock the keyring (log in to the desktop session), or skip it by starting your own agent in that shell:</p>
+<pre><code class="language-bash">eval &quot;$(ssh-agent -s)&quot;
+ssh-add ~/.ssh/id_ed25519
+</code></pre>
+<h2 id="cause-3-a-hardware-security-key-wasnt-touched">Cause 3: a hardware security key wasn't touched</h2>
+<p>For FIDO keys (<code>id_ed25519_sk</code>, <code>id_ecdsa_sk</code>) and smart cards, the agent refuses when the device isn't plugged in, isn't touched in time, or the PIN prompt fails. Plug it in, run the command again and touch the key when it blinks.</p>
+<h2 id="cause-4-stale-agent-after-changing-or-regenerating-keys">Cause 4: stale agent after changing or regenerating keys</h2>
+<p>If you replaced a key file with a new one under the same name, the agent may still hold the old identity. Clear and re-add:</p>
+<pre><code class="language-bash">ssh-add -D
+ssh-add ~/.ssh/id_ed25519
+ssh-add -l     # check the fingerprint matches: ssh-keygen -lf ~/.ssh/id_ed25519.pub
+</code></pre>
+<h2 id="workaround-bypass-the-agent">Workaround: bypass the agent</h2>
+<p>To confirm the key itself is fine, tell ssh to read the file directly and ignore the agent:</p>
+<pre><code class="language-bash">SSH_AUTH_SOCK= ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -T git@github.com
+</code></pre>
+<p>If that works, the problem is only the agent. Fix it with the steps above, or pin the key in <code>~/.ssh/config</code>:</p>
+<pre><code class="language-text">Host github.com
+  IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
+</code></pre>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-could-not-open-a-connection-to-your-authentication-agent/">Could not open a connection to your authentication agent.</a></li><li><a href="/ssh/ssh-permission-denied-publickey/">Permission denied (publickey)</a></li><li><a href="/ssh/ssh-unprotected-private-key-file/">WARNING: UNPROTECTED PRIVATE KEY FILE!</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li><li><a href="/ssh/ssh-channel-open-failed-administratively-prohibited/">channel 0: open failed: administratively prohibited: open failed</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

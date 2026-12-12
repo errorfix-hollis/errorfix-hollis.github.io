@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.net.SocketException: Connection reset — how to fix</title>
+<meta name="description" content="The other side (or something in between, like a load balancer or firewall) closed the TCP connection abruptly with a RST while your code was reading or writing. Most often it&#x27;s a stale pooled connection, a TLS mismatch, or the server crashing or rejecting the request.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-socketexception-connection-reset/">
+<meta property="og:title" content="java.net.SocketException: Connection reset — how to fix"><meta property="og:description" content="The other side (or something in between, like a load balancer or firewall) closed the TCP connection abruptly with a RST while your code was reading or writing. Most often it&#x27;s a stale pooled connection, a TLS mismatch, or the server crashing or rejecting the request.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-socketexception-connection-reset/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.net.SocketException: Connection reset \u2014 how to fix", "description": "The other side (or something in between, like a load balancer or firewall) closed the TCP connection abruptly with a RST while your code was reading or writing. Most often it's a stale pooled connection, a TLS mismatch, or the server crashing or rejecting the request.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/java/java-socketexception-connection-reset/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.net.SocketException: Connection reset", "item": "https://errorfix-hollis.github.io/java/java-socketexception-connection-reset/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.net.SocketException: Connection reset — how to fix</h1>
+<pre class="err"><code>java.net.SocketException: Connection reset
+    at java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:328)
+    at java.base/sun.nio.ch.NioSocketImpl.read(NioSocketImpl.java:355)
+    at java.base/java.net.Socket$SocketInputStream.read(Socket.java:964)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> If it happens on the first request after idle time: the pool reused a connection the server already closed; evict idle connections sooner than the server's keep-alive timeout and retry idempotent requests. If it happens during the TLS handshake: enable TLS 1.2+ / upgrade the JDK and debug with <code>-Djavax.net.debug=ssl:handshake</code>. For JDBC/HikariCP set <code>maxLifetime</code> below the DB's or proxy's idle timeout.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>TCP has two ways to close a connection: a graceful FIN, or an immediate RST ("reset"). Java throws <code>SocketException: Connection reset</code> when it receives a RST while reading; <code>Connection reset by peer</code> or <code>Broken pipe</code> usually appear on writes. The connection <em>was</em> established (unlike <a href="/java/java-connectexception-connection-refused/">Connection refused</a>), and then killed.</p>
+<p>Where it happens in the stack trace tells you a lot:</p>
+<ul>
+<li>inside <code>SSLSocketImpl</code> / handshake classes - a TLS problem (Cause 2)</li>
+<li>reading a response from an HTTP client or JDBC driver, often after idle time - a stale connection (Cause 1)</li>
+<li>always on one specific request - the server rejects or crashes on it (Cause 3)</li>
+</ul>
+<h2 id="cause-1-stale-keep-alive-pooled-connection">Cause 1: stale keep-alive / pooled connection</h2>
+<p>HTTP clients and DB pools reuse connections. If the server, a load balancer or a NAT gateway dropped an idle connection (commonly after 60-350 seconds), the next request on it gets a reset. Typical sign: it fails occasionally, on the first call after a quiet period, and a retry works.</p>
+<p>Fix: expire idle connections <em>before</em> the remote side does, and retry idempotent requests.</p>
+<p>Apache HttpClient 5:</p>
+<pre><code class="language-java">CloseableHttpClient client = HttpClients.custom()
+    .evictExpiredConnections()
+    .evictIdleConnections(TimeValue.ofSeconds(30))
+    .build();
+</code></pre>
+<p>OkHttp:</p>
+<pre><code class="language-java">OkHttpClient client = new OkHttpClient.Builder()
+    .connectionPool(new ConnectionPool(5, 30, TimeUnit.SECONDS))
+    .retryOnConnectionFailure(true)
+    .build();
+</code></pre>
+<p>HikariCP (JDBC): set <code>maxLifetime</code> a little shorter than the database's or proxy's connection timeout (e.g. MySQL <code>wait_timeout</code>, a cloud proxy's idle timeout):</p>
+<pre><code class="language-properties">spring.datasource.hikari.max-lifetime=1500000
+spring.datasource.hikari.keepalive-time=300000
+</code></pre>
+<h2 id="cause-2-tls-handshake-rejected">Cause 2: TLS handshake rejected</h2>
+<p>Servers that require TLS 1.2+ or modern ciphers may reset connections from old clients (Java 7/8 with old defaults). Debug the handshake:</p>
+<pre><code class="language-bash">java -Djavax.net.debug=ssl:handshake -jar app.jar
+</code></pre>
+<p>Fixes: upgrade to a current JDK update, or enable TLS 1.2 explicitly on old Java 8 builds with <code>-Dhttps.protocols=TLSv1.2,TLSv1.3</code> (for <code>HttpsURLConnection</code>). Also check you're not speaking plain HTTP to an HTTPS port or the reverse.</p>
+<h2 id="cause-3-the-server-rejected-or-crashed-on-the-request">Cause 3: the server rejected or crashed on the request</h2>
+<p>Check the <strong>server's</strong> logs for the same timestamp. Common reasons:</p>
+<ul>
+<li>request body or headers exceed a server limit</li>
+<li>the server process crashed or restarted (deploys, OOM kills)</li>
+<li>the server's own timeout hit while your client was still sending</li>
+<li>rate limiting or a WAF dropping the connection</li>
+</ul>
+<p>Reproduce with curl to separate client from server issues:</p>
+<pre><code class="language-bash">curl -v https://api.example.com/endpoint
+</code></pre>
+<h2 id="cause-4-firewall-proxy-or-vpn">Cause 4: firewall, proxy or VPN</h2>
+<p>Corporate proxies, security appliances and VPNs can inject resets. If it works from another network, configure the proxy for the JVM (<code>-Dhttps.proxyHost=... -Dhttps.proxyPort=...</code>) or ask the network team.</p>
+<h2 id="cause-5-your-own-code-closed-the-socket">Cause 5: your own code closed the socket</h2>
+<p>Closing an <code>InputStream</code>/<code>Response</code> in one thread while another thread still reads, or returning a connection to the pool before reading the whole response body, can cause resets on the next use. Always consume or close response bodies with try-with-resources.</p>
+<h2 id="retry-carefully">Retry carefully</h2>
+<p>A reset during a request means you don't know if the server processed it. Retry automatically only for idempotent requests (GET, PUT, DELETE) or when the API supports idempotency keys.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-connectexception-connection-refused/">java.net.ConnectException: Connection refused</a></li><li><a href="/java/java-pkix-path-building-failed/">javax.net.ssl.SSLHandshakeException: PKIX path building failed</a></li><li><a href="/java/java-sockettimeoutexception-read-timed-out/">java.net.SocketTimeoutException: Read timed out</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>subsystem request failed on channel 0 (SSH) — how to fix</title>
+<meta name="description" content="The SSH client asked the server for the sftp subsystem and the server refused. Since OpenSSH 9.0, scp uses SFTP by default, so scp breaks on servers without SFTP enabled.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-subsystem-request-failed-on-channel-0/">
+<meta property="og:title" content="subsystem request failed on channel 0 (SSH) — how to fix"><meta property="og:description" content="The SSH client asked the server for the sftp subsystem and the server refused. Since OpenSSH 9.0, scp uses SFTP by default, so scp breaks on servers without SFTP enabled.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-subsystem-request-failed-on-channel-0/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "subsystem request failed on channel 0 (SSH) \u2014 how to fix", "description": "The SSH client asked the server for the sftp subsystem and the server refused. Since OpenSSH 9.0, scp uses SFTP by default, so scp breaks on servers without SFTP enabled.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/ssh/ssh-subsystem-request-failed-on-channel-0/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "subsystem request failed on channel 0", "item": "https://errorfix-hollis.github.io/ssh/ssh-subsystem-request-failed-on-channel-0/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>subsystem request failed on channel 0 (SSH) — how to fix</h1>
+<pre class="err"><code>subsystem request failed on channel 0
+scp: Connection closed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> For scp, fall back to the old protocol with <code>scp -O file user@host:/path</code>. To fix the server, enable SFTP in /etc/ssh/sshd_config with <code>Subsystem sftp internal-sftp</code> (or the sftp-server path for your distro), then check with <code>sudo sshd -t</code> and <code>sudo systemctl restart ssh</code> (or <code>sshd</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>SSH carries several "subsystems" over one connection. <code>sftp</code>, and in OpenSSH 9.0 and later also <code>scp</code>, open a channel and request the <code>sftp</code> subsystem. If the server has no <code>Subsystem sftp</code> line, or the configured binary is missing, it rejects the request and the client prints <code>subsystem request failed on channel 0</code>.</p>
+<p>Plain <code>ssh user@host</code> still works in this case, because an interactive shell doesn't use a subsystem. That's the giveaway.</p>
+<h2 id="cause-1-new-scp-client-server-without-sftp">Cause 1: new scp client, server without SFTP</h2>
+<p>Since OpenSSH 9.0 the <code>scp</code> command uses the SFTP protocol under the hood. Older servers, embedded devices, routers, some NAS boxes and minimal containers often run only the legacy scp protocol.</p>
+<p>Fix 1: use the legacy protocol for this transfer:</p>
+<pre><code class="language-bash">scp -O backup.tar.gz admin@192.168.1.1:/tmp/
+scp -O -r admin@nas:/volume1/photos ./photos
+</code></pre>
+<p>To make it permanent for one host, use a shell alias or wrapper; <code>-O</code> is a command-line option, not an <code>ssh_config</code> setting.</p>
+<h2 id="cause-2-subsystem-line-missing-or-commented-out-in-sshd_config">Cause 2: Subsystem line missing or commented out in sshd_config</h2>
+<p>Check on the server:</p>
+<pre><code class="language-bash">grep -ri '^ *subsystem' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/ 2&gt;/dev/null
+</code></pre>
+<p>Fix 2: add one of these to <code>/etc/ssh/sshd_config</code>:</p>
+<pre><code class="language-text"># built into sshd, no external binary needed
+Subsystem sftp internal-sftp
+
+# or the external server (path differs per distro)
+# Debian/Ubuntu: Subsystem sftp /usr/lib/openssh/sftp-server
+# RHEL/Fedora:   Subsystem sftp /usr/libexec/openssh/sftp-server
+</code></pre>
+<p>Then validate and reload:</p>
+<pre><code class="language-bash">sudo sshd -t                     # prints nothing if the config is valid
+sudo systemctl restart ssh       # Debian/Ubuntu; &quot;sshd&quot; on RHEL/Fedora/Arch
+</code></pre>
+<p>Keep your current session open while you restart, in case the config is broken.</p>
+<h2 id="cause-3-the-sftp-server-path-is-wrong">Cause 3: the sftp-server path is wrong</h2>
+<p>If the line exists but points to a file that isn't there (common after copying a config from another distro), the request fails the same way. Verify:</p>
+<pre><code class="language-bash">ls -l /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server 2&gt;&amp;1
+</code></pre>
+<p>Switching to <code>internal-sftp</code> avoids the path problem entirely.</p>
+<h2 id="cause-4-forcecommand-chroot-or-a-restricted-shell">Cause 4: ForceCommand, chroot or a restricted shell</h2>
+<p>A <code>Match</code> block with <code>ForceCommand</code> (for example a git-only or rsync-only user), or a login shell that prints text on startup, can break subsystem requests. Look at the server log while reproducing:</p>
+<pre><code class="language-bash">sudo journalctl -u ssh -f          # or -u sshd
+</code></pre>
+<p>For chrooted SFTP users, use <code>ForceCommand internal-sftp</code> inside the <code>Match</code> block, since an external <code>sftp-server</code> binary isn't available inside the chroot.</p>
+<h2 id="debugging-from-the-client">Debugging from the client</h2>
+<pre><code class="language-bash">sftp -v user@host        # shows &quot;Sending subsystem: sftp&quot; and the refusal
+scp -v file user@host:   # same for scp
+</code></pre>
+<p>If <code>sftp</code> fails but <code>scp -O</code> works, the server simply has no SFTP; fix the server or keep using <code>-O</code>.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-connection-closed-by-remote-host/">Connection closed by remote host</a></li><li><a href="/ssh/ssh-permission-denied-publickey/">Permission denied (publickey)</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li><li><a href="/ssh/ssh-channel-open-failed-administratively-prohibited/">channel 0: open failed: administratively prohibited: open failed</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

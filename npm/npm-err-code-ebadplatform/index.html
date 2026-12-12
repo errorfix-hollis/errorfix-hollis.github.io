@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>npm ERR! code EBADPLATFORM — how to fix</title>
+<meta name="description" content="A package that declares it only works on certain operating systems or CPUs (via os/cpu in its package.json) was required as a normal dependency on a machine that doesn&#x27;t match. It should be optional, or not installed at all.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-err-code-ebadplatform/">
+<meta property="og:title" content="npm ERR! code EBADPLATFORM — how to fix"><meta property="og:description" content="A package that declares it only works on certain operating systems or CPUs (via os/cpu in its package.json) was required as a normal dependency on a machine that doesn&#x27;t match. It should be optional, or not installed at all.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-err-code-ebadplatform/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "npm ERR! code EBADPLATFORM \u2014 how to fix", "description": "A package that declares it only works on certain operating systems or CPUs (via os/cpu in its package.json) was required as a normal dependency on a machine that doesn't match. It should be optional, or not installed at all.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/npm/npm-err-code-ebadplatform/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "npm ERR! code EBADPLATFORM", "item": "https://errorfix-hollis.github.io/npm/npm-err-code-ebadplatform/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>npm ERR! code EBADPLATFORM — how to fix</h1>
+<pre class="err"><code>npm ERR! code EBADPLATFORM
+npm ERR! notsup Unsupported platform for fsevents@2.3.3: wanted {&quot;os&quot;:&quot;darwin&quot;} (current: {&quot;os&quot;:&quot;linux&quot;})
+npm ERR! notsup Valid os:  darwin
+npm ERR! notsup Actual os: linux
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Don't depend on platform-specific packages directly. Remove them (<code>npm uninstall fsevents</code>) or move them to <code>optionalDependencies</code>, then reinstall cleanly: <code>rm -rf node_modules package-lock.json &amp;&amp; npm install</code>. For esbuild/rollup/swc binaries, depend on the main package (<code>esbuild</code>), not <code>@esbuild/darwin-arm64</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Packages can restrict where they install with <code>"os"</code> and <code>"cpu"</code> fields in their <code>package.json</code>. <code>fsevents</code> (a macOS file-watching API) says <code>"os": ["darwin"]</code>; <code>@esbuild/linux-x64</code> says Linux and x64. When such a package is an <em>optional</em> dependency, npm silently skips it on other platforms. When it's a <em>required</em> dependency, npm refuses with <code>EBADPLATFORM</code>.</p>
+<p>Read the <code>wanted</code> vs <code>current</code> lines to see which package and what mismatch.</p>
+<h2 id="cause-1-someone-added-a-platform-package-directly">Cause 1: someone added a platform package directly</h2>
+<p>Usually a developer on a Mac ran <code>npm install fsevents</code> (or on an M1 Mac, <code>npm install @esbuild/darwin-arm64</code>), so it landed in <code>dependencies</code>. Remove it:</p>
+<pre><code class="language-bash">npm uninstall fsevents
+</code></pre>
+<p>If you really need it on macOS, declare it as optional so other platforms skip it:</p>
+<pre><code class="language-json">{
+  &quot;optionalDependencies&quot;: {
+    &quot;fsevents&quot;: &quot;^2.3.3&quot;
+  }
+}
+</code></pre>
+<p>For bundler binaries, depend only on the main package (<code>esbuild</code>, <code>rollup</code>, <code>@swc/core</code>, <code>sharp</code>); they pull in the right platform package themselves through optional dependencies.</p>
+<h2 id="cause-2-the-lockfile-or-node_modules-came-from-another-os">Cause 2: the lockfile or node_modules came from another OS</h2>
+<p>Copying <code>node_modules</code> from macOS/Windows into a Linux Docker image, or a lockfile written by an old npm version, can lock in the wrong binaries. Never copy <code>node_modules</code> into images; add it to <code>.dockerignore</code>:</p>
+<pre><code>node_modules
+</code></pre>
+<p>and install inside the container:</p>
+<pre><code class="language-dockerfile">COPY package*.json ./
+RUN npm ci
+</code></pre>
+<p>If the lockfile itself is broken, regenerate it:</p>
+<pre><code class="language-bash">rm -rf node_modules package-lock.json
+npm install
+</code></pre>
+<p>A related symptom of the same npm optional-dependency problem is <code>Error: Cannot find module @rollup/rollup-linux-x64-gnu</code>; the same clean reinstall fixes it.</p>
+<h2 id="cause-3-unsupported-cpu">Cause 3: unsupported CPU</h2>
+<p><code>wanted {"cpu":"x64"} (current: {"cpu":"arm64"})</code> means the package has no build for your architecture (Apple Silicon, ARM servers, Raspberry Pi). Check for a newer version that ships arm64 builds, or run under emulation (e.g. <code>docker run --platform linux/amd64</code>).</p>
+<p>Check what Node reports:</p>
+<pre><code class="language-bash">node -p &quot;process.platform + ' ' + process.arch&quot;
+</code></pre>
+<p>A Node binary running under Rosetta on an M1/M2 Mac reports <code>x64</code>, which makes npm pick x64 packages. Install the native arm64 Node build.</p>
+<h2 id="cause-4-forcing-it">Cause 4: forcing it</h2>
+<p><code>npm install --force</code> skips the platform check, but the package still won't work on the wrong OS (fsevents can't run on Linux). Only use it if you know the package is never loaded at run time on that platform; fixing the dependency is better.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/npm-eresolve-unable-to-resolve-dependency-tree/">npm ERR! code ERESOLVE unable to resolve dependency tree</a></li><li><a href="/npm/npm-err-code-enotempty/">npm ERR! code ENOTEMPTY</a></li><li><a href="/npm/npm-warn-ebadengine-unsupported-engine/">npm WARN EBADENGINE Unsupported engine</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

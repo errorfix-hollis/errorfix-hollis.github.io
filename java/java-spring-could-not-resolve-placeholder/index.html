@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Could not resolve placeholder in value (Java) — how to fix</title>
+<meta name="description" content="A @Value(&quot;${...}&quot;) or ${...} placeholder refers to a property that isn&#x27;t defined in any property source Spring loaded. Define it, fix the name or active profile, or give it a default.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-spring-could-not-resolve-placeholder/">
+<meta property="og:title" content="Could not resolve placeholder in value (Java) — how to fix"><meta property="og:description" content="A @Value(&quot;${...}&quot;) or ${...} placeholder refers to a property that isn&#x27;t defined in any property source Spring loaded. Define it, fix the name or active profile, or give it a default.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-spring-could-not-resolve-placeholder/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Could not resolve placeholder in value (Java) \u2014 how to fix", "description": "A @Value(\"${...}\") or ${...} placeholder refers to a property that isn't defined in any property source Spring loaded. Define it, fix the name or active profile, or give it a default.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/java/java-spring-could-not-resolve-placeholder/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "Could not resolve placeholder in value", "item": "https://errorfix-hollis.github.io/java/java-spring-could-not-resolve-placeholder/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>Could not resolve placeholder in value (Java) — how to fix</h1>
+<pre class="err"><code>org.springframework.beans.factory.BeanCreationException: Error creating bean with name &#x27;apiClient&#x27;: Injection of autowired dependencies failed
+Caused by: java.lang.IllegalArgumentException: Could not resolve placeholder &#x27;api.key&#x27; in value &quot;${api.key}&quot;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add the property to <code>application.properties</code>/<code>application.yml</code> (<code>api.key=...</code>) or set it as an environment variable (<code>API_KEY=...</code>). Check the file is in <code>src/main/resources</code> and the right profile is active (<code>--spring.profiles.active=dev</code>). For optional values use a default: <code>@Value("${api.key:}")</code> or <code>@Value("${api.key:default}")</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When Spring creates a bean with <code>@Value("${api.key}")</code> (or a <code>${...}</code> in XML, <code>@PropertySource</code> or another property), it looks the key up in the <code>Environment</code>: application properties/YAML, profile-specific files, environment variables, system properties and command-line args. If none has it and there's no default, startup fails with this error. The name in quotes is the missing key.</p>
+<p>Newer Spring Framework versions report it as a <code>PlaceholderResolutionException</code>; the cause is the same.</p>
+<h2 id="cause-1-the-property-isnt-defined">Cause 1: the property isn't defined</h2>
+<pre><code class="language-properties"># src/main/resources/application.properties
+api.key=abc123
+</code></pre>
+<pre><code class="language-yaml"># or application.yml
+api:
+  key: abc123
+</code></pre>
+<p>Common slip-ups:</p>
+<ul>
+<li>the file is in the wrong folder (<code>src/main/java</code>, project root) instead of <code>src/main/resources</code>,</li>
+<li>YAML indentation puts the key under a different parent (validate with the <a href="/tools/yaml-validator/">YAML validator</a>),</li>
+<li>typos: <code>api.Key</code> vs <code>api.key</code>, <code>app-name</code> vs <code>appName</code> in <code>@Value</code> (<code>@Value</code> matching is stricter than <code>@ConfigurationProperties</code> binding).</li>
+</ul>
+<h2 id="cause-2-its-only-in-a-profile-file">Cause 2: it's only in a profile file</h2>
+<p>If the key is only in <code>application-dev.yml</code>, it's missing whenever <code>dev</code> isn't active. Check the startup log line <code>The following 1 profile is active: "..."</code> and activate the profile:</p>
+<pre><code class="language-bash">java -jar app.jar --spring.profiles.active=dev
+SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+</code></pre>
+<p>Or move shared keys to <code>application.yml</code>.</p>
+<h2 id="cause-3-expected-from-an-environment-variable">Cause 3: expected from an environment variable</h2>
+<p>Spring Boot maps env vars with relaxed binding: <code>API_KEY</code> satisfies <code>api.key</code>, <code>SPRING_DATASOURCE_URL</code> satisfies <code>spring.datasource.url</code>. Make sure the variable is actually present in the process (Docker <code>environment:</code>, Kubernetes <code>env:</code>, IDE run configuration). A <code>.env</code> file is <strong>not</strong> read by Spring Boot by itself.</p>
+<p>A common pattern is a placeholder with an env var inside the properties file:</p>
+<pre><code class="language-properties">api.key=${API_KEY}
+</code></pre>
+<p>This fails if <code>API_KEY</code> isn't set. Give it a default: <code>api.key=${API_KEY:}</code>.</p>
+<h2 id="cause-4-tests">Cause 4: tests</h2>
+<p><code>@SpringBootTest</code> loads <code>src/test/resources/application.properties</code> instead of the main one if that file exists, so keys only in main are missing. Add them there, or set them per test:</p>
+<pre><code class="language-java">@SpringBootTest(properties = &quot;api.key=test&quot;)
+// or
+@TestPropertySource(properties = &quot;api.key=test&quot;)
+</code></pre>
+<p>Slice tests and plain unit tests don't load properties at all; pass values via constructors instead.</p>
+<h2 id="fix-defaults-for-optional-values">Fix: defaults for optional values</h2>
+<pre><code class="language-java">@Value(&quot;${api.key:}&quot;)               // empty string if missing
+private String apiKey;
+
+@Value(&quot;${api.timeout:5000}&quot;)       // default 5000
+private int timeout;
+</code></pre>
+<p>For groups of settings prefer type-safe binding:</p>
+<pre><code class="language-java">@ConfigurationProperties(prefix = &quot;api&quot;)
+public record ApiProperties(String key, int timeout) {}
+</code></pre>
+<p>and enable it with <code>@ConfigurationPropertiesScan</code> or <code>@EnableConfigurationProperties(ApiProperties.class)</code>.</p>
+<h2 id="cause-5-custom-property-files">Cause 5: custom property files</h2>
+<p><code>@PropertySource("classpath:custom.properties")</code> only works for files on the classpath, and doesn't support YAML out of the box. For external files use <code>spring.config.import=optional:file:./custom.properties</code> in application.properties.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-failed-to-load-applicationcontext/">java.lang.IllegalStateException: Failed to load ApplicationContext</a></li><li><a href="/java/java-spring-failed-to-configure-a-datasource/">Failed to configure a DataSource: &#x27;url&#x27; attribute is not specified and no embedded datasource could be configured.</a></li><li><a href="/java/java-spring-field-required-a-bean-of-type-that-could-not-be-found/">Field required a bean of type that could not be found.</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li><li><a href="/java/java-classcastexception/">java.lang.ClassCastException: class X cannot be cast to class Y</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

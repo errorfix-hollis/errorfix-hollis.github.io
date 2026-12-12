@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FailedCreatePodSandBox: Failed to create pod sandbox (Kubernetes) — how to fix</title>
+<meta name="description" content="The kubelet could not create the pod&#x27;s sandbox (the pause container plus its network namespace), so no app containers start. Almost always a CNI networking problem on that node, sometimes a missing pause image or a container runtime problem.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-failedcreatepodsandbox/">
+<meta property="og:title" content="FailedCreatePodSandBox: Failed to create pod sandbox (Kubernetes) — how to fix"><meta property="og:description" content="The kubelet could not create the pod&#x27;s sandbox (the pause container plus its network namespace), so no app containers start. Almost always a CNI networking problem on that node, sometimes a missing pause image or a container runtime problem.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-failedcreatepodsandbox/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "FailedCreatePodSandBox: Failed to create pod sandbox (Kubernetes) \u2014 how to fix", "description": "The kubelet could not create the pod's sandbox (the pause container plus its network namespace), so no app containers start. Almost always a CNI networking problem on that node, sometimes a missing pause image or a container runtime problem.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-failedcreatepodsandbox/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "FailedCreatePodSandBox: Failed to create pod sandbox", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-failedcreatepodsandbox/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>FailedCreatePodSandBox: Failed to create pod sandbox (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Warning  FailedCreatePodSandBox  12s (x4 over 50s)  kubelet  Failed to create pod sandbox: rpc error: code = Unknown desc = failed to setup network for sandbox &quot;3f1c...&quot;: plugin type=&quot;calico&quot; failed (add): error getting ClusterInformation: connection is unauthorized: Unauthorized
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>kubectl describe pod POD</code> and read the full FailedCreatePodSandBox message: it names the failing part. For <code>failed to setup network</code> errors check the CNI pods (<code>kubectl get pods -n kube-system -o wide</code>) on that node and restart them; for IP exhaustion free IPs or scale the subnet; for <code>failed to get sandbox image</code> make the pause image pullable. Check <code>journalctl -u kubelet</code> and <code>journalctl -u containerd</code> on the node.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Before starting your containers, the kubelet asks the container runtime (containerd or CRI-O) to create a <em>pod sandbox</em>: a small <code>pause</code> container that holds the pod's network namespace. The runtime then calls the CNI plugin to give the pod an IP address. If either step fails, the event <code>FailedCreatePodSandBox</code> appears and the pod stays in <code>ContainerCreating</code>.</p>
+<p>The useful part is the text after <code>desc =</code>. Get it with:</p>
+<pre><code class="language-bash">kubectl describe pod POD -n NS          # Events section
+kubectl get events -n NS --field-selector reason=FailedCreatePodSandBox
+kubectl get pod POD -n NS -o wide       # which node?
+</code></pre>
+<p>If only pods on one node fail, the problem is on that node.</p>
+<h2 id="cause-1-cni-plugin-not-running-or-unhealthy">Cause 1: CNI plugin not running or unhealthy</h2>
+<p>Messages like <code>failed to setup network for sandbox</code>, <code>plugin type="calico" failed</code>, <code>failed to find plugin "..." in path [/opt/cni/bin]</code>, <code>no such file or directory</code> for a CNI socket, or <code>connection is unauthorized</code> (Calico) point to the CNI.</p>
+<pre><code class="language-bash">kubectl get pods -n kube-system -o wide | grep -E 'calico|flannel|cilium|weave|aws-node'
+kubectl logs -n kube-system CNI_POD_ON_THAT_NODE
+</code></pre>
+<p><strong>Fix:</strong></p>
+<ul>
+<li>Restart the CNI pod on that node: <code>kubectl delete pod -n kube-system CNI_POD</code> (the DaemonSet recreates it).</li>
+<li>On a new cluster, make sure a CNI is installed at all and its config exists on the node in <code>/etc/cni/net.d/</code>.</li>
+<li>Flannel's <code>open /run/flannel/subnet.env: no such file or directory</code> means flannel isn't running on that node (or the cluster's pod CIDR doesn't match flannel's config).</li>
+<li>Calico <code>Unauthorized</code> errors usually mean the node's CNI token is stale; restarting the <code>calico-node</code> pod on that node refreshes it.</li>
+</ul>
+<h2 id="cause-2-no-free-ip-addresses">Cause 2: no free IP addresses</h2>
+<p>On AWS EKS with the VPC CNI the message mentions <code>failed to assign an IP address to container</code>. The node reached its per-instance IP/ENI limit or the subnet is out of addresses. Other CNIs report IPAM errors such as <code>no IP addresses available in range set</code>.</p>
+<p><strong>Fix:</strong> lower pods per node or use larger instances, add subnets/IP space, or enable the CNI's prefix delegation feature. For host-local IPAM, stale IP reservations left after a crash can be removed from <code>/var/lib/cni/networks/&lt;network&gt;/</code> (only for IPs whose pods no longer exist).</p>
+<h2 id="cause-3-the-pause-sandbox-image-cant-be-pulled">Cause 3: the pause (sandbox) image can't be pulled</h2>
+<pre><code>failed to get sandbox image &quot;registry.k8s.io/pause:3.9&quot;: failed to pull image ...
+</code></pre>
+<p>Air-gapped nodes or blocked registries can't fetch the pause image. <strong>Fix:</strong> allow access to the registry, or push the image to your mirror and point the runtime at it. For containerd, the setting is <code>sandbox_image</code> in <code>/etc/containerd/config.toml</code> (the exact section depends on the containerd version); restart containerd afterwards.</p>
+<h2 id="cause-4-container-runtime-problems">Cause 4: container runtime problems</h2>
+<p>Errors mentioning <code>cgroup</code>, <code>runc</code>, <code>OCI runtime</code>, <code>context deadline exceeded</code> or a full disk come from the runtime itself. On the node:</p>
+<pre><code class="language-bash">journalctl -u kubelet --since &quot;15 min ago&quot;
+journalctl -u containerd --since &quot;15 min ago&quot;
+df -h /var/lib/containerd /var/lib/kubelet
+</code></pre>
+<p>A mismatch between the kubelet's and the runtime's cgroup driver (both should be <code>systemd</code> on systemd hosts) causes sandbox failures on freshly built nodes. Fix the config and restart both services.</p>
+<h2 id="cause-5-security-policies-and-resource-limits">Cause 5: security policies and resource limits</h2>
+<p><code>hostNetwork</code>, sysctls in <code>securityContext</code>, or a <code>RuntimeClass</code> that doesn't exist on the node also fail at sandbox creation. The message names the setting; remove it or define the RuntimeClass/allow the sysctl on the node.</p>
+<p>If a single node keeps failing and you can't find the cause, cordon and drain it (<code>kubectl drain NODE --ignore-daemonsets --delete-emptydir-data</code>) and replace or reboot it.</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li><li><a href="/kubernetes/k8s-crashloopbackoff/">CrashLoopBackOff</a></li><li><a href="/kubernetes/k8s-imagepullbackoff/">ImagePullBackOff / ErrImagePull</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

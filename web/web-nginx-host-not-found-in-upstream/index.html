@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nginx: [emerg] host not found in upstream — how to fix</title>
+<meta name="description" content="nginx resolves hostnames in `proxy_pass` and `upstream` blocks once, at startup. If the name can&#x27;t be resolved at that moment (typo, container not on the same Docker network, DNS not ready yet), nginx refuses to start.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-nginx-host-not-found-in-upstream/">
+<meta property="og:title" content="nginx: [emerg] host not found in upstream — how to fix"><meta property="og:description" content="nginx resolves hostnames in `proxy_pass` and `upstream` blocks once, at startup. If the name can&#x27;t be resolved at that moment (typo, container not on the same Docker network, DNS not ready yet), nginx refuses to start.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-nginx-host-not-found-in-upstream/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "nginx: [emerg] host not found in upstream \u2014 how to fix", "description": "nginx resolves hostnames in `proxy_pass` and `upstream` blocks once, at startup. If the name can't be resolved at that moment (typo, container not on the same Docker network, DNS not ready yet), nginx refuses to start.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/web/web-nginx-host-not-found-in-upstream/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "nginx: [emerg] host not found in upstream", "item": "https://errorfix-hollis.github.io/web/web-nginx-host-not-found-in-upstream/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>nginx: [emerg] host not found in upstream — how to fix</h1>
+<pre class="err"><code>nginx: [emerg] host not found in upstream &quot;app:3000&quot; in /etc/nginx/conf.d/default.conf:12
+nginx: configuration file /etc/nginx/nginx.conf test failed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the name resolves from where nginx runs: <code>getent hosts app</code>. In Docker Compose, use the service name, put both services on the same network and start the backend first. To stop nginx failing when the backend isn't up yet, resolve at request time: <code>resolver 127.0.0.11 valid=10s; set $backend http://app:3000; proxy_pass $backend;</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When nginx loads its config, every hostname used in <code>proxy_pass http://name:port</code>, <code>fastcgi_pass</code>, or a <code>server</code> line inside an <code>upstream {}</code> block is looked up via the system resolver. If any lookup fails, the whole config is rejected with <code>[emerg]</code> and nginx doesn't start (or <code>nginx -s reload</code> keeps the old config).</p>
+<p>Test the config and the name:</p>
+<pre><code class="language-bash">sudo nginx -t
+getent hosts app            # on the nginx host or inside the nginx container
+</code></pre>
+<h2 id="cause-1-typo-or-wrong-hostname">Cause 1: typo or wrong hostname</h2>
+<p>Check the exact name in the error. <code>localhost</code> vs a service name, a missing domain suffix, or an old hostname are common. For a local backend, use the IP to rule out DNS:</p>
+<pre><code class="language-nginx">proxy_pass http://127.0.0.1:3000;
+</code></pre>
+<h2 id="cause-2-docker-the-backend-isnt-reachable-by-that-name">Cause 2: Docker — the backend isn't reachable by that name</h2>
+<p>Inside Docker, names resolve through Docker's embedded DNS, and only for containers on the <strong>same user-defined network</strong>.</p>
+<ul>
+<li>In Compose, use the <strong>service name</strong> (<code>app</code>), not <code>container_name</code> of another project or <code>localhost</code>. Inside the nginx container, <code>localhost</code> is nginx itself.</li>
+<li>Both services must share a network. Compose puts them on a default network automatically if they're in the same file; across projects you need a shared external network.</li>
+<li>With plain <code>docker run</code>, the default <code>bridge</code> network has no name resolution. Create a network:</li>
+</ul>
+<pre><code class="language-bash">docker network create web
+docker run -d --name app --network web my-app
+docker run -d --name proxy --network web -p 80:80 nginx
+</code></pre>
+<h2 id="cause-3-the-backend-isnt-running-yet">Cause 3: the backend isn't running yet</h2>
+<p>Docker only registers a container's name while it exists. If nginx starts before <code>app</code> (or <code>app</code> crashed), the name doesn't resolve. In Compose:</p>
+<pre><code class="language-yaml">services:
+  nginx:
+    image: nginx
+    depends_on:
+      - app
+  app:
+    build: .
+</code></pre>
+<p><code>depends_on</code> controls start order but not readiness, and doesn't help if <code>app</code> later restarts or is removed. For that, use Fix 4.</p>
+<h2 id="fix-4-resolve-at-request-time-with-a-variable">Fix 4: resolve at request time with a variable</h2>
+<p>When <code>proxy_pass</code> contains a variable, nginx resolves the name per request using the <code>resolver</code> you configure, so startup no longer fails:</p>
+<pre><code class="language-nginx">server {
+    listen 80;
+    resolver 127.0.0.11 valid=10s;    # Docker's embedded DNS
+    set $backend http://app:3000;
+
+    location / {
+        proxy_pass $backend;
+    }
+}
+</code></pre>
+<p>While the backend is down, requests get a 502 instead of nginx refusing to start. Outside Docker, set <code>resolver</code> to your DNS server.</p>
+<p>Caveat: with a variable, nginx doesn't rewrite the URI the way it does for <code>proxy_pass http://app:3000/;</code> inside a <code>location /api/</code> block. If you relied on that prefix stripping, add a <code>rewrite</code> such as <code>rewrite ^/api/(.*)$ /$1 break;</code>.</p>
+<h2 id="cause-5-dns-not-ready-at-boot">Cause 5: DNS not ready at boot</h2>
+<p>On a VM, nginx may start before the network is up and fail on public hostnames, though <code>systemctl restart nginx</code> later works. Ensure the unit waits for the network:</p>
+<pre><code class="language-bash">sudo systemctl edit nginx
+</code></pre>
+<pre><code class="language-ini">[Unit]
+Wants=network-online.target
+After=network-online.target
+</code></pre>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-nginx-502-bad-gateway/">502 Bad Gateway (nginx)</a></li><li><a href="/web/web-nginx-unknown-directive/">nginx: [emerg] unknown directive</a></li><li><a href="/web/web-nginx-upstream-timed-out-110-connection-timed-out/">upstream timed out (110: Connection timed out) while reading response header from upstream</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

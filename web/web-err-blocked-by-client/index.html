@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>net::ERR_BLOCKED_BY_CLIENT — how to fix</title>
+<meta name="description" content="Something in the browser itself (almost always an ad blocker or privacy extension) cancelled the request. The server never saw it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-err-blocked-by-client/">
+<meta property="og:title" content="net::ERR_BLOCKED_BY_CLIENT — how to fix"><meta property="og:description" content="Something in the browser itself (almost always an ad blocker or privacy extension) cancelled the request. The server never saw it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-err-blocked-by-client/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "net::ERR_BLOCKED_BY_CLIENT \u2014 how to fix", "description": "Something in the browser itself (almost always an ad blocker or privacy extension) cancelled the request. The server never saw it.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/web/web-err-blocked-by-client/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "net::ERR_BLOCKED_BY_CLIENT", "item": "https://errorfix-hollis.github.io/web/web-err-blocked-by-client/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>net::ERR_BLOCKED_BY_CLIENT — how to fix</h1>
+<pre class="err"><code>GET https://example.com/js/analytics.js net::ERR_BLOCKED_BY_CLIENT
+Failed to load resource: net::ERR_BLOCKED_BY_CLIENT
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Open the page in an incognito/private window with extensions disabled, or pause uBlock Origin/AdBlock/Privacy Badger for the site. If it is your own site, rename URLs and files that match blocklists (<code>ads</code>, <code>advert</code>, <code>banner</code>, <code>analytics</code>, <code>track</code>, <code>pixel</code>), and make sure the page still works when trackers are blocked.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ERR_BLOCKED_BY_CLIENT</code> is a Chromium network error (Chrome, Edge, Brave, Opera). "Client" here means the browser, not your client code: a browser extension or a built-in blocker refused to load the URL. The request never left the browser, so there is nothing in your server logs.</p>
+<p>In the DevTools Network tab the request is shown in red with this error. A <code>fetch()</code> blocked this way rejects with <code>TypeError: Failed to fetch</code>.</p>
+<p>Related errors: <code>ERR_BLOCKED_BY_RESPONSE</code> (blocked because of response headers like <code>Cross-Origin-Resource-Policy</code>) and <code>ERR_BLOCKED_BY_ADMINISTRATOR</code> (enterprise policy). Those have different causes.</p>
+<h2 id="cause-1-an-ad-blocker-or-privacy-extension">Cause 1: an ad blocker or privacy extension</h2>
+<p>uBlock Origin, AdBlock, AdGuard, Ghostery, Privacy Badger, DuckDuckGo's extension and Brave Shields block URLs that match filter lists (EasyList, EasyPrivacy). These lists match patterns in the URL, not what the file contains.</p>
+<p>To confirm:</p>
+<ol>
+<li>Open the same page in an incognito window (extensions are off there by default).</li>
+<li>Or disable extensions one by one on <code>chrome://extensions</code>.</li>
+<li>In uBlock Origin, open its logger to see which filter blocked the request.</li>
+</ol>
+<p>If the request succeeds without the extension, that's the cause.</p>
+<h2 id="fix-1-developer-rename-blocked-paths">Fix 1 (developer): rename blocked paths</h2>
+<p>Filter lists commonly match words like:</p>
+<pre><code>/ads/  /ad/  advert  banner  sponsor  /analytics  tracking  track.js  pixel  beacon  /stats/
+</code></pre>
+<p>Your own non-ad files can be caught too: <code>/images/banner.jpg</code>, <code>/api/ads-settings</code>, <code>ad-preview.js</code>, <code>/api/track-order</code>. Rename them:</p>
+<pre><code>/static/banner-hero.jpg   -&gt;  /static/hero.jpg
+/api/ads/list             -&gt;  /api/campaigns/list
+</code></pre>
+<h2 id="fix-2-developer-dont-let-the-page-depend-on-third-party-trackers">Fix 2 (developer): don't let the page depend on third-party trackers</h2>
+<p>Analytics, tag managers, chat widgets and social embeds are blocked for a large share of visitors. Code like this breaks the whole page for them:</p>
+<pre><code class="language-js">gtag('event', 'signup');          // ReferenceError if the script was blocked
+</code></pre>
+<p>Guard calls so a missing script doesn't throw:</p>
+<pre><code class="language-js">if (typeof window.gtag === 'function') {
+  window.gtag('event', 'signup');
+}
+</code></pre>
+<p>and never put the main app logic behind an analytics callback (for example, redirecting only after the tracker's <code>onload</code> fires).</p>
+<h2 id="fix-3-user-allow-the-site">Fix 3 (user): allow the site</h2>
+<p>If a site you trust doesn't work, add it to your blocker's allowlist: in uBlock Origin click the big power button while on the site; in AdBlock choose "Don't run on this site"; in Brave, turn Shields down for the site. Reload the page.</p>
+<h2 id="cause-2-other-blockers">Cause 2: other blockers</h2>
+<p>If no extension is installed and the error still shows:</p>
+<ul>
+<li><strong>Brave</strong> blocks trackers itself (Shields).</li>
+<li><strong>Antivirus "web protection"</strong> add-ons and corporate security extensions block URLs as well.</li>
+</ul>
+<p>DNS-level blockers (Pi-hole, NextDNS) usually produce <code>ERR_NAME_NOT_RESOLVED</code> or a connection error instead of this one.</p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-typeerror-failed-to-fetch/">TypeError: Failed to fetch</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li><li><a href="/web/web-mixed-content-blocked/">Mixed Content: The page was loaded over HTTPS, but requested an insecure resource. This request has been blocked.</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

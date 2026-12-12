@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>build constraints exclude all Go files in /path/to/package — how to fix</title>
+<meta name="description" content="Every `.go` file in that package is excluded for the current build: by `//go:build` lines, by `_linux`/`_windows`-style file name suffixes, or because they use cgo while `CGO_ENABLED=0`.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-build-constraints-exclude-all-go-files/">
+<meta property="og:title" content="build constraints exclude all Go files in /path/to/package — how to fix"><meta property="og:description" content="Every `.go` file in that package is excluded for the current build: by `//go:build` lines, by `_linux`/`_windows`-style file name suffixes, or because they use cgo while `CGO_ENABLED=0`.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-build-constraints-exclude-all-go-files/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "build constraints exclude all Go files in /path/to/package \u2014 how to fix", "description": "Every `.go` file in that package is excluded for the current build: by `//go:build` lines, by `_linux`/`_windows`-style file name suffixes, or because they use cgo while `CGO_ENABLED=0`.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/go/go-build-constraints-exclude-all-go-files/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "build constraints exclude all Go files in /path/to/package", "item": "https://errorfix-hollis.github.io/go/go-build-constraints-exclude-all-go-files/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>build constraints exclude all Go files in /path/to/package — how to fix</h1>
+<pre class="err"><code>package example.com/app/internal/sys: build constraints exclude all Go files in /home/me/app/internal/sys
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> See why with <code>go list -f '{{.IgnoredGoFiles}}' ./internal/sys</code> and <code>go env GOOS GOARCH CGO_ENABLED</code>. Then build for the right target (<code>GOOS=linux go build</code>), pass the needed tag (<code>go build -tags integration</code>), enable cgo (<code>CGO_ENABLED=1</code>), or add a file that builds on every platform.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Before compiling, Go decides which files belong to the current build. A file is left out when:</p>
+<ul>
+<li>its <code>//go:build</code> line (or old <code>// +build</code> line) doesn't match the current <code>GOOS</code>, <code>GOARCH</code>, Go version or <code>-tags</code></li>
+<li>its name ends in a GOOS/GOARCH suffix that doesn't match, for example <code>poll_windows.go</code>, <code>asm_arm64.go</code>, <code>term_linux_amd64.go</code></li>
+<li>it imports <code>"C"</code> and cgo is disabled</li>
+<li>it ends in <code>_test.go</code> (only included by <code>go test</code>)</li>
+</ul>
+<p>If that leaves zero files, the package can't be built and you get this error.</p>
+<h2 id="find-out-which-files-are-ignored">Find out which files are ignored</h2>
+<pre><code class="language-bash">go env GOOS GOARCH CGO_ENABLED
+go list -f '{{.GoFiles}} | ignored: {{.IgnoredGoFiles}}' ./internal/sys
+head -3 internal/sys/*.go        # look at the //go:build lines
+</code></pre>
+<h2 id="cause-1-the-package-only-supports-other-platforms">Cause 1: the package only supports other platforms</h2>
+<pre><code class="language-go">//go:build linux
+
+package sys
+</code></pre>
+<p>On macOS or Windows this file is excluded. If every file in the package looks like that, building on your machine fails.</p>
+<p>Fix: build for the target platform:</p>
+<pre><code class="language-bash">GOOS=linux GOARCH=amd64 go build ./...
+</code></pre>
+<p>PowerShell:</p>
+<pre><code class="language-powershell">$env:GOOS=&quot;linux&quot;; $env:GOARCH=&quot;amd64&quot;; go build ./...
+</code></pre>
+<p>Or, if the package should work everywhere, add an implementation for the other platforms, e.g. <code>sys_other.go</code>:</p>
+<pre><code class="language-go">//go:build !linux
+
+package sys
+
+func Setup() error { return nil }
+</code></pre>
+<p>Make sure every exported function exists in both variants.</p>
+<h2 id="cause-2-custom-build-tags-not-passed">Cause 2: custom build tags not passed</h2>
+<p>Files guarded by your own tags are only included when you ask for them:</p>
+<pre><code class="language-go">//go:build integration
+</code></pre>
+<pre><code class="language-bash">go test -tags integration ./...
+go build -tags &quot;integration debug&quot; ./...
+</code></pre>
+<h2 id="cause-3-cgo-is-disabled">Cause 3: cgo is disabled</h2>
+<p>Files with <code>import "C"</code> are excluded when <code>CGO_ENABLED=0</code>. That's the default when cross-compiling and when no C compiler is found, and many Dockerfiles set it explicitly.</p>
+<pre><code class="language-bash">go env CGO_ENABLED
+CGO_ENABLED=1 go build ./...
+</code></pre>
+<p>Enabling cgo needs a C compiler (<code>gcc</code>/<code>clang</code>) for the target. Alternatively, choose a pure-Go library (for SQLite, for example, <code>modernc.org/sqlite</code> instead of <code>github.com/mattn/go-sqlite3</code>).</p>
+<h2 id="cause-4-only-test-files-or-the-wrong-directory">Cause 4: only test files, or the wrong directory</h2>
+<p>A directory containing only <code>_test.go</code> files can be tested but not built with <code>go build</code>. Also check that you didn't point the command at a folder of examples or generated code that is guarded with <code>//go:build ignore</code>:</p>
+<pre><code class="language-go">//go:build ignore
+</code></pre>
+<p>Files with this line are never built; they're meant to be run with <code>go run file.go</code>.</p>
+<h2 id="cause-5-malformed-build-line">Cause 5: malformed build line</h2>
+<p>A build constraint must come before the <code>package</code> clause and be followed by a blank line. Typos such as <code>// go:build linux</code> (space after <code>//</code>) are treated as normal comments, while a wrong expression like <code>//go:build linux &amp;&amp; windows</code> excludes the file everywhere. Run <code>go vet</code> to catch malformed constraints.</p>
+<h2 id="in-vs-code-gopls">In VS Code / gopls</h2>
+<p>The editor may show this error for files of another platform or tag even though your build works. Tell gopls which tags or platform to use in <code>settings.json</code>:</p>
+<pre><code class="language-json">&quot;gopls&quot;: {
+  &quot;buildFlags&quot;: [&quot;-tags=integration&quot;]
+},
+&quot;go.toolsEnvVars&quot;: { &quot;GOOS&quot;: &quot;linux&quot; }
+</code></pre>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li><li><a href="/go/go-module-found-but-does-not-contain-package/">module found, but does not contain package</a></li><li><a href="/go/go-no-required-module-provides-package/">no required module provides package</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-cannot-use-as-value-in-assignment/">cannot use x (variable of type T) as U value in assignment</a></li><li><a href="/go/go-cannot-use-nil-as-type/">cannot use nil as string value in assignment</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: invalid input syntax for type integer (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL tried to convert a text value to an integer and it isn&#x27;t a valid whole number: an empty string, a decimal, a word like &quot;undefined&quot;, or a value with spaces or symbols.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-integer/">
+<meta property="og:title" content="ERROR: invalid input syntax for type integer (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL tried to convert a text value to an integer and it isn&#x27;t a valid whole number: an empty string, a decimal, a word like &quot;undefined&quot;, or a value with spaces or symbols.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-integer/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: invalid input syntax for type integer (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL tried to convert a text value to an integer and it isn't a valid whole number: an empty string, a decimal, a word like \"undefined\", or a value with spaces or symbols.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-integer/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: invalid input syntax for type integer", "item": "https://errorfix-hollis.github.io/database/db-postgres-invalid-input-syntax-for-type-integer/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: invalid input syntax for type integer (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  invalid input syntax for type integer: &quot;&quot;
+ERROR:  invalid input syntax for type integer: &quot;abc&quot;
+LINE 1: SELECT * FROM users WHERE id = &#x27;&#x27;;
+                                       ^
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Send NULL instead of empty strings (<code>NULLIF(col, '')::int</code>), fix the value in your app (it's often "undefined" or "NaN" from JavaScript), and for CSV imports use <code>COPY ... WITH (FORMAT csv, FORCE_NULL (col))</code> or clean the column first.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The value in quotes after the colon is the exact text PostgreSQL tried to turn into an <code>integer</code> (SQLSTATE <code>22P02</code>, <code>invalid_text_representation</code>). It happens when you insert into, compare against, or cast to an <code>integer</code>/<code>bigint</code>/<code>smallint</code>.</p>
+<p>Only optional whitespace, an optional sign and digits are accepted. These all fail:</p>
+<pre><code class="language-sql">SELECT ''::int;          -- empty string
+SELECT '1.5'::int;       -- decimal
+SELECT 'undefined'::int; -- placeholder from app code
+SELECT '1,000'::int;     -- thousands separator
+</code></pre>
+<p>The same message exists for other types: <code>type uuid</code>, <code>type numeric</code>, <code>type boolean</code>, <code>type json</code>, <code>type date</code>.</p>
+<h2 id="cause-1-an-empty-string-instead-of-null">Cause 1: an empty string instead of NULL</h2>
+<p>Forms and CSVs produce <code>''</code> for "no value". Empty string is not NULL in PostgreSQL. Convert it:</p>
+<pre><code class="language-sql">INSERT INTO orders (customer_id)
+VALUES (NULLIF($1, '')::int);
+</code></pre>
+<p>Better: convert in the application before sending (<code>None</code> / <code>null</code> instead of <code>""</code>).</p>
+<h2 id="cause-2-undefined-null-or-nan-from-the-app">Cause 2: "undefined", "null" or "NaN" from the app</h2>
+<p><code>invalid input syntax for type integer: "undefined"</code> means your code stringified a missing JavaScript value, e.g. a route <code>/users/undefined</code>. Validate before querying:</p>
+<pre><code class="language-js">const id = Number.parseInt(req.params.id, 10);
+if (!Number.isInteger(id)) return res.status(400).send('bad id');
+await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+</code></pre>
+<p>Always pass values as query parameters; don't build SQL with string concatenation.</p>
+<h2 id="cause-3-decimals-or-formatted-numbers">Cause 3: decimals or formatted numbers</h2>
+<p>If the column really should hold fractions, change its type:</p>
+<pre><code class="language-sql">ALTER TABLE products ALTER COLUMN price TYPE numeric(10,2);
+</code></pre>
+<p>To convert a decimal string to an integer, go through <code>numeric</code>:</p>
+<pre><code class="language-sql">SELECT round('1.5'::numeric)::int;   -- 2
+SELECT replace('1,000', ',', '')::int;
+</code></pre>
+<h2 id="cause-4-casting-a-text-column-that-has-bad-rows">Cause 4: casting a text column that has bad rows</h2>
+<p><code>ALTER COLUMN ... TYPE integer USING col::integer</code> or a <code>WHERE col::int &gt; 5</code> fails on the first non-numeric row. Find them:</p>
+<pre><code class="language-sql">SELECT id, col FROM t WHERE col !~ '^\s*[+-]?\d+\s*$';
+</code></pre>
+<p>Then convert safely:</p>
+<pre><code class="language-sql">ALTER TABLE t
+  ALTER COLUMN col TYPE integer
+  USING CASE WHEN col ~ '^\s*[+-]?\d+\s*$' THEN col::integer END;
+</code></pre>
+<p>Rows that don't match become NULL — review them first.</p>
+<h2 id="cause-5-csv-import-with-copy">Cause 5: CSV import with COPY</h2>
+<p>In <code>FORMAT csv</code>, an unquoted empty field is read as NULL, but a quoted empty field (<code>""</code>) is an empty string and fails. Tell COPY to treat it as NULL for specific columns:</p>
+<pre><code class="language-sql">COPY orders (id, customer_id, total)
+FROM '/tmp/orders.csv'
+WITH (FORMAT csv, HEADER true, FORCE_NULL (customer_id));
+</code></pre>
+<p>From <code>psql</code> without server file access use <code>\copy</code> with the same options. For messy files, load into a staging table with <code>text</code> columns, clean with SQL, then <code>INSERT ... SELECT</code> into the real table. The <a href="/tools/csv-to-json/">CSV to JSON tool</a> is handy for eyeballing which rows are off.</p>
+<h2 id="cause-6-comparing-an-integer-column-to-text">Cause 6: comparing an integer column to text</h2>
+<p><code>WHERE id = ''</code> or a mistyped column (<code>WHERE id = name</code>) triggers the cast. If the message says <code>operator does not exist: integer = text</code> instead, see <a href="/database/db-postgres-operator-does-not-exist-integer-text/">operator does not exist</a>.</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-null-value-in-column-violates-not-null-constraint/">ERROR: null value in column violates not-null constraint</a></li><li><a href="/database/db-postgres-operator-does-not-exist-integer-text/">ERROR: operator does not exist: integer = text</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

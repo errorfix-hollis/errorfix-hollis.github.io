@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>no matching key exchange method found. Their offer: diffie-hellman-group1-sha1 (SSH) — how to fix</title>
+<meta name="description" content="Your SSH client and the server share no key exchange (KEX) algorithm. Modern OpenSSH disables old SHA-1 based methods that legacy servers, routers and switches still only offer.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-no-matching-key-exchange-method-found/">
+<meta property="og:title" content="no matching key exchange method found. Their offer: diffie-hellman-group1-sha1 (SSH) — how to fix"><meta property="og:description" content="Your SSH client and the server share no key exchange (KEX) algorithm. Modern OpenSSH disables old SHA-1 based methods that legacy servers, routers and switches still only offer.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-no-matching-key-exchange-method-found/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "no matching key exchange method found. Their offer: diffie-hellman-group1-sha1 (SSH) \u2014 how to fix", "description": "Your SSH client and the server share no key exchange (KEX) algorithm. Modern OpenSSH disables old SHA-1 based methods that legacy servers, routers and switches still only offer.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/ssh/ssh-no-matching-key-exchange-method-found/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "no matching key exchange method found. Their offer: diffie-hellman-group1-sha1", "item": "https://errorfix-hollis.github.io/ssh/ssh-no-matching-key-exchange-method-found/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>no matching key exchange method found. Their offer: diffie-hellman-group1-sha1 (SSH) — how to fix</h1>
+<pre class="err"><code>Unable to negotiate with 192.168.1.1 port 22: no matching key exchange method found. Their offer: diffie-hellman-group1-sha1,diffie-hellman-group14-sha1
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Re-enable the algorithm the server offers, for that host only: <code>ssh -oKexAlgorithms=+diffie-hellman-group1-sha1 user@host</code>, or add <code>KexAlgorithms +diffie-hellman-group1-sha1</code> under a <code>Host</code> block in <code>~/.ssh/config</code>. Long term, upgrade the server's SSH firmware/software.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The first step of an SSH connection is agreeing on a key exchange algorithm. The client sends its list, the server sends its list (the part after <code>Their offer:</code>), and if there's no overlap the connection is aborted. Current OpenSSH clients no longer enable <code>diffie-hellman-group1-sha1</code> and other weak methods by default, while old devices (network gear, NAS boxes, old Linux/Unix servers) may offer nothing else.</p>
+<p>The algorithm names in <code>Their offer:</code> tell you exactly what to enable. See what your client supports with:</p>
+<pre><code class="language-bash">ssh -Q kex
+</code></pre>
+<h2 id="fix-1-enable-the-algorithm-for-one-connection">Fix 1: enable the algorithm for one connection</h2>
+<p>The <code>+</code> prepends to the default list instead of replacing it:</p>
+<pre><code class="language-bash">ssh -oKexAlgorithms=+diffie-hellman-group1-sha1 admin@192.168.1.1
+</code></pre>
+<p>Same option works for <code>scp</code> and <code>sftp</code>:</p>
+<pre><code class="language-bash">scp -oKexAlgorithms=+diffie-hellman-group1-sha1 file.txt admin@192.168.1.1:/tmp/
+</code></pre>
+<h2 id="fix-2-make-it-permanent-for-that-host-only">Fix 2: make it permanent for that host only</h2>
+<p>In <code>~/.ssh/config</code>:</p>
+<pre><code>Host oldswitch
+    HostName 192.168.1.1
+    User admin
+    KexAlgorithms +diffie-hellman-group1-sha1
+</code></pre>
+<p>Then just <code>ssh oldswitch</code>. Keep it scoped to the <code>Host</code> that needs it — don't add weak algorithms under <code>Host *</code>.</p>
+<h2 id="fix-3-the-next-error-appears-host-key-or-cipher">Fix 3: the next error appears (host key or cipher)</h2>
+<p>Old servers often fail at the next negotiation step too. Each message names its option:</p>
+<ul>
+<li><code>no matching host key type found. Their offer: ssh-rsa,ssh-dss</code> → add <code>HostKeyAlgorithms +ssh-rsa</code> (and usually <code>PubkeyAcceptedAlgorithms +ssh-rsa</code> if you log in with an RSA key)</li>
+<li><code>no matching cipher found. Their offer: aes128-cbc,3des-cbc</code> → add <code>Ciphers +aes128-cbc</code></li>
+</ul>
+<p>A full legacy block might look like:</p>
+<pre><code>Host oldswitch
+    HostName 192.168.1.1
+    KexAlgorithms +diffie-hellman-group1-sha1
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAcceptedAlgorithms +ssh-rsa
+    Ciphers +aes128-cbc
+</code></pre>
+<p>If <code>ssh -Q kex</code> (or <code>ssh -Q cipher</code>) doesn't list the algorithm at all, your OpenSSH build no longer includes it and the <code>+</code> option won't help; use an older client or another SSH client for that device.</p>
+<h2 id="fix-4-system-crypto-policy-rhel-fedora-centos-stream">Fix 4: system crypto policy (RHEL, Fedora, CentOS Stream)</h2>
+<p>On these distributions a system-wide crypto policy can block old algorithms even when you enable them in your config. The policy can be relaxed with <code>update-crypto-policies --set LEGACY</code>, but that weakens every TLS/SSH connection on the machine; prefer a per-host config or a separate client.</p>
+<h2 id="fix-5-upgrade-the-server-the-real-fix">Fix 5: upgrade the server (the real fix)</h2>
+<p><code>diffie-hellman-group1-sha1</code> uses a 1024-bit group and SHA-1 and is considered weak. If you manage the device, update its firmware or SSH daemon, or enable modern algorithms (e.g. <code>curve25519-sha256</code>, <code>diffie-hellman-group14-sha256</code>) in its SSH settings so clients no longer need the workaround.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-kex-exchange-identification-connection-closed/">kex_exchange_identification: Connection closed by remote host</a></li><li><a href="/ssh/ssh-no-matching-host-key-type-found/">no matching host key type found. Their offer: ssh-rsa</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-authentication-refused-bad-ownership-or-modes/">Authentication refused: bad ownership or modes for directory /home/user/.ssh</a></li><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Module not found: Can&#x27;t resolve &#x27;fs&#x27; (JavaScript) — how to fix</title>
+<meta name="description" content="A file that ends up in the browser bundle imports Node&#x27;s fs module (directly or through a library). Browsers have no file system, so the bundler can&#x27;t resolve it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-nextjs-module-not-found-cant-resolve-fs/">
+<meta property="og:title" content="Module not found: Can&#x27;t resolve &#x27;fs&#x27; (JavaScript) — how to fix"><meta property="og:description" content="A file that ends up in the browser bundle imports Node&#x27;s fs module (directly or through a library). Browsers have no file system, so the bundler can&#x27;t resolve it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-nextjs-module-not-found-cant-resolve-fs/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Module not found: Can't resolve 'fs' (JavaScript) \u2014 how to fix", "description": "A file that ends up in the browser bundle imports Node's fs module (directly or through a library). Browsers have no file system, so the bundler can't resolve it.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/javascript/js-nextjs-module-not-found-cant-resolve-fs/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "Module not found: Can't resolve 'fs'", "item": "https://errorfix-hollis.github.io/javascript/js-nextjs-module-not-found-cant-resolve-fs/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>Module not found: Can&#x27;t resolve &#x27;fs&#x27; (JavaScript) — how to fix</h1>
+<pre class="err"><code>Module not found: Can&#x27;t resolve &#x27;fs&#x27;
+
+https://nextjs.org/docs/messages/module-not-found
+
+Import trace for requested module:
+./lib/posts.js
+./components/PostList.js
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Move the <code>fs</code> code to server-only code: a Server Component, a Route Handler, <code>getStaticProps</code>/<code>getServerSideProps</code>, or a file marked with <code>import 'server-only'</code>. Read the Import trace to find which client file pulls it in. Only as a last resort for a library that never really calls fs in the browser, add <code>config.resolve.fallback = { fs: false }</code> for the client build.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Next.js builds two bundles: one for the server (Node.js, where <code>fs</code> exists) and one for the browser (where it doesn't). The error means some module reachable from the <strong>client</strong> bundle does <code>import fs from 'fs'</code> or <code>require('fs')</code>. The "Import trace for requested module" lists the chain from the file using <code>fs</code> up to the client entry that imports it. Read it bottom-up to find the client file that shouldn't be importing it.</p>
+<h2 id="cause-1-a-client-component-imports-fs-code-app-router">Cause 1: a Client Component imports fs code (App Router)</h2>
+<p>Any file with <code>'use client'</code> at the top, and everything it imports, goes to the browser.</p>
+<pre><code class="language-jsx">'use client'
+import { getPosts } from '@/lib/posts'   // lib/posts.js uses fs -&gt; error
+</code></pre>
+<p><strong>Fix:</strong> read the files in a Server Component and pass the data down as props:</p>
+<pre><code class="language-jsx">// app/blog/page.js  (Server Component, no 'use client')
+import { getPosts } from '@/lib/posts'
+import PostList from './PostList'          // client component
+
+export default async function Page() {
+  const posts = await getPosts()
+  return &lt;PostList posts={posts} /&gt;
+}
+</code></pre>
+<p>To get a clear build error if this happens again, guard server-only modules:</p>
+<pre><code class="language-bash">npm install server-only
+</code></pre>
+<pre><code class="language-js">// lib/posts.js
+import 'server-only'
+import fs from 'fs/promises'
+</code></pre>
+<p>If a client component needs the data at runtime, expose it through a Route Handler (<code>app/api/posts/route.js</code>) and <code>fetch()</code> it.</p>
+<h2 id="cause-2-pages-router-fs-used-outside-data-fetching-functions">Cause 2: Pages Router, fs used outside data-fetching functions</h2>
+<p>In <code>pages/</code>, Next.js removes imports that are used <strong>only</strong> inside <code>getStaticProps</code>, <code>getStaticPaths</code> or <code>getServerSideProps</code> from the client bundle. If <code>fs</code> (or a helper using it) is also used in the component body or in another exported function, it stays in the bundle.</p>
+<pre><code class="language-js">import fs from 'fs'
+import path from 'path'
+
+export async function getStaticProps() {
+  const raw = fs.readFileSync(path.join(process.cwd(), 'data.json'), 'utf8')
+  return { props: { data: JSON.parse(raw) } }
+}
+
+export default function Page({ data }) {
+  // don't touch fs here
+  return &lt;pre&gt;{JSON.stringify(data, null, 2)}&lt;/pre&gt;
+}
+</code></pre>
+<p>Also don't import helpers that use <code>fs</code> from files under <code>components/</code> that are rendered on the client.</p>
+<h2 id="cause-3-a-library-that-is-meant-for-node">Cause 3: a library that is meant for Node</h2>
+<p>Packages like database drivers, <code>dotenv</code>, <code>fs-extra</code> or some SDKs import <code>fs</code>. Importing them in a client file triggers the error. Use them only in server code (API routes, Server Components, Server Actions).</p>
+<h2 id="fix-4-last-resort-tell-webpack-to-stub-fs">Fix 4 (last resort): tell webpack to stub fs</h2>
+<p>If a third-party browser-capable package merely <em>references</em> <code>fs</code> in a code path the browser never runs, you can replace it with an empty module for the client build:</p>
+<pre><code class="language-js">// next.config.js
+module.exports = {
+  webpack: (config, { isServer }) =&gt; {
+    if (!isServer) {
+      config.resolve.fallback = { ...config.resolve.fallback, fs: false }
+    }
+    return config
+  },
+}
+</code></pre>
+<p>This only silences the build. If the code actually calls <code>fs</code> in the browser, it will fail at runtime instead. This config applies to webpack builds, not Turbopack.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-module-not-found-error-cant-resolve/">Module not found: Error: Can&#x27;t resolve</a></li><li><a href="/javascript/js-webpack-breaking-change-webpack-5-used-to-include-polyfills/">BREAKING CHANGE: webpack &lt; 5 used to include polyfills for node.js core modules by default.</a></li><li><a href="/javascript/js-youre-importing-a-component-that-needs-usestate/">You&#x27;re importing a component that needs useState. It only works in a Client Component but none of its parents are marked with &quot;use client&quot;</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

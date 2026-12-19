@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2451: Cannot redeclare block-scoped variable (TypeScript) — how to fix</title>
+<meta name="description" content="TypeScript found two let/const declarations with the same name in one scope. Usually the files are being treated as global scripts instead of modules, so their top-level variables collide.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2451-cannot-redeclare-block-scoped-variable/">
+<meta property="og:title" content="TS2451: Cannot redeclare block-scoped variable (TypeScript) — how to fix"><meta property="og:description" content="TypeScript found two let/const declarations with the same name in one scope. Usually the files are being treated as global scripts instead of modules, so their top-level variables collide.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2451-cannot-redeclare-block-scoped-variable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2451: Cannot redeclare block-scoped variable (TypeScript) \u2014 how to fix", "description": "TypeScript found two let/const declarations with the same name in one scope. Usually the files are being treated as global scripts instead of modules, so their top-level variables collide.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/javascript/js-ts2451-cannot-redeclare-block-scoped-variable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2451: Cannot redeclare block-scoped variable", "item": "https://errorfix-hollis.github.io/javascript/js-ts2451-cannot-redeclare-block-scoped-variable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2451: Cannot redeclare block-scoped variable (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS2451: Cannot redeclare block-scoped variable &#x27;name&#x27;.
+index.ts(1,7): error TS2451: Cannot redeclare block-scoped variable &#x27;express&#x27;.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make the file a module by adding an import or <code>export {};</code> at the top, or set <code>"moduleDetection": "force"</code> in tsconfig.json. If the name clashes with a DOM global like <code>name</code>, rename it. Otherwise remove the duplicate <code>let</code>/<code>const</code> in the same scope.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>let</code> and <code>const</code> can only be declared once per scope. TypeScript reports TS2451 when it sees a second declaration of the same name. The surprising part: a <code>.ts</code> file with no <code>import</code> or <code>export</code> is a <em>script</em>, and all scripts share one global scope. So <code>const express = require('express')</code> in two files is a redeclaration.</p>
+<h2 id="cause-1-files-without-importexport-are-global-scripts">Cause 1: files without import/export are global scripts</h2>
+<pre><code class="language-ts">// a.ts
+const express = require(&quot;express&quot;);
+
+// b.ts
+const express = require(&quot;express&quot;); // TS2451
+</code></pre>
+<p>Fix: turn each file into a module. Any top-level <code>import</code> or <code>export</code> does it; if you have none, add:</p>
+<pre><code class="language-ts">export {};
+</code></pre>
+<p>Or switch to ES imports, which also makes the file a module:</p>
+<pre><code class="language-ts">import express from &quot;express&quot;;
+</code></pre>
+<p>Since TypeScript 4.7 you can make every file a module in <code>tsconfig.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;compilerOptions&quot;: {
+    &quot;moduleDetection&quot;: &quot;force&quot;
+  }
+}
+</code></pre>
+<h2 id="cause-2-the-name-collides-with-a-dom-global">Cause 2: the name collides with a DOM global</h2>
+<p>With the default <code>lib</code> (which includes <code>dom</code>), names such as <code>name</code>, <code>status</code>, <code>close</code>, <code>top</code>, <code>event</code> and <code>length</code> are already declared globally. In a script file:</p>
+<pre><code class="language-ts">const name = &quot;Ada&quot;; // TS2451: Cannot redeclare block-scoped variable 'name'
+</code></pre>
+<p>Fix: make the file a module (Cause 1) or rename the variable. For a Node project that does not need browser types, drop <code>dom</code> from <code>lib</code>:</p>
+<pre><code class="language-json">{ &quot;compilerOptions&quot;: { &quot;lib&quot;: [&quot;ES2022&quot;] } }
+</code></pre>
+<h2 id="cause-3-real-duplicate-in-the-same-scope">Cause 3: real duplicate in the same scope</h2>
+<pre><code class="language-ts">let total = 0;
+// ...
+let total = 10; // TS2451
+</code></pre>
+<p>Assign instead of redeclaring (<code>total = 10;</code>), rename, or move one into its own block. The same applies to <code>switch</code> cases, which share one scope; wrap the case body in braces:</p>
+<pre><code class="language-ts">switch (kind) {
+  case &quot;a&quot;: { const msg = &quot;A&quot;; break; }
+  case &quot;b&quot;: { const msg = &quot;B&quot;; break; }
+}
+</code></pre>
+<h2 id="cause-4-compiled-js-files-are-included-too">Cause 4: compiled .js files are included too</h2>
+<p>If <code>tsc</code> output lands next to the sources and <code>allowJs</code> is on, both <code>index.ts</code> and <code>index.js</code> are compiled and declare the same globals. Set <code>outDir</code> and exclude it:</p>
+<pre><code class="language-json">{
+  &quot;compilerOptions&quot;: { &quot;outDir&quot;: &quot;dist&quot; },
+  &quot;include&quot;: [&quot;src&quot;]
+}
+</code></pre>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-syntaxerror-identifier-has-already-been-declared/">SyntaxError: Identifier has already been declared</a></li><li><a href="/javascript/js-ts2304-cannot-find-name/">error TS2304: Cannot find name</a></li><li><a href="/javascript/js-ts2588-cannot-assign-to-because-it-is-a-constant/">TS2588: Cannot assign to &#x27;x&#x27; because it is a constant.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

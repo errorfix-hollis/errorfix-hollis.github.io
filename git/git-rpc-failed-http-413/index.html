@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413 (Git) — how to fix</title>
+<meta name="description" content="The HTTP server (or a reverse proxy/CDN in front of it) rejected your push because the request body was too large. HTTP 413 means &quot;Payload Too Large&quot;. Git can&#x27;t fix this on the client side; you either raise the server limit or push less at once.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-rpc-failed-http-413/">
+<meta property="og:title" content="error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413 (Git) — how to fix"><meta property="og:description" content="The HTTP server (or a reverse proxy/CDN in front of it) rejected your push because the request body was too large. HTTP 413 means &quot;Payload Too Large&quot;. Git can&#x27;t fix this on the client side; you either raise the server limit or push less at once.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-rpc-failed-http-413/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413 (Git) \u2014 how to fix", "description": "The HTTP server (or a reverse proxy/CDN in front of it) rejected your push because the request body was too large. HTTP 413 means \"Payload Too Large\". Git can't fix this on the client side; you either raise the server limit or push less at once.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/git/git-rpc-failed-http-413/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413", "item": "https://errorfix-hollis.github.io/git/git-rpc-failed-http-413/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413 (Git) — how to fix</h1>
+<pre class="err"><code>Enumerating objects: 1532, done.
+Writing objects: 100% (1532/1532), 312.40 MiB | 8.10 MiB/s, done.
+error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413
+send-pack: unexpected disconnect while reading sideband packet
+fatal: the remote end hung up unexpectedly
+Everything up-to-date
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> If you run the server: raise the proxy limit, e.g. nginx <code>client_max_body_size 0;</code> (or a large value like <code>1g</code>) in the Git server block, then <code>sudo nginx -s reload</code>. Otherwise push over SSH instead of HTTPS, push history in smaller chunks (<code>git push origin &lt;older-commit&gt;:refs/heads/main</code>), and move big binaries to Git LFS.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A <code>git push</code> over HTTPS sends all new objects as one pack in an HTTP POST. A server, load balancer or proxy on the way has a maximum request body size; when the pack is larger, it answers <code>413 Payload Too Large</code> (<code>Request Entity Too Large</code>) and Git aborts. The final <code>Everything up-to-date</code> is misleading: nothing was pushed.</p>
+<p>It typically appears when pushing a repository for the first time, after committing large files, or when migrating a repo with long history to a self-hosted server.</p>
+<p>Check how big the push is:</p>
+<pre><code class="language-bash">git count-objects -vH
+</code></pre>
+<h2 id="fix-1-raise-the-limit-on-the-proxy-self-hosted-git">Fix 1: raise the limit on the proxy (self-hosted Git)</h2>
+<p>Self-hosted GitLab, Gitea, Forgejo, Bitbucket Server or a plain <code>git http-backend</code> is often behind nginx, whose default <code>client_max_body_size</code> is only 1 MB:</p>
+<pre><code class="language-nginx">server {
+    server_name git.example.com;
+    client_max_body_size 0;      # 0 = no limit; or e.g. 2g
+    # ...
+}
+</code></pre>
+<pre><code class="language-bash">sudo nginx -t &amp;&amp; sudo nginx -s reload
+</code></pre>
+<p>If the server runs in Kubernetes behind ingress-nginx, set the annotation on the Ingress:</p>
+<pre><code class="language-yaml">metadata:
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: &quot;0&quot;
+</code></pre>
+<p>Check every hop: an outer proxy, load balancer or CDN can have its own limit. Cloudflare limits request bodies by plan (100 MB on Free), which a large push easily exceeds; push via a hostname that isn't proxied, or use SSH. The server application itself may also have a limit; see its docs for its maximum push/upload size setting.</p>
+<h2 id="fix-2-push-over-ssh">Fix 2: push over SSH</h2>
+<p>SSH doesn't go through the HTTP proxy, so its body limit doesn't apply:</p>
+<pre><code class="language-bash">git remote set-url origin git@git.example.com:team/repo.git
+git push -u origin main
+</code></pre>
+<h2 id="fix-3-push-in-smaller-pieces">Fix 3: push in smaller pieces</h2>
+<p>If you can't change the server, push older commits first so each request is smaller:</p>
+<pre><code class="language-bash">git log --oneline --reverse | awk 'NR % 500 == 0 {print $1}'   # pick checkpoints
+git push origin &lt;commit-sha&gt;:refs/heads/main
+git push origin &lt;later-sha&gt;:refs/heads/main
+git push origin main
+</code></pre>
+<p>Each push only sends objects the server doesn't have yet. This doesn't help if a single commit alone is too large.</p>
+<h2 id="fix-4-stop-pushing-large-files">Fix 4: stop pushing large files</h2>
+<p>Big binaries (videos, datasets, build outputs, <code>node_modules</code>) make the pack huge. Find them:</p>
+<pre><code class="language-bash">git rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)' \
+  | awk '$1==&quot;blob&quot; &amp;&amp; $3 &gt; 10485760' | sort -k3 -n
+</code></pre>
+<p>Track new ones with Git LFS (<code>git lfs track "*.zip"</code>), and remove ones already in history with <code>git filter-repo</code> before pushing. Add build folders to <code>.gitignore</code> (the <a href="/tools/gitignore-generator/">gitignore generator</a> has templates).</p>
+<h2 id="not-the-same-as-curl-92-or-early-eof">Not the same as <code>curl 92</code> or <code>early EOF</code></h2>
+<p><code>HTTP 413</code> is an explicit size rejection. Errors like <code>RPC failed; curl 92 HTTP/2 stream was not closed cleanly</code> or <code>early EOF</code> are connection problems; see <a href="/git/git-rpc-failed-curl-92-early-eof/">RPC failed curl 92</a>.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-gh001-large-files-detected/">remote: error: GH001: Large files detected. You may want to try Git Large File Storage</a></li><li><a href="/git/git-remote-end-hung-up-unexpectedly/">fatal: the remote end hung up unexpectedly</a></li><li><a href="/git/git-rpc-failed-curl-92-early-eof/">error: RPC failed; curl 92 HTTP/2 stream 0 was not closed cleanly</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

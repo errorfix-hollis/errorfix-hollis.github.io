@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mounts denied: The path is not shared from the host and is not known to Docker — how to fix</title>
+<meta name="description" content="Docker Desktop runs containers in a VM and can only bind-mount host folders that are in its File Sharing list. The folder you mounted (often outside your home directory) isn&#x27;t in that list.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-mounts-denied-path-is-not-shared-from-the-host/">
+<meta property="og:title" content="Mounts denied: The path is not shared from the host and is not known to Docker — how to fix"><meta property="og:description" content="Docker Desktop runs containers in a VM and can only bind-mount host folders that are in its File Sharing list. The folder you mounted (often outside your home directory) isn&#x27;t in that list.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-mounts-denied-path-is-not-shared-from-the-host/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Mounts denied: The path is not shared from the host and is not known to Docker \u2014 how to fix", "description": "Docker Desktop runs containers in a VM and can only bind-mount host folders that are in its File Sharing list. The folder you mounted (often outside your home directory) isn't in that list.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/docker/docker-mounts-denied-path-is-not-shared-from-the-host/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Mounts denied: The path is not shared from the host and is not known to Docker", "item": "https://errorfix-hollis.github.io/docker/docker-mounts-denied-path-is-not-shared-from-the-host/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Mounts denied: The path is not shared from the host and is not known to Docker — how to fix</h1>
+<pre class="err"><code>docker: Error response from daemon: Mounts denied:
+The path /opt/myapp/config is not shared from the host and is not known to Docker.
+You can configure shared paths from Docker -&gt; Preferences... -&gt; Resources -&gt; File Sharing.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Open Docker Desktop → Settings → Resources → File sharing, add the folder (or a parent) and click Apply &amp; restart. Or move the project under your home folder (e.g. /Users/you/...), which is shared by default.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>On macOS (and Docker Desktop in general), the Docker engine runs inside a lightweight Linux VM, not on your machine directly. A bind mount like <code>-v /opt/myapp/config:/config</code> has to be passed through from the host into that VM. Docker Desktop only does that for directories listed under <strong>File sharing</strong>. Anything else is refused with <code>Mounts denied</code>.</p>
+<p>On macOS the default list typically includes <code>/Users</code>, <code>/Volumes</code>, <code>/private</code>, <code>/tmp</code> and <code>/var/folders</code>. Paths like <code>/opt</code>, <code>/usr/local</code>, <code>/srv</code> or a custom top-level folder aren't shared.</p>
+<p>This is a Docker Desktop message. Docker Engine installed directly on Linux has no such restriction (it shows <a href="/docker/docker-bind-source-path-does-not-exist/">bind source path does not exist</a> for missing paths instead).</p>
+<h2 id="fix-1-add-the-folder-to-file-sharing">Fix 1: add the folder to File sharing</h2>
+<ol>
+<li>Open Docker Desktop.</li>
+<li>Go to <strong>Settings</strong> (gear icon) → <strong>Resources</strong> → <strong>File sharing</strong>.</li>
+<li>Add the directory from the error, or a parent such as <code>/opt</code>.</li>
+<li>Click <strong>Apply &amp; restart</strong>.</li>
+</ol>
+<p>Then rerun the command. Sharing a parent covers all its subfolders.</p>
+<h2 id="fix-2-keep-projects-under-your-home-directory">Fix 2: keep projects under your home directory</h2>
+<p>The simplest long-term setup is to keep code and config under <code>/Users/&lt;you&gt;/</code> (macOS) or your Windows user profile, which are shared by default. Use paths relative to the project in Compose:</p>
+<pre><code class="language-yaml">services:
+  web:
+    image: nginx
+    volumes:
+      - ./config:/etc/nginx/conf.d:ro
+</code></pre>
+<p>Compose resolves <code>./config</code> relative to the <code>compose.yaml</code> file.</p>
+<h2 id="fix-3-other-docker-desktop-alternatives">Fix 3: other Docker Desktop alternatives</h2>
+<p>Colima, Rancher Desktop, OrbStack and Podman machine also run a VM and only mount certain host directories (usually your home directory) by default. Check their configuration for mounted paths if you use one of them instead of Docker Desktop.</p>
+<h2 id="windows">Windows</h2>
+<p>With the WSL 2 backend, keep projects inside the WSL filesystem (e.g. <code>~/project</code> in Ubuntu) and run <code>docker</code> from the WSL shell. This avoids sharing issues and is much faster than mounting from <code>C:\</code>.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-buildx-build-requires-exactly-1-argument/">ERROR: &quot;docker buildx build&quot; requires exactly 1 argument.</a></li><li><a href="/docker/docker-cannot-stop-container-permission-denied/">Error response from daemon: cannot stop container: permission denied</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

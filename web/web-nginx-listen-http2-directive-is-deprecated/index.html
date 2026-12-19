@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nginx: [warn] the &quot;listen ... http2&quot; directive is deprecated, use the &quot;http2&quot; directive instead — how to fix</title>
+<meta name="description" content="Since nginx 1.25.1, HTTP/2 is enabled with a separate `http2 on;` directive instead of the `http2` parameter of `listen`. The old form still works but prints this warning on every config test and reload.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-nginx-listen-http2-directive-is-deprecated/">
+<meta property="og:title" content="nginx: [warn] the &quot;listen ... http2&quot; directive is deprecated, use the &quot;http2&quot; directive instead — how to fix"><meta property="og:description" content="Since nginx 1.25.1, HTTP/2 is enabled with a separate `http2 on;` directive instead of the `http2` parameter of `listen`. The old form still works but prints this warning on every config test and reload.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-nginx-listen-http2-directive-is-deprecated/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "nginx: [warn] the \"listen ... http2\" directive is deprecated, use the \"http2\" directive instead \u2014 how to fix", "description": "Since nginx 1.25.1, HTTP/2 is enabled with a separate `http2 on;` directive instead of the `http2` parameter of `listen`. The old form still works but prints this warning on every config test and reload.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/web/web-nginx-listen-http2-directive-is-deprecated/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "nginx: [warn] the \"listen ... http2\" directive is deprecated, use the \"http2\" directive instead", "item": "https://errorfix-hollis.github.io/web/web-nginx-listen-http2-directive-is-deprecated/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>nginx: [warn] the &quot;listen ... http2&quot; directive is deprecated, use the &quot;http2&quot; directive instead — how to fix</h1>
+<pre class="err"><code>nginx: [warn] the &quot;listen ... http2&quot; directive is deprecated, use the &quot;http2&quot; directive instead in /etc/nginx/sites-enabled/example.conf:3
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Replace <code>listen 443 ssl http2;</code> with <code>listen 443 ssl;</code> plus <code>http2 on;</code> inside the server block (do the same for <code>listen [::]:443 ssl http2;</code>). Then <code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code>. Only do this on nginx 1.25.1 or newer (<code>nginx -v</code>); older versions don't know <code>http2 on</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Older configs enable HTTP/2 like this:</p>
+<pre><code class="language-nginx">listen 443 ssl http2;
+</code></pre>
+<p>nginx 1.25.1 added a standalone <code>http2</code> directive and deprecated the <code>listen</code> parameter. It's a warning, not an error: <code>nginx -t</code> still reports success and HTTP/2 still works. But it shows up on every reload and in logs, and the old form may be removed in a future release.</p>
+<p>Check your version first:</p>
+<pre><code class="language-bash">nginx -v
+</code></pre>
+<h2 id="fix-use-http2-on">Fix: use <code>http2 on;</code></h2>
+<p>Before:</p>
+<pre><code class="language-nginx">server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name example.com;
+    ...
+}
+</code></pre>
+<p>After:</p>
+<pre><code class="language-nginx">server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name example.com;
+    ...
+}
+</code></pre>
+<p>Then test and reload:</p>
+<pre><code class="language-bash">sudo nginx -t
+sudo systemctl reload nginx
+</code></pre>
+<p>The warning includes the file and line (<code>example.conf:3</code>). Find all occurrences at once:</p>
+<pre><code class="language-bash">sudo grep -rn &quot;listen.*http2&quot; /etc/nginx/
+</code></pre>
+<p>Look in <code>sites-available</code> / <code>sites-enabled</code>, <code>conf.d</code>, and any included snippets. Certbot-managed blocks are fine to edit; Certbot doesn't rewrite the <code>listen</code> line on renewal.</p>
+<h2 id="several-server-blocks-on-the-same-port">Several server blocks on the same port</h2>
+<p>The <code>http2</code> parameter on <code>listen</code> applied to the whole address:port, so adding it to one server block effectively enabled HTTP/2 for every block on <code>443</code>. <code>http2 on;</code> is set per server block (it can also go in the <code>http</code> block to apply to all). If you want HTTP/2 everywhere, the simplest option is:</p>
+<pre><code class="language-nginx">http {
+    http2 on;
+    ...
+}
+</code></pre>
+<h2 id="dont-use-it-on-old-nginx">Don't use it on old nginx</h2>
+<p>On nginx older than 1.25.1, <code>http2 on;</code> fails the config test with <code>unknown directive "http2"</code>, so keep <code>listen ... http2</code> there. Distribution packages lag: for example, Ubuntu 24.04 ships nginx 1.24, which needs the old syntax, while the nginx.org packages are newer. If you share one config across servers with different versions, keep the old syntax until all are upgraded; the warning is harmless.</p>
+<h2 id="related-warnings">Related warnings</h2>
+<ul>
+<li><code>the "ssl" directive is deprecated, use the "listen ... ssl" directive instead</code>: the older <code>ssl on;</code> form; see <a href="/web/web-nginx-ssl-directive-is-deprecated/">nginx ssl directive is deprecated</a>.</li>
+<li>HTTP/3: also configured with its own directives (<code>listen 443 quic;</code> plus <code>http3 on;</code>, available since 1.25.0), separate from <code>http2</code>.</li>
+</ul>
+<h2 id="verify-http2-still-works">Verify HTTP/2 still works</h2>
+<pre><code class="language-bash">curl -sI --http2 https://example.com | head -1
+# HTTP/2 200
+</code></pre>
+<p>If you see <code>HTTP/1.1</code>, check that the server block you edited is the one serving that name and that <code>ssl</code> is still on the <code>listen</code> line.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-http2-protocol-error/">net::ERR_HTTP2_PROTOCOL_ERROR</a></li><li><a href="/web/web-nginx-ssl-directive-is-deprecated/">nginx: [warn] the &quot;ssl&quot; directive is deprecated, use the &quot;listen ... ssl&quot; directive instead</a></li><li><a href="/web/web-nginx-unknown-directive/">nginx: [emerg] unknown directive</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

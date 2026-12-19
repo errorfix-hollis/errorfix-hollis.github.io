@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: Can&#x27;t open display (Linux) — how to fix</title>
+<meta name="description" content="A graphical program could not find or connect to an X server. DISPLAY is unset (SSH session, cron, sudo, container), or the X server refuses the connection.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-cannot-open-display/">
+<meta property="og:title" content="Error: Can&#x27;t open display (Linux) — how to fix"><meta property="og:description" content="A graphical program could not find or connect to an X server. DISPLAY is unset (SSH session, cron, sudo, container), or the X server refuses the connection.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-cannot-open-display/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: Can't open display (Linux) \u2014 how to fix", "description": "A graphical program could not find or connect to an X server. DISPLAY is unset (SSH session, cron, sudo, container), or the X server refuses the connection.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/linux/linux-cannot-open-display/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "Error: Can't open display", "item": "https://errorfix-hollis.github.io/linux/linux-cannot-open-display/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>Error: Can&#x27;t open display (Linux) — how to fix</h1>
+<pre class="err"><code>Error: Can&#x27;t open display:
+cannot open display: :0
+_tkinter.TclError: no display name and no $DISPLAY environment variable
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Over SSH, connect with <code>ssh -X user@host</code> (needs <code>X11Forwarding yes</code> on the server and <code>xauth</code> installed). For headless servers and scripts, don't open a window: run under <code>xvfb-run yourcommand</code>, or for matplotlib set <code>MPLBACKEND=Agg</code>. In Docker, pass <code>-e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix</code> and allow access with <code>xhost +local:</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>X11 programs (xclock, gedit, Firefox, Tk, Qt and GTK apps under Xwayland) connect to a display server named by the <code>DISPLAY</code> environment variable, such as <code>:0</code> (local) or <code>localhost:10.0</code> (SSH-forwarded). If <code>DISPLAY</code> is empty or the server rejects the client, you get <code>Can't open display</code>.</p>
+<p>Check first:</p>
+<pre><code class="language-bash">echo &quot;$DISPLAY&quot;          # empty = no display configured
+echo &quot;$XDG_SESSION_TYPE&quot; # x11 or wayland on a desktop
+</code></pre>
+<h2 id="cause-1-ssh-session-without-x11-forwarding">Cause 1: SSH session without X11 forwarding</h2>
+<p>Fix 1: connect with forwarding:</p>
+<pre><code class="language-bash">ssh -X user@server      # -Y for trusted forwarding if -X gives errors
+echo $DISPLAY            # should show something like localhost:10.0
+xclock                   # test
+</code></pre>
+<p>On the server, <code>/etc/ssh/sshd_config</code> needs <code>X11Forwarding yes</code>, and the <code>xauth</code> package must be installed (<code>sudo apt install xauth</code>). Restart sshd after changing the config. On macOS install XQuartz; on Windows use an X server such as VcXsrv, or MobaXterm.</p>
+<h2 id="cause-2-headless-server-ci-or-cron-job">Cause 2: headless server, CI or cron job</h2>
+<p>There is no screen at all. Don't try to set <code>DISPLAY=:0</code> on a server without a desktop.</p>
+<p>Fix 2: run with a virtual framebuffer:</p>
+<pre><code class="language-bash">sudo apt install xvfb
+xvfb-run -a your-gui-command
+</code></pre>
+<p>Or avoid the GUI. For matplotlib, use a non-interactive backend and save the figure:</p>
+<pre><code class="language-python">import matplotlib
+matplotlib.use(&quot;Agg&quot;)
+import matplotlib.pyplot as plt
+plt.plot([1, 2, 3]); plt.savefig(&quot;plot.png&quot;)
+</code></pre>
+<p>Browsers have headless modes (<code>--headless</code>), as do Selenium and Playwright.</p>
+<h2 id="cause-3-cron-or-a-systemd-service-on-a-desktop-machine">Cause 3: cron or a systemd service on a desktop machine</h2>
+<p>Cron and services don't inherit your session's environment. If the job must show something on your logged-in desktop:</p>
+<pre><code class="language-bash">DISPLAY=:0 XAUTHORITY=/home/me/.Xauthority notify-send &quot;Backup done&quot;
+</code></pre>
+<p>The <code>XAUTHORITY</code> path differs between setups (on some desktops it lives under <code>/run/user/&lt;uid&gt;/</code>); check <code>echo $XAUTHORITY</code> in your desktop terminal.</p>
+<h2 id="cause-4-sudo-or-su-dropped-the-variables">Cause 4: sudo or su dropped the variables</h2>
+<p><code>sudo gedit</code> may lose <code>DISPLAY</code>/<code>XAUTHORITY</code>, and on Wayland, root apps are not allowed to connect by default. Prefer not running GUI apps as root: use <code>sudoedit file</code> or the app's own privilege prompt. If you must:</p>
+<pre><code class="language-bash">xhost +SI:localuser:root
+sudo -E gedit /etc/hosts
+xhost -SI:localuser:root      # revoke afterwards
+</code></pre>
+<h2 id="cause-5-gui-inside-a-docker-container">Cause 5: GUI inside a Docker container</h2>
+<pre><code class="language-bash">xhost +local:
+docker run --rm -e DISPLAY=$DISPLAY \
+  -v /tmp/.X11-unix:/tmp/.X11-unix \
+  myimage xclock
+</code></pre>
+<p><code>xhost +local:</code> lets any local process connect to your display; revoke it with <code>xhost -local:</code> when done.</p>
+<h2 id="cause-6-wsl">Cause 6: WSL</h2>
+<p>On Windows 11 with WSLg, <code>DISPLAY</code> is set automatically; update with <code>wsl --update</code> if it isn't. On older setups run an X server on Windows and point <code>DISPLAY</code> at it.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-command-not-found/">command not found</a></li><li><a href="/linux/linux-failed-to-connect-to-bus/">Failed to connect to bus: No such file or directory</a></li><li><a href="/python/python-modulenotfounderror-no-module-named-tkinter/">ModuleNotFoundError: No module named &#x27;tkinter&#x27;</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1265 (01000): Data truncated for column (MySQL) — how to fix</title>
+<meta name="description" content="MySQL couldn&#x27;t store the value in the column without changing it: an ENUM/SET value that isn&#x27;t in the list, a string that only partly converts to a number, or existing rows that don&#x27;t fit a column type you are changing. In strict SQL mode this is an error; otherwise a warning.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1265-data-truncated-for-column/">
+<meta property="og:title" content="ERROR 1265 (01000): Data truncated for column (MySQL) — how to fix"><meta property="og:description" content="MySQL couldn&#x27;t store the value in the column without changing it: an ENUM/SET value that isn&#x27;t in the list, a string that only partly converts to a number, or existing rows that don&#x27;t fit a column type you are changing. In strict SQL mode this is an error; otherwise a warning.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1265-data-truncated-for-column/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1265 (01000): Data truncated for column (MySQL) \u2014 how to fix", "description": "MySQL couldn't store the value in the column without changing it: an ENUM/SET value that isn't in the list, a string that only partly converts to a number, or existing rows that don't fit a column type you are changing. In strict SQL mode this is an error; otherwise a warning.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1265-data-truncated-for-column/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1265 (01000): Data truncated for column", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1265-data-truncated-for-column/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1265 (01000): Data truncated for column (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1265 (01000): Data truncated for column &#x27;status&#x27; at row 1
+SQLSTATE[01000]: Warning: 1265 Data truncated for column &#x27;price&#x27; at row 1
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find the offending value and make it fit the column: add the value to the ENUM (<code>ALTER TABLE t MODIFY status ENUM('new','paid','shipped')</code>), send clean numbers/dates from your app, or clean existing rows before an <code>ALTER TABLE ... MODIFY</code>. Don't just turn off strict mode — that silently stores truncated data.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The value you're writing to the named column can't be stored exactly as given, so MySQL would have to truncate or convert it. With a strict SQL mode (<code>STRICT_TRANS_TABLES</code>, the default in MySQL 5.7+), the statement fails with error 1265. Without strict mode, MySQL stores an adjusted value and raises a warning instead — which is how bad data ends up in tables.</p>
+<p>Check your mode:</p>
+<pre><code class="language-sql">SELECT @@SESSION.sql_mode;
+</code></pre>
+<p>The column name and row number in the message tell you exactly where to look. (For too-long strings you normally get the related error 1406, "Data too long for column".)</p>
+<h2 id="cause-1-value-not-in-an-enum-or-set">Cause 1: value not in an ENUM or SET</h2>
+<p>The most common case:</p>
+<pre><code class="language-sql">CREATE TABLE orders (id INT, status ENUM('new','paid'));
+INSERT INTO orders VALUES (1, 'shipped');
+-- ERROR 1265 (01000): Data truncated for column 'status' at row 1
+</code></pre>
+<p>Check the allowed values and add the missing one:</p>
+<pre><code class="language-sql">SHOW COLUMNS FROM orders LIKE 'status';
+ALTER TABLE orders MODIFY status ENUM('new','paid','shipped');
+</code></pre>
+<p>Keep the existing values in the same order, otherwise stored values may map to different labels. Also check for case/whitespace differences such as <code>'Paid '</code> coming from the application. If the list changes often, a <code>VARCHAR</code> column or a lookup table with a foreign key is easier to maintain.</p>
+<h2 id="cause-2-string-that-isnt-a-clean-number">Cause 2: string that isn't a clean number</h2>
+<p>Numbers formatted for humans — <code>'1,299.00'</code>, <code>'12 kg'</code>, <code>'$5'</code> — only partly convert to <code>INT</code>/<code>DECIMAL</code>. Clean them before inserting:</p>
+<pre><code class="language-python">price = Decimal(raw.replace(&quot;,&quot;, &quot;&quot;).strip(&quot;$ &quot;))
+cursor.execute(&quot;INSERT INTO products (price) VALUES (%s)&quot;, (price,))
+</code></pre>
+<p>Always use parameterised queries so the driver sends proper types.</p>
+<h2 id="cause-3-changing-a-column-type-with-existing-data">Cause 3: changing a column type with existing data</h2>
+<pre><code class="language-sql">ALTER TABLE orders MODIFY status ENUM('new','paid');
+-- ERROR 1265 ... at row 42
+</code></pre>
+<p>Some existing rows contain values the new type can't hold. Find them first:</p>
+<pre><code class="language-sql">SELECT id, status FROM orders WHERE status NOT IN ('new','paid');
+-- for a numeric conversion:
+SELECT id, amount FROM orders WHERE amount NOT REGEXP '^-?[0-9]+(\\.[0-9]+)?$';
+</code></pre>
+<p>Fix or delete those rows, then run the <code>ALTER TABLE</code> again.</p>
+<h2 id="cause-4-load-data-csv-imports">Cause 4: LOAD DATA / CSV imports</h2>
+<p>Imports trigger it when fields don't line up with columns, for example:</p>
+<ul>
+<li>Windows line endings: the last column gets a trailing <code>\r</code>. Add <code>LINES TERMINATED BY '\r\n'</code>.</li>
+<li>Wrong delimiter or unquoted commas inside values, shifting text into numeric columns.</li>
+<li>Empty fields for numeric/date columns. Load them into a variable and convert:</li>
+</ul>
+<pre><code class="language-sql">LOAD DATA LOCAL INFILE 'orders.csv' INTO TABLE orders
+FIELDS TERMINATED BY ',' ENCLOSED BY '&quot;'
+LINES TERMINATED BY '\r\n'
+IGNORE 1 LINES
+(id, @amount, status)
+SET amount = NULLIF(@amount, '');
+</code></pre>
+<p>Check a file's line endings with the <a href="/tools/line-ending-whitespace-inspector/">line ending inspector</a>.</p>
+<h2 id="why-not-just-disable-strict-mode">Why not just disable strict mode?</h2>
+<p>Removing <code>STRICT_TRANS_TABLES</code> makes the error go away by storing a <em>different</em> value than you sent (an empty ENUM, a truncated number). Run <code>SHOW WARNINGS;</code> after such an insert to see what was changed. Fix the data instead; disable strict mode only for a legacy application you can't change, and only for its session:</p>
+<pre><code class="language-sql">SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'STRICT_TRANS_TABLES', '');
+</code></pre>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-mysql-error-1366-incorrect-string-value/">ERROR 1366 (HY000): Incorrect string value</a></li><li><a href="/database/db-mysql-error-1406-data-too-long-for-column/">ERROR 1406 (22001): Data too long for column</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

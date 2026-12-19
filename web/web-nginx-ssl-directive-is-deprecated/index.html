@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nginx: [warn] the &quot;ssl&quot; directive is deprecated, use the &quot;listen ... ssl&quot; directive instead — how to fix</title>
+<meta name="description" content="Your server block enables TLS with the old `ssl on;` directive. It has been deprecated since nginx 1.15.0; the supported way is to add the ssl parameter to the listen directive.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-nginx-ssl-directive-is-deprecated/">
+<meta property="og:title" content="nginx: [warn] the &quot;ssl&quot; directive is deprecated, use the &quot;listen ... ssl&quot; directive instead — how to fix"><meta property="og:description" content="Your server block enables TLS with the old `ssl on;` directive. It has been deprecated since nginx 1.15.0; the supported way is to add the ssl parameter to the listen directive.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-nginx-ssl-directive-is-deprecated/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "nginx: [warn] the \"ssl\" directive is deprecated, use the \"listen ... ssl\" directive instead \u2014 how to fix", "description": "Your server block enables TLS with the old `ssl on;` directive. It has been deprecated since nginx 1.15.0; the supported way is to add the ssl parameter to the listen directive.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/web/web-nginx-ssl-directive-is-deprecated/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "nginx: [warn] the \"ssl\" directive is deprecated, use the \"listen ... ssl\" directive instead", "item": "https://errorfix-hollis.github.io/web/web-nginx-ssl-directive-is-deprecated/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>nginx: [warn] the &quot;ssl&quot; directive is deprecated, use the &quot;listen ... ssl&quot; directive instead — how to fix</h1>
+<pre class="err"><code>nginx: [warn] the &quot;ssl&quot; directive is deprecated, use the &quot;listen ... ssl&quot; directive instead in /etc/nginx/sites-enabled/example.conf:4
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Delete <code>ssl on;</code> and add <code>ssl</code> to the listen lines instead: <code>listen 443 ssl;</code> and <code>listen [::]:443 ssl;</code>. Then run <code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code>. Search all configs with <code>grep -rn "ssl on" /etc/nginx/</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Older nginx guides enable HTTPS like this:</p>
+<pre><code class="language-nginx">server {
+    listen 443;
+    ssl on;
+    ...
+}
+</code></pre>
+<p><code>ssl on;</code> was deprecated in <strong>nginx 1.15.0</strong> in favour of the <code>ssl</code> parameter on <code>listen</code>. It is still only a <code>[warn]</code> on versions that accept it, and <code>nginx -t</code> reports success, so the site keeps working. But it's worth fixing: deprecated directives can be dropped in later releases (turning the warning into an <code>unknown directive</code> error that stops nginx from starting), and <code>ssl on;</code> applies TLS to <em>every</em> <code>listen</code> in the block, which breaks plain-HTTP listeners in the same server block.</p>
+<p>The warning includes the file and line number. To find every occurrence:</p>
+<pre><code class="language-bash">grep -rn &quot;ssl on&quot; /etc/nginx/
+</code></pre>
+<h2 id="fix-move-ssl-to-the-listen-directive">Fix: move ssl to the listen directive</h2>
+<p>Before:</p>
+<pre><code class="language-nginx">server {
+    listen 443;
+    listen [::]:443;
+    server_name example.com;
+
+    ssl on;
+    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+}
+</code></pre>
+<p>After:</p>
+<pre><code class="language-nginx">server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+}
+</code></pre>
+<p>Test and reload:</p>
+<pre><code class="language-bash">sudo nginx -t
+sudo systemctl reload nginx
+</code></pre>
+<p>Keep all the other <code>ssl_*</code> directives (<code>ssl_certificate</code>, <code>ssl_protocols</code>, <code>ssl_ciphers</code> ...); only the bare <code>ssl on;</code> / <code>ssl off;</code> goes away.</p>
+<h2 id="one-server-block-for-http-and-https">One server block for HTTP and HTTPS</h2>
+<p>With the <code>listen</code> parameter you can serve both ports from the same block, which <code>ssl on;</code> couldn't do:</p>
+<pre><code class="language-nginx">server {
+    listen 80;
+    listen 443 ssl;
+    server_name example.com;
+    ssl_certificate     /etc/ssl/example.crt;
+    ssl_certificate_key /etc/ssl/example.key;
+}
+</code></pre>
+<p>If HTTP on port 80 returned "The plain HTTP request was sent to HTTPS port" before, <code>ssl on;</code> was the reason.</p>
+<h2 id="every-listen-on-443-needs-the-ssl-parameter">Every listen on 443 needs the ssl parameter</h2>
+<p>If you remove <code>ssl on;</code> but forget <code>ssl</code> on one of the <code>listen</code> lines (often the IPv6 one), that listener serves plain HTTP on port 443. Browsers then show errors like <code>SSL_ERROR_RX_RECORD_TOO_LONG</code> or <code>ERR_SSL_PROTOCOL_ERROR</code>. Also, if a <code>listen ... ssl</code> has no <code>ssl_certificate</code> in scope, nginx complains with <a href="/web/web-nginx-no-ssl-certificate-is-defined/">no "ssl_certificate" is defined</a>.</p>
+<h2 id="the-similar-http2-warning">The similar http2 warning</h2>
+<p>On nginx 1.25.1 and newer you may also see:</p>
+<pre><code>nginx: [warn] the &quot;listen ... http2&quot; directive is deprecated, use the &quot;http2&quot; directive instead
+</code></pre>
+<p>Fix it the opposite way: remove <code>http2</code> from the <code>listen</code> line and add a separate directive:</p>
+<pre><code class="language-nginx">listen 443 ssl;
+http2 on;
+</code></pre>
+<p>Keep <code>listen 443 ssl http2;</code> if you also need to support nginx older than 1.25.1, since the <code>http2</code> directive doesn't exist there.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-nginx-no-ssl-certificate-is-defined/">nginx: [emerg] no &quot;ssl_certificate&quot; is defined for the &quot;listen ... ssl&quot; directive</a></li><li><a href="/web/web-nginx-unknown-directive/">nginx: [emerg] unknown directive</a></li><li><a href="/web/web-ssl-error-rx-record-too-long/">SSL_ERROR_RX_RECORD_TOO_LONG</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

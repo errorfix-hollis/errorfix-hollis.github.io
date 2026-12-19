@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error from server (Forbidden): pods is forbidden: exceeded quota (Kubernetes) — how to fix</title>
+<meta name="description" content="The namespace has a ResourceQuota, and creating this object would push its total usage over the limit. The message lists what was requested, what&#x27;s already used and the hard limit.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-exceeded-quota/">
+<meta property="og:title" content="Error from server (Forbidden): pods is forbidden: exceeded quota (Kubernetes) — how to fix"><meta property="og:description" content="The namespace has a ResourceQuota, and creating this object would push its total usage over the limit. The message lists what was requested, what&#x27;s already used and the hard limit.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-exceeded-quota/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error from server (Forbidden): pods is forbidden: exceeded quota (Kubernetes) \u2014 how to fix", "description": "The namespace has a ResourceQuota, and creating this object would push its total usage over the limit. The message lists what was requested, what's already used and the hard limit.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-exceeded-quota/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Error from server (Forbidden): pods is forbidden: exceeded quota", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-exceeded-quota/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Error from server (Forbidden): pods is forbidden: exceeded quota (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Error from server (Forbidden): error when creating &quot;pod.yaml&quot;: pods &quot;web-7d9f&quot; is forbidden: exceeded quota: compute-quota, requested: limits.cpu=2, used: limits.cpu=3, limited: limits.cpu=4
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>kubectl describe resourcequota -n &lt;ns&gt;</code> to see used vs hard. Then lower the pod's requests/limits, scale down or delete unused workloads, or have an admin raise the quota with <code>kubectl edit resourcequota &lt;name&gt; -n &lt;ns&gt;</code>. For Deployments, the error is in <code>kubectl describe rs -n &lt;ns&gt;</code> events, not in kubectl apply output.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A <code>ResourceQuota</code> caps the total resources (CPU, memory, number of pods, PVCs, services...) that all objects in one namespace may use. The API server rejects any create or update that would go over it. Read the message from right to left:</p>
+<pre><code>requested: limits.cpu=2, used: limits.cpu=3, limited: limits.cpu=4
+</code></pre>
+<p>The new pod wants 2, 3 are already in use, the cap is 4, so 3 + 2 &gt; 4.</p>
+<p>This is an admission error, not a scheduling problem: the pod is never created. If pods exist but stay <code>Pending</code>, see <a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">insufficient cpu</a> instead.</p>
+<h2 id="find-the-quota-and-current-usage">Find the quota and current usage</h2>
+<pre><code class="language-bash">kubectl get resourcequota -n myns
+kubectl describe resourcequota compute-quota -n myns
+</code></pre>
+<pre><code>Resource         Used  Hard
+--------         ----  ----
+limits.cpu       3     4
+limits.memory    6Gi   8Gi
+pods             9     10
+</code></pre>
+<h2 id="deployments-where-the-error-shows-up">Deployments: where the error shows up</h2>
+<p><code>kubectl apply</code> of a Deployment succeeds; the ReplicaSet then fails to create pods. Look at its events:</p>
+<pre><code class="language-bash">kubectl get deploy,rs -n myns
+kubectl describe rs &lt;replicaset-name&gt; -n myns | grep -A5 Events
+kubectl get events -n myns --field-selector reason=FailedCreate
+</code></pre>
+<p>A rolling update needs room for the extra surge pods too. If the quota is nearly full, old and new pods together exceed it and the rollout stalls. Set <code>maxSurge: 0</code> (with <code>maxUnavailable: 1</code>) in the strategy, or free capacity first.</p>
+<h2 id="fix-1-request-less">Fix 1: request less</h2>
+<p>Quota counts <strong>requests and limits as declared</strong>, not actual usage. Oversized values waste quota:</p>
+<pre><code class="language-yaml">resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+</code></pre>
+<p>Check real usage with <code>kubectl top pods -n myns</code> (needs metrics-server) before lowering.</p>
+<h2 id="fix-2-free-up-quota">Fix 2: free up quota</h2>
+<p>Find what is using the namespace's quota and remove or shrink what you don't need:</p>
+<pre><code class="language-bash">kubectl get deploy,statefulset -n myns
+kubectl scale deploy old-api --replicas=0 -n myns
+kubectl delete deploy old-api -n myns
+</code></pre>
+<p>Pods in a terminal state (<code>Succeeded</code>, <code>Failed</code>) don't count toward compute or pod-count quotas, so deleting finished Job pods won't help with this error. Running pods and object counts (services, PVCs, configmaps if the quota limits them) do.</p>
+<h2 id="fix-3-raise-the-quota-admin">Fix 3: raise the quota (admin)</h2>
+<pre><code class="language-bash">kubectl edit resourcequota compute-quota -n myns
+</code></pre>
+<p>or patch it:</p>
+<pre><code class="language-bash">kubectl patch resourcequota compute-quota -n myns \
+  --type merge -p '{&quot;spec&quot;:{&quot;hard&quot;:{&quot;limits.cpu&quot;:&quot;8&quot;,&quot;limits.memory&quot;:&quot;16Gi&quot;}}}'
+</code></pre>
+<p>On managed platforms (OpenShift projects, shared clusters) quotas are usually owned by the platform team; ask them.</p>
+<h2 id="related-must-specify-limitscpu">Related: "must specify limits.cpu"</h2>
+<pre><code>pods &quot;web&quot; is forbidden: failed quota: compute-quota: must specify limits.cpu,limits.memory
+</code></pre>
+<p>When a quota tracks <code>limits.cpu</code> or <code>requests.memory</code>, every new pod must declare that value. Add <code>resources</code> to every container (including init containers and injected sidecars), or create a <code>LimitRange</code> with defaults:</p>
+<pre><code class="language-yaml">apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: myns
+spec:
+  limits:
+  - type: Container
+    default:
+      cpu: 500m
+      memory: 512Mi
+    defaultRequest:
+      cpu: 100m
+      memory: 128Mi
+</code></pre>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-error-from-server-forbidden/">Error from server (Forbidden): User cannot list resource in API group at the cluster scope</a></li><li><a href="/kubernetes/k8s-oomkilled/">OOMKilled (exit code 137)</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

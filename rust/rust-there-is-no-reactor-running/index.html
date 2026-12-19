@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>there is no reactor running, must be called from the context of a Tokio 1.x runtime (Rust) — how to fix</title>
+<meta name="description" content="Code that needs Tokio&#x27;s I/O driver or timer (tokio::spawn, TcpStream, tokio::time::sleep, reqwest, sqlx, ...) ran on a thread with no Tokio runtime: outside #[tokio::main], in a plain std::thread, under a different executor, or with a different major version of Tokio.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-there-is-no-reactor-running/">
+<meta property="og:title" content="there is no reactor running, must be called from the context of a Tokio 1.x runtime (Rust) — how to fix"><meta property="og:description" content="Code that needs Tokio&#x27;s I/O driver or timer (tokio::spawn, TcpStream, tokio::time::sleep, reqwest, sqlx, ...) ran on a thread with no Tokio runtime: outside #[tokio::main], in a plain std::thread, under a different executor, or with a different major version of Tokio.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-there-is-no-reactor-running/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "there is no reactor running, must be called from the context of a Tokio 1.x runtime (Rust) \u2014 how to fix", "description": "Code that needs Tokio's I/O driver or timer (tokio::spawn, TcpStream, tokio::time::sleep, reqwest, sqlx, ...) ran on a thread with no Tokio runtime: outside #[tokio::main], in a plain std::thread, under a different executor, or with a different major version of Tokio.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/rust/rust-there-is-no-reactor-running/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "there is no reactor running, must be called from the context of a Tokio 1.x runtime", "item": "https://errorfix-hollis.github.io/rust/rust-there-is-no-reactor-running/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>there is no reactor running, must be called from the context of a Tokio 1.x runtime (Rust) — how to fix</h1>
+<pre class="err"><code>thread &#x27;main&#x27; panicked at src/main.rs:8:5:
+there is no reactor running, must be called from the context of a Tokio 1.x runtime
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run async code inside a Tokio runtime: <code>#[tokio::main] async fn main()</code> (needs tokio features <code>macros</code> and <code>rt-multi-thread</code>), <code>#[tokio::test]</code> for tests. From a std::thread, pass a <code>tokio::runtime::Handle</code> and use <code>handle.spawn(...)</code> / <code>handle.block_on(...)</code>. Don't run Tokio-based crates under <code>futures::executor::block_on</code> or async-std. Check <code>cargo tree -i tokio</code> for mixed Tokio versions.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Tokio's sockets, timers and <code>tokio::spawn</code> don't work on their own: they register with a <em>runtime</em> (the reactor/driver) found through thread-local context. Inside <code>#[tokio::main]</code>, <code>#[tokio::test]</code>, <code>Runtime::block_on</code> or a task spawned on the runtime, that context exists. Anywhere else, the first call that needs it panics with this message.</p>
+<h2 id="cause-1-no-runtime-at-all">Cause 1: no runtime at all</h2>
+<pre><code class="language-rust">fn main() {
+    let handle = tokio::spawn(async { 1 });   // panics: no runtime
+}
+</code></pre>
+<p>Make <code>main</code> async with the Tokio macro:</p>
+<pre><code class="language-rust">#[tokio::main]
+async fn main() {
+    let handle = tokio::spawn(async { 1 });
+    println!(&quot;{}&quot;, handle.await.unwrap());
+}
+</code></pre>
+<pre><code class="language-toml">[dependencies]
+tokio = { version = &quot;1&quot;, features = [&quot;macros&quot;, &quot;rt-multi-thread&quot;] }
+</code></pre>
+<p>Or build a runtime yourself, useful when only part of a program is async:</p>
+<pre><code class="language-rust">fn main() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        // async code here
+    });
+}
+</code></pre>
+<p>Tests need <code>#[tokio::test]</code> instead of <code>#[test]</code>.</p>
+<h2 id="cause-2-a-plain-stdthread">Cause 2: a plain std::thread</h2>
+<p>Threads you create with <code>std::thread::spawn</code> don't inherit the runtime context:</p>
+<pre><code class="language-rust">#[tokio::main]
+async fn main() {
+    std::thread::spawn(|| {
+        tokio::spawn(async { /* ... */ });    // panics on this thread
+    });
+}
+</code></pre>
+<p>Capture a <code>Handle</code> and use it on the other thread:</p>
+<pre><code class="language-rust">#[tokio::main]
+async fn main() {
+    let handle = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        handle.spawn(async { /* ... */ });
+        // or wait for a result: handle.block_on(async { ... })
+    });
+}
+</code></pre>
+<p><code>let _guard = handle.enter();</code> also sets the context for the current thread until the guard is dropped. The same applies to callbacks from C libraries, GUI frameworks and thread pools such as rayon.</p>
+<h2 id="cause-3-a-different-executor">Cause 3: a different executor</h2>
+<pre><code class="language-rust">fn main() {
+    futures::executor::block_on(async {
+        reqwest::get(&quot;https://example.com&quot;).await;   // panics
+    });
+}
+</code></pre>
+<p><code>futures::executor::block_on</code>, <code>async-std</code> and <code>smol</code> can poll futures, but they don't provide Tokio's reactor. Libraries built on Tokio (reqwest, hyper, sqlx with a tokio runtime feature, axum, tonic, tokio-postgres) need a Tokio runtime. Use <code>#[tokio::main]</code>, or choose crate features that match your executor where the crate offers them.</p>
+<h2 id="cause-4-two-tokio-major-versions">Cause 4: two Tokio major versions</h2>
+<p>The message says "Tokio 1.x" because each major version has its own runtime. An old dependency built on Tokio 0.2 or 0.3 (e.g. an old reqwest/hyper version) can't use a Tokio 1 runtime, and vice versa. Find duplicates:</p>
+<pre><code class="language-bash">cargo tree -i tokio
+</code></pre>
+<p>If more than one version appears, upgrade the dependency that pulls in the old one so everything uses tokio 1.</p>
+<h2 id="cause-5-creating-tokio-objects-in-a-static-or-before-the-runtime">Cause 5: creating Tokio objects in a static or before the runtime</h2>
+<p><code>lazy_static</code>/<code>once_cell</code> initialisers, <code>Default</code> impls or constructors that create a <code>TcpListener</code>, <code>tokio::time::interval</code> or a client that spawns background tasks can run before the runtime exists or on a non-runtime thread. Create them inside async code instead, or construct them with a handle entered.</p>
+<h2 id="related-panic">Related panic</h2>
+<p><code>Cannot start a runtime from within a runtime</code> is the opposite problem: calling <code>Runtime::block_on</code> (or <code>Handle::block_on</code>) from inside async code that's already running on Tokio. Inside async code just <code>.await</code>; for blocking work use <code>tokio::task::spawn_blocking</code>.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-e0752-main-function-is-not-allowed-to-be-async/">error[E0752]: `main` function is not allowed to be `async`</a></li><li><a href="/rust/rust-failed-to-select-a-version-for-the-requirement/">error: failed to select a version for the requirement</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

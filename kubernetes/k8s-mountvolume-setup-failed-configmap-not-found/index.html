@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MountVolume.SetUp failed for volume : configmap not found (Kubernetes) — how to fix</title>
+<meta name="description" content="The pod mounts a ConfigMap (or Secret) as a volume, and that object doesn&#x27;t exist in the pod&#x27;s namespace, so the kubelet can&#x27;t set up the volume and the pod stays in ContainerCreating.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-configmap-not-found/">
+<meta property="og:title" content="MountVolume.SetUp failed for volume : configmap not found (Kubernetes) — how to fix"><meta property="og:description" content="The pod mounts a ConfigMap (or Secret) as a volume, and that object doesn&#x27;t exist in the pod&#x27;s namespace, so the kubelet can&#x27;t set up the volume and the pod stays in ContainerCreating.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-configmap-not-found/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MountVolume.SetUp failed for volume : configmap not found (Kubernetes) \u2014 how to fix", "description": "The pod mounts a ConfigMap (or Secret) as a volume, and that object doesn't exist in the pod's namespace, so the kubelet can't set up the volume and the pod stays in ContainerCreating.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-configmap-not-found/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "MountVolume.SetUp failed for volume : configmap not found", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-configmap-not-found/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>MountVolume.SetUp failed for volume : configmap not found (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Warning  FailedMount  12s (x7 over 44s)  kubelet  MountVolume.SetUp failed for volume &quot;config&quot; : configmap &quot;app-config&quot; not found
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check it exists in the same namespace: <code>kubectl get configmap app-config -n &lt;ns&gt;</code>. Create it (<code>kubectl create configmap app-config --from-file=config.yaml -n &lt;ns&gt;</code>) or fix the name in <code>volumes[].configMap.name</code>. If the volume is truly optional, set <code>optional: true</code>. The pod retries automatically once the ConfigMap appears.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>For each volume of type <code>configMap</code> or <code>secret</code>, the kubelet fetches the object and writes its keys as files before starting the containers. If the object can't be found, it records a <code>FailedMount</code> event and keeps retrying; the pod sits in <code>ContainerCreating</code> (<code>kubectl get pods</code>) until the object appears.</p>
+<p>The Secret version is the same problem:</p>
+<pre><code>MountVolume.SetUp failed for volume &quot;certs&quot; : secret &quot;tls-certs&quot; not found
+</code></pre>
+<p>See the events:</p>
+<pre><code class="language-bash">kubectl describe pod &lt;pod&gt; -n &lt;ns&gt; | sed -n '/Events/,$p'
+</code></pre>
+<h2 id="cause-1-its-in-a-different-namespace">Cause 1: it's in a different namespace</h2>
+<p>ConfigMaps and Secrets are namespaced and a pod can only use those in its own namespace.</p>
+<pre><code class="language-bash">kubectl get pod &lt;pod&gt; -n &lt;ns&gt; -o jsonpath='{.metadata.namespace}{&quot;\n&quot;}'
+kubectl get configmap -A | grep app-config
+</code></pre>
+<p>If it lives in <code>default</code> but the pod runs in <code>prod</code>, create it in <code>prod</code> too:</p>
+<pre><code class="language-bash">kubectl get configmap app-config -n default -o yaml \
+  | sed '/namespace:/d;/resourceVersion:/d;/uid:/d;/creationTimestamp:/d' \
+  | kubectl apply -n prod -f -
+</code></pre>
+<h2 id="cause-2-it-was-never-created-or-the-name-doesnt-match">Cause 2: it was never created, or the name doesn't match</h2>
+<pre><code class="language-bash">kubectl get configmap -n &lt;ns&gt;
+</code></pre>
+<p>Create it:</p>
+<pre><code class="language-bash">kubectl create configmap app-config --from-file=config.yaml -n &lt;ns&gt;
+kubectl create secret generic tls-certs --from-file=tls.crt --from-file=tls.key -n &lt;ns&gt;
+</code></pre>
+<p>or compare the name in the pod spec with the object (typos, <code>app-config</code> vs <code>app-configs</code>):</p>
+<pre><code class="language-yaml">volumes:
+  - name: config
+    configMap:
+      name: app-config      # must equal metadata.name of the ConfigMap
+</code></pre>
+<h2 id="cause-3-kustomize-helm-generated-a-different-name">Cause 3: Kustomize / Helm generated a different name</h2>
+<p>Kustomize <code>configMapGenerator</code> appends a content hash (<code>app-config-7g8k2m9t4c</code>) and rewrites references only in resources it manages. A Deployment applied separately still points at <code>app-config</code>. Apply everything through the same <code>kustomization.yaml</code>, or set <code>generatorOptions: { disableNameSuffixHash: true }</code>.</p>
+<p>Helm charts often prefix names with the release (<code>myrelease-app-config</code>). Render and check:</p>
+<pre><code class="language-bash">helm template myrelease ./chart | grep -A3 'kind: ConfigMap'
+</code></pre>
+<h2 id="cause-4-apply-order-external-creators">Cause 4: apply order / external creators</h2>
+<p>The pod was created before the ConfigMap, or the Secret is supposed to be created by another component (cert-manager, External Secrets, Sealed Secrets, a CI step) that hasn't run or failed. Check that component:</p>
+<pre><code class="language-bash">kubectl get certificate,externalsecret -n &lt;ns&gt;
+kubectl describe certificate &lt;name&gt; -n &lt;ns&gt;
+</code></pre>
+<p>No pod restart is needed: once the object exists, the kubelet retries and the pod starts.</p>
+<h2 id="fix-make-it-optional">Fix: make it optional</h2>
+<p>If the app can start without it:</p>
+<pre><code class="language-yaml">volumes:
+  - name: config
+    configMap:
+      name: app-config
+      optional: true
+</code></pre>
+<p>The volume is then mounted as an empty directory when the ConfigMap is missing.</p>
+<h2 id="related-env-vars-instead-of-volumes">Related: env vars instead of volumes</h2>
+<p>When the missing ConfigMap/Secret is referenced via <code>env.valueFrom</code> or <code>envFrom</code>, the pod shows <code>CreateContainerConfigError</code> instead; see <a href="/kubernetes/k8s-createcontainerconfigerror/">CreateContainerConfigError</a>. A missing <em>key</em> in an existing ConfigMap used as a volume with <code>items:</code> produces a different FailedMount message naming the key.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li><li><a href="/kubernetes/k8s-createcontainerconfigerror/">CreateContainerConfigError</a></li><li><a href="/kubernetes/k8s-error-from-server-notfound/">Error from server (NotFound): pods &quot;...&quot; not found</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

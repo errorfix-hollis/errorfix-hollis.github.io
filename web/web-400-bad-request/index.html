@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>400 Bad Request — how to fix</title>
+<meta name="description" content="The server rejected the request as malformed: bad JSON or wrong Content-Type, invalid URL characters, oversized cookies or headers, or plain HTTP sent to an HTTPS port.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-400-bad-request/">
+<meta property="og:title" content="400 Bad Request — how to fix"><meta property="og:description" content="The server rejected the request as malformed: bad JSON or wrong Content-Type, invalid URL characters, oversized cookies or headers, or plain HTTP sent to an HTTPS port.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-400-bad-request/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "400 Bad Request \u2014 how to fix", "description": "The server rejected the request as malformed: bad JSON or wrong Content-Type, invalid URL characters, oversized cookies or headers, or plain HTTP sent to an HTTPS port.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/web/web-400-bad-request/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "400 Bad Request", "item": "https://errorfix-hollis.github.io/web/web-400-bad-request/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>400 Bad Request — how to fix</h1>
+<pre class="err"><code>400 Bad Request
+Your browser sent a request that this server could not understand.
+HTTP/1.1 400 Bad Request
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> In a browser, clear the site's cookies and retry. In code, send valid JSON with <code>Content-Type: application/json</code>, URL-encode query values, and read the response body, which usually names the bad field. <code>curl -v</code> shows exactly what was sent.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>HTTP 400 is a client error: the server (or a proxy in front of it) decided the request itself is invalid, so it didn't process it. Retrying the same request gives the same result. Something in the request has to change.</p>
+<p>Always read the response body first. APIs usually explain the problem (<code>"missing field email"</code>, <code>"invalid JSON at position 12"</code>). Look up other codes with the <a href="/tools/http-status-codes/">HTTP status code reference</a>.</p>
+<pre><code class="language-bash">curl -v -X POST https://api.example.com/users \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;name&quot;:&quot;Ann&quot;}'
+</code></pre>
+<p><code>-v</code> prints the request and response headers so you can compare with what your code sends.</p>
+<h2 id="cause-1-browser-corrupted-or-oversized-cookies">Cause 1 (browser): corrupted or oversized cookies</h2>
+<p>If a website suddenly shows 400 for you but works in a private window, a cookie is the problem. nginx says <code>400 Bad Request - Request Header Or Cookie Too Large</code>.</p>
+<p>Fix: clear cookies for that site only (Chrome: lock icon in the address bar → Cookies and site data → delete; Firefox: lock icon → Clear cookies and site data). Server owners can raise the header limit; see <a href="/web/web-nginx-400-request-header-or-cookie-too-large/">request header or cookie too large</a>.</p>
+<h2 id="cause-2-api-invalid-json-body-or-wrong-content-type">Cause 2 (API): invalid JSON body or wrong Content-Type</h2>
+<p>A trailing comma, single quotes, or an unescaped character makes the body invalid. Validate it with the <a href="/tools/json-formatter/">JSON formatter</a>.</p>
+<p>Also, the server only parses JSON if you say it's JSON:</p>
+<pre><code class="language-javascript">await fetch(&quot;/api/users&quot;, {
+  method: &quot;POST&quot;,
+  headers: { &quot;Content-Type&quot;: &quot;application/json&quot; },
+  body: JSON.stringify({ name: &quot;Ann&quot; }),   // not the object itself
+});
+</code></pre>
+<pre><code class="language-python">requests.post(url, json={&quot;name&quot;: &quot;Ann&quot;})   # sets body and Content-Type
+# not: requests.post(url, data={&quot;name&quot;: &quot;Ann&quot;}) when the API expects JSON
+</code></pre>
+<h2 id="cause-3-missing-or-invalid-parameters">Cause 3: missing or invalid parameters</h2>
+<p>Validation frameworks (Spring, ASP.NET, FastAPI uses 422 instead) return 400 for a missing required field, wrong type (<code>"age": "ten"</code>), or bad date format. Compare your payload with the API docs field by field.</p>
+<h2 id="cause-4-characters-that-arent-url-encoded">Cause 4: characters that aren't URL-encoded</h2>
+<p>Spaces, <code>#</code>, <code>&amp;</code>, <code>%</code> or non-ASCII characters in a URL or query string can produce a malformed request. Encode values:</p>
+<pre><code class="language-javascript">const url = `/search?q=${encodeURIComponent(query)}`;
+</code></pre>
+<pre><code class="language-python">requests.get(url, params={&quot;q&quot;: query})   # requests encodes for you
+</code></pre>
+<p>Test strings with the <a href="/tools/url-encode-decode/">URL encoder</a>.</p>
+<h2 id="cause-5-plain-http-sent-to-the-https-port">Cause 5: plain HTTP sent to the HTTPS port</h2>
+<p>nginx answers <code>400 Bad Request: The plain HTTP request was sent to HTTPS port</code> when a client uses <code>http://host:443</code>. Use <code>https://</code>, or check that the proxy in front forwards to the right port and scheme.</p>
+<h2 id="cause-6-invalid-host-header-or-bad-framing">Cause 6: invalid Host header or bad framing</h2>
+<p>Proxies return 400 for a missing or invalid <code>Host</code> header, duplicate <code>Content-Length</code> headers, or a body that doesn't match <code>Content-Length</code>. This mostly happens with hand-built requests; let your HTTP library build them.</p>
+<h2 id="cause-7-expired-or-malformed-tokens">Cause 7: expired or malformed tokens</h2>
+<p>Some OAuth endpoints return 400 (<code>invalid_grant</code>, <code>invalid_request</code>) rather than 401 for an expired authorization code, a wrong <code>redirect_uri</code>, or a reused refresh token. Inspect a JWT with the <a href="/tools/jwt-decoder/">JWT decoder</a> to check its <code>exp</code> claim.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-nginx-400-request-header-or-cookie-too-large/">400 Bad Request: Request Header Or Cookie Too Large</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li><li><a href="/web/web-419-page-expired/">419 Page Expired</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Name or service not known (Linux) — how to fix</title>
+<meta name="description" content="The system resolver looked the hostname up and got a definitive &quot;doesn&#x27;t exist&quot; answer (EAI_NONAME). The name is misspelled or malformed, isn&#x27;t in DNS or /etc/hosts, or the lookup goes to a DNS server that doesn&#x27;t know it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-name-or-service-not-known/">
+<meta property="og:title" content="Name or service not known (Linux) — how to fix"><meta property="og:description" content="The system resolver looked the hostname up and got a definitive &quot;doesn&#x27;t exist&quot; answer (EAI_NONAME). The name is misspelled or malformed, isn&#x27;t in DNS or /etc/hosts, or the lookup goes to a DNS server that doesn&#x27;t know it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-name-or-service-not-known/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Name or service not known (Linux) \u2014 how to fix", "description": "The system resolver looked the hostname up and got a definitive \"doesn't exist\" answer (EAI_NONAME). The name is misspelled or malformed, isn't in DNS or /etc/hosts, or the lookup goes to a DNS server that doesn't know it.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/linux/linux-name-or-service-not-known/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "Name or service not known", "item": "https://errorfix-hollis.github.io/linux/linux-name-or-service-not-known/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>Name or service not known (Linux) — how to fix</h1>
+<pre class="err"><code>ping: api.example.com: Name or service not known
+ssh: Could not resolve hostname db01: Name or service not known
+socket.gaierror: [Errno -2] Name or service not known
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the exact name you passed (no <code>https://</code>, no port, no trailing spaces). Test resolution with <code>getent hosts name</code> and <code>dig name</code> (or <code>resolvectl query name</code>). Add internal names to DNS or <code>/etc/hosts</code>. In Docker, put containers on a user-defined network and use the service/container name.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Programs resolve names with <code>getaddrinfo()</code>, which follows <code>/etc/nsswitch.conf</code> (usually <code>/etc/hosts</code> first, then DNS). <code>Name or service not known</code> (<code>EAI_NONAME</code>, <code>[Errno -2]</code> in Python) means the lookup completed and the name wasn't found.</p>
+<p>That's different from <a href="/linux/linux-temporary-failure-in-name-resolution/">Temporary failure in name resolution</a> (<code>EAI_AGAIN</code>, <code>[Errno -3]</code>), which means no DNS server could be reached at all.</p>
+<p>Test the same path your programs use, then DNS directly:</p>
+<pre><code class="language-bash">getent hosts api.example.com          # uses nsswitch: /etc/hosts + DNS
+dig +short api.example.com            # asks DNS only (package dnsutils / bind-utils)
+resolvectl query api.example.com      # on systemd-resolved systems
+</code></pre>
+<h2 id="cause-1-the-name-is-malformed">Cause 1: the name is malformed</h2>
+<p>Very common, especially in config files and environment variables:</p>
+<pre><code class="language-bash">ping https://api.example.com     # wrong: ping wants a hostname
+ping api.example.com             # right
+</code></pre>
+<p>Also check for a port in the host field (<code>db:5432</code> passed where only a host is expected), a trailing space or newline, or a Windows <code>\r</code> at the end of a value read from a <code>.env</code> file:</p>
+<pre><code class="language-bash">printf '%s' &quot;$DB_HOST&quot; | od -c
+</code></pre>
+<h2 id="cause-2-the-name-doesnt-exist-in-dns">Cause 2: the name doesn't exist in DNS</h2>
+<p>Typos, an expired domain, or a record that hasn't been created yet. Compare with a public resolver:</p>
+<pre><code class="language-bash">dig +short api.example.com @1.1.1.1
+</code></pre>
+<p>If public DNS knows it but your machine doesn't, your configured DNS server is the problem (Cause 3).</p>
+<h2 id="cause-3-internal-name-wrong-dns-server">Cause 3: internal name, wrong DNS server</h2>
+<p>Names like <code>db01</code> or <code>service.internal</code> only exist on a company/VPN DNS server. Check which servers you're using:</p>
+<pre><code class="language-bash">resolvectl status          # systemd-resolved
+cat /etc/resolv.conf
+</code></pre>
+<p>Connect the VPN, fix the search domain, or use the fully qualified name (<code>db01.corp.example.com</code>). A short name like <code>db01</code> only resolves if a <code>search</code> domain is configured.</p>
+<h2 id="cause-4-missing-etchosts-entry">Cause 4: missing /etc/hosts entry</h2>
+<p>For local names, or a machine's own hostname (which also causes <code>sudo: unable to resolve host</code>):</p>
+<pre><code># /etc/hosts
+127.0.0.1   localhost
+127.0.1.1   myhost
+10.0.0.15   db01
+</code></pre>
+<h2 id="cause-5-docker-containers-cant-see-each-other-by-name">Cause 5: Docker containers can't see each other by name</h2>
+<p>On the default <code>bridge</code> network, containers can't resolve each other's names. Use a user-defined network (Compose creates one automatically):</p>
+<pre><code class="language-bash">docker network create appnet
+docker run -d --name db --network appnet postgres
+docker run --rm --network appnet alpine ping -c1 db
+</code></pre>
+<p>In Compose, use the <strong>service name</strong> (<code>db</code>), not <code>localhost</code>, and make sure both services are on the same network.</p>
+<h2 id="cause-6-kubernetes-service-names">Cause 6: Kubernetes service names</h2>
+<p>Use <code>service.namespace</code> or the full <code>service.namespace.svc.cluster.local</code> when calling across namespaces; a bare <code>service</code> only works inside the same namespace. Test from a pod:</p>
+<pre><code class="language-bash">kubectl run -it --rm dnstest --image=busybox:1.36 --restart=Never -- nslookup my-svc.my-namespace
+</code></pre>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-could-not-resolve-host/">fatal: unable to access ... Could not resolve host: github.com</a></li><li><a href="/linux/linux-temporary-failure-in-name-resolution/">Temporary failure in name resolution</a></li><li><a href="/ssh/ssh-could-not-resolve-hostname/">ssh: Could not resolve hostname: Name or service not known</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

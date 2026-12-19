@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2367: This comparison appears to be unintentional because the types have no overlap (TypeScript) — how to fix</title>
+<meta name="description" content="You compared two values with `===`/`!==` (or `==`) whose types can never be equal according to TypeScript, so the condition is always true or always false. Often a typo in a string literal, a number compared with a string, or narrowing that already ruled the value out.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2367-this-comparison-appears-to-be-unintentional/">
+<meta property="og:title" content="TS2367: This comparison appears to be unintentional because the types have no overlap (TypeScript) — how to fix"><meta property="og:description" content="You compared two values with `===`/`!==` (or `==`) whose types can never be equal according to TypeScript, so the condition is always true or always false. Often a typo in a string literal, a number compared with a string, or narrowing that already ruled the value out.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2367-this-comparison-appears-to-be-unintentional/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2367: This comparison appears to be unintentional because the types have no overlap (TypeScript) \u2014 how to fix", "description": "You compared two values with `===`/`!==` (or `==`) whose types can never be equal according to TypeScript, so the condition is always true or always false. Often a typo in a string literal, a number compared with a string, or narrowing that already ruled the value out.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/javascript/js-ts2367-this-comparison-appears-to-be-unintentional/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2367: This comparison appears to be unintentional because the types have no overlap", "item": "https://errorfix-hollis.github.io/javascript/js-ts2367-this-comparison-appears-to-be-unintentional/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2367: This comparison appears to be unintentional because the types have no overlap (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS2367: This comparison appears to be unintentional because the types &#x27;&quot;admin&quot; | &quot;user&quot;&#x27; and &#x27;&quot;guest&quot;&#x27; have no overlap.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Fix the value or the type so they can match: correct the literal (<code>role === "admin"</code>), add the missing member to the union type, or convert before comparing (<code>Number(input) === 5</code>). If an earlier <code>if</code>/<code>return</code> already narrowed the variable, remove the dead comparison.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>TypeScript checks that both sides of an equality comparison share at least one possible value. If the types have <em>no overlap</em>, the comparison can never be true, which almost always points to a bug, so the compiler reports TS2367.</p>
+<pre><code class="language-ts">type Role = &quot;admin&quot; | &quot;user&quot;;
+function check(role: Role) {
+  if (role === &quot;guest&quot;) { }   // TS2367: no overlap between Role and &quot;guest&quot;
+}
+</code></pre>
+<h2 id="cause-1-typo-or-missing-union-member">Cause 1: typo or missing union member</h2>
+<p>The literal does not exist in the union. Either fix the spelling or, if <code>"guest"</code> is a real value, add it to the type:</p>
+<pre><code class="language-ts">type Role = &quot;admin&quot; | &quot;user&quot; | &quot;guest&quot;;
+</code></pre>
+<p>This also catches casing mistakes (<code>"Admin"</code> vs <code>"admin"</code>).</p>
+<h2 id="cause-2-comparing-a-number-with-a-string">Cause 2: comparing a number with a string</h2>
+<pre><code class="language-ts">const id: number = 5;
+const fromUrl: string = params.get(&quot;id&quot;) ?? &quot;&quot;;
+if (id === fromUrl) { }     // TS2367: number and string
+</code></pre>
+<p>Convert one side explicitly:</p>
+<pre><code class="language-ts">if (id === Number(fromUrl)) { }
+// or
+if (String(id) === fromUrl) { }
+</code></pre>
+<p>Form inputs, URL params and <code>localStorage</code> values are always strings.</p>
+<h2 id="cause-3-narrowing-already-excluded-the-value">Cause 3: narrowing already excluded the value</h2>
+<p>Control-flow analysis remembers earlier checks:</p>
+<pre><code class="language-ts">function label(status: &quot;open&quot; | &quot;closed&quot;) {
+  if (status === &quot;open&quot;) return &quot;Open&quot;;
+  if (status === &quot;open&quot;) { }   // TS2367: status is &quot;closed&quot; here
+  return &quot;Closed&quot;;
+}
+</code></pre>
+<p>Remove the dead branch, or restructure the logic. In a chain like <code>if (x !== "a" || x !== "b")</code>, the second test has the same problem and the condition is always true: you probably meant <code>&amp;&amp;</code>.</p>
+<h2 id="cause-4-comparing-different-enums-or-enum-vs-literal">Cause 4: comparing different enums or enum vs literal</h2>
+<pre><code class="language-ts">enum Color { Red, Green }
+enum Size { Small, Large }
+if (color === Size.Small) { }   // TS2367
+</code></pre>
+<p>Compare against the right enum. With string enums, comparing to a plain string literal also triggers this error; use the enum member (<code>Status.Active</code>) instead of <code>"active"</code>.</p>
+<h2 id="cause-5-the-declared-type-is-too-narrow">Cause 5: the declared type is too narrow</h2>
+<p>If a variable was inferred as a literal type, e.g. <code>const mode = "dev"</code>, then <code>mode === "prod"</code> is always false. Annotate it with the wider type:</p>
+<pre><code class="language-ts">const mode: &quot;dev&quot; | &quot;prod&quot; = process.env.NODE_ENV === &quot;production&quot; ? &quot;prod&quot; : &quot;dev&quot;;
+</code></pre>
+<p>Avoid silencing the error with <code>as any</code>: the compiler is pointing at a condition that does not do what you think.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-ts2322-type-is-not-assignable-to-type/">TS2322: Type &#x27;X&#x27; is not assignable to type &#x27;Y&#x27;</a></li><li><a href="/javascript/js-ts2339-property-does-not-exist-on-type/">Property &#x27;x&#x27; does not exist on type &#x27;Y&#x27;</a></li><li><a href="/javascript/js-ts2345-argument-of-type-is-not-assignable-to-parameter/">TS2345: Argument of type &#x27;string | undefined&#x27; is not assignable to parameter of type &#x27;string&#x27;.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AttributeError: &#x27;Series&#x27; object has no attribute &#x27;iteritems&#x27; (Python) — how to fix</title>
+<meta name="description" content="pandas 2.0 removed Series.iteritems() and DataFrame.iteritems(). The replacement, .items(), behaves the same way.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-attributeerror-series-object-has-no-attribute-iteritems/">
+<meta property="og:title" content="AttributeError: &#x27;Series&#x27; object has no attribute &#x27;iteritems&#x27; (Python) — how to fix"><meta property="og:description" content="pandas 2.0 removed Series.iteritems() and DataFrame.iteritems(). The replacement, .items(), behaves the same way.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-attributeerror-series-object-has-no-attribute-iteritems/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "AttributeError: 'Series' object has no attribute 'iteritems' (Python) \u2014 how to fix", "description": "pandas 2.0 removed Series.iteritems() and DataFrame.iteritems(). The replacement, .items(), behaves the same way.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/python/python-attributeerror-series-object-has-no-attribute-iteritems/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "AttributeError: 'Series' object has no attribute 'iteritems'", "item": "https://errorfix-hollis.github.io/python/python-attributeerror-series-object-has-no-attribute-iteritems/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>AttributeError: &#x27;Series&#x27; object has no attribute &#x27;iteritems&#x27; (Python) — how to fix</h1>
+<pre class="err"><code>AttributeError: &#x27;Series&#x27; object has no attribute &#x27;iteritems&#x27;
+AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;iteritems&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Replace <code>.iteritems()</code> with <code>.items()</code>. If the call is inside a library (for example an older PySpark calling it during <code>createDataFrame</code>), upgrade that library, or pin <code>pip install "pandas&lt;2"</code> until you can.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>iteritems()</code> was deprecated in pandas 1.5 and <strong>removed in pandas 2.0</strong>, on both <code>Series</code> and <code>DataFrame</code>. Code written for older pandas (or a library that still calls it) now fails with this <code>AttributeError</code>.</p>
+<p>Check your version:</p>
+<pre><code class="language-bash">python -c &quot;import pandas; print(pandas.__version__)&quot;
+</code></pre>
+<h2 id="fix-1-use-items-in-your-code">Fix 1: use .items() in your code</h2>
+<p><code>.items()</code> is a drop-in replacement and has existed for many years, so it also works on old pandas.</p>
+<pre><code class="language-python"># Series: yields (index, value)
+for idx, value in s.items():
+    print(idx, value)
+
+# DataFrame: yields (column name, column Series)
+for col, series in df.items():
+    print(col, series.dtype)
+</code></pre>
+<p>Search the project for leftovers:</p>
+<pre><code class="language-bash">grep -rn &quot;iteritems&quot; --include=*.py .
+</code></pre>
+<p>Note: plain Python dicts have the same story — <code>dict.iteritems()</code> was Python 2 only; see <a href="/python/python-attributeerror-dict-object-has-no-attribute-iteritems/">dict object has no attribute iteritems</a>.</p>
+<h2 id="fix-2-a-library-calls-iteritems-pyspark-and-others">Fix 2: a library calls iteritems (PySpark and others)</h2>
+<p>If the traceback ends inside <code>site-packages</code>, the call isn't yours. A well-known case is older PySpark converting a pandas DataFrame:</p>
+<pre><code class="language-python">spark.createDataFrame(pdf)
+# AttributeError: 'DataFrame' object has no attribute 'iteritems'
+</code></pre>
+<p>Upgrade the library to a release that supports pandas 2:</p>
+<pre><code class="language-bash">pip install -U pyspark
+</code></pre>
+<p>If the library can't be upgraded (fixed cluster runtime, for example), pin pandas below 2:</p>
+<pre><code class="language-bash">pip install &quot;pandas&lt;2&quot;
+</code></pre>
+<h2 id="fix-3-temporary-shim">Fix 3: temporary shim</h2>
+<p>As a last resort, while waiting for a library fix, you can restore the alias at startup before the library is used:</p>
+<pre><code class="language-python">import pandas as pd
+
+if not hasattr(pd.DataFrame, &quot;iteritems&quot;):
+    pd.DataFrame.iteritems = pd.DataFrame.items
+if not hasattr(pd.Series, &quot;iteritems&quot;):
+    pd.Series.iteritems = pd.Series.items
+</code></pre>
+<p>This is a monkey-patch; remove it once the dependency is upgraded.</p>
+<h2 id="often-you-dont-need-to-loop-at-all">Often you don't need to loop at all</h2>
+<p>Iterating row by row or column by column is slow in pandas. Many loops can be replaced with vectorised operations:</p>
+<pre><code class="language-python"># instead of looping over items to build a new Series
+s2 = s * 2
+df_types = df.dtypes          # instead of looping to read each column's dtype
+</code></pre>
+<h2 id="other-pandas-20-removals-you-may-hit-next">Other pandas 2.0 removals you may hit next</h2>
+<ul>
+<li><code>DataFrame.append</code> → <code>pd.concat([df, other])</code></li>
+<li><code>Series.iteritems</code> / <code>DataFrame.iteritems</code> → <code>.items()</code></li>
+</ul>
+<p>If several of these appear at once, the code was written for pandas 1.x; pinning <code>pandas&lt;2</code> buys time while you migrate.</p>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li><li><a href="/python/python-attributeerror-dict-object-has-no-attribute-iteritems/">AttributeError: &#x27;dict&#x27; object has no attribute &#x27;iteritems&#x27;</a></li><li><a href="/python/python-attributeerror-module-has-no-attribute/">AttributeError: module &#x27;X&#x27; has no attribute &#x27;Y&#x27;</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-list-object-has-no-attribute/">AttributeError: &#x27;list&#x27; object has no attribute</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: Cannot delete branch checked out at (Git) — how to fix</title>
+<meta name="description" content="You tried to delete the branch that is currently checked out, either in your current working tree or in another worktree. Git won&#x27;t delete a branch that HEAD points to.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-cannot-delete-branch-checked-out/">
+<meta property="og:title" content="error: Cannot delete branch checked out at (Git) — how to fix"><meta property="og:description" content="You tried to delete the branch that is currently checked out, either in your current working tree or in another worktree. Git won&#x27;t delete a branch that HEAD points to.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-cannot-delete-branch-checked-out/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: Cannot delete branch checked out at (Git) \u2014 how to fix", "description": "You tried to delete the branch that is currently checked out, either in your current working tree or in another worktree. Git won't delete a branch that HEAD points to.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/git/git-cannot-delete-branch-checked-out/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: Cannot delete branch checked out at", "item": "https://errorfix-hollis.github.io/git/git-cannot-delete-branch-checked-out/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: Cannot delete branch checked out at (Git) — how to fix</h1>
+<pre class="err"><code>error: Cannot delete branch &#x27;feature/login&#x27; checked out at &#x27;/home/me/project&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Switch to another branch first, then delete: <code>git switch main &amp;&amp; git branch -d feature/login</code> (use <code>-D</code> if it is not merged). If the path in the message is a different folder, it's a worktree: remove it with <code>git worktree remove &lt;path&gt;</code> (or <code>git worktree prune</code> if the folder is already gone).</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>git branch -d &lt;name&gt;</code> refuses to delete a branch that some working tree currently has checked out, because that working tree's <code>HEAD</code> would then point to nothing. The path in the message tells you <em>which</em> working tree is using it:</p>
+<ul>
+<li>your current project folder: you are standing on that branch</li>
+<li>some other folder: a linked worktree (created with <code>git worktree add</code>) has it checked out</li>
+</ul>
+<h2 id="fix-1-switch-away-then-delete">Fix 1: switch away, then delete</h2>
+<pre><code class="language-bash">git switch main          # or: git checkout main
+git branch -d feature/login
+</code></pre>
+<p>If git answers <code>error: the branch 'feature/login' is not fully merged</code>, the branch has commits that aren't in your current branch or its upstream. Make sure you don't need them, then force:</p>
+<pre><code class="language-bash">git branch -D feature/login
+</code></pre>
+<p>If you have uncommitted changes that block switching, commit or stash them first (<code>git stash</code>).</p>
+<h2 id="fix-2-the-branch-is-checked-out-in-another-worktree">Fix 2: the branch is checked out in another worktree</h2>
+<p>List worktrees:</p>
+<pre><code class="language-bash">git worktree list
+</code></pre>
+<pre><code>/home/me/project              a1b2c3d [main]
+/home/me/project-login        d4e5f6a [feature/login]
+</code></pre>
+<p>Either remove that worktree (it must be clean, or add <code>--force</code>):</p>
+<pre><code class="language-bash">git worktree remove /home/me/project-login
+git branch -d feature/login
+</code></pre>
+<p>or switch the other worktree to a different branch:</p>
+<pre><code class="language-bash">git -C /home/me/project-login switch main
+</code></pre>
+<h2 id="fix-3-the-worktree-folder-was-deleted-manually">Fix 3: the worktree folder was deleted manually</h2>
+<p>If you deleted the worktree directory with <code>rm -rf</code>, git still has its metadata in <code>.git/worktrees/</code>. Clean it up:</p>
+<pre><code class="language-bash">git worktree prune
+git branch -d feature/login
+</code></pre>
+<p><code>git worktree list</code> should no longer show the missing path.</p>
+<h2 id="deleting-the-remote-branch-too">Deleting the remote branch too</h2>
+<p><code>git branch -d</code> only deletes your local branch. To delete it on the remote:</p>
+<pre><code class="language-bash">git push origin --delete feature/login
+</code></pre>
+<p>and to drop stale remote-tracking refs for branches deleted by others:</p>
+<pre><code class="language-bash">git fetch --prune
+</code></pre>
+<h2 id="ide-note">IDE note</h2>
+<p>Editors such as VS Code or JetBrains IDEs may keep a worktree or a checkout open in another window. If <code>git worktree list</code> shows a path you don't recognise, check whether a tool created it.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-detached-head/">You are in &#x27;detached HEAD&#x27; state.</a></li><li><a href="/git/git-fatal-a-branch-named-already-exists/">fatal: a branch named &#x27;feature&#x27; already exists</a></li><li><a href="/git/git-fatal-branch-is-already-checked-out-at-worktree/">fatal: &#x27;main&#x27; is already checked out at</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li><li><a href="/git/git-cannot-pull-with-rebase-unstaged-changes/">error: cannot pull with rebase: You have unstaged changes.</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

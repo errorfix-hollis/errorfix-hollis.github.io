@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FATAL: the database system is starting up (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL is running but not yet accepting connections: it is still replaying WAL after a restart or crash, or it is a standby that doesn&#x27;t allow read queries. Usually you just have to wait, or make clients wait for readiness.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-the-database-system-is-starting-up/">
+<meta property="og:title" content="FATAL: the database system is starting up (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL is running but not yet accepting connections: it is still replaying WAL after a restart or crash, or it is a standby that doesn&#x27;t allow read queries. Usually you just have to wait, or make clients wait for readiness.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-the-database-system-is-starting-up/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "FATAL: the database system is starting up (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL is running but not yet accepting connections: it is still replaying WAL after a restart or crash, or it is a standby that doesn't allow read queries. Usually you just have to wait, or make clients wait for readiness.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/database/db-postgres-the-database-system-is-starting-up/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "FATAL: the database system is starting up", "item": "https://errorfix-hollis.github.io/database/db-postgres-the-database-system-is-starting-up/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>FATAL: the database system is starting up (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>psql: error: connection to server at &quot;localhost&quot; (127.0.0.1), port 5432 failed: FATAL:  the database system is starting up
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Wait and retry; check progress in the server log (<code>docker logs &lt;container&gt;</code> or <code>journalctl -u postgresql</code>). Make clients wait with <code>pg_isready -h localhost -p 5432</code> or a Docker Compose healthcheck plus <code>depends_on: condition: service_healthy</code>. If it never finishes, read the log for the real error (missing WAL, full disk, crash loop). On a standby, set <code>hot_standby = on</code> to allow read-only connections.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The postmaster process is up and listening, so you don't get "connection refused", but the database is not consistent yet. Until startup finishes, every new connection is rejected with SQLSTATE <code>57P03</code> (<code>cannot_connect_now</code>) and this message.</p>
+<p>Startup takes noticeable time when PostgreSQL has to replay WAL: after a crash, an OOM kill, <code>pg_ctl stop -m immediate</code>, a power loss, or restoring a base backup. On a large or busy database, that can take minutes.</p>
+<p>Check the state from the shell:</p>
+<pre><code class="language-bash">pg_isready -h localhost -p 5432
+# localhost:5432 - rejecting connections   (exit code 1) -&gt; still starting
+# localhost:5432 - accepting connections   (exit code 0) -&gt; ready
+</code></pre>
+<h2 id="cause-1-the-client-connected-too-early-docker-ci-app-startup">Cause 1: the client connected too early (Docker, CI, app startup)</h2>
+<p>The most common case: the app container starts at the same moment as the database container, and the official <code>postgres</code> image also restarts the server once after running init scripts on first boot. Make the app wait for readiness:</p>
+<pre><code class="language-yaml">services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: example
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -U postgres -d postgres&quot;]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+</code></pre>
+<p>In scripts:</p>
+<pre><code class="language-bash">until pg_isready -h db -p 5432; do sleep 1; done
+</code></pre>
+<p>Also give your application a connection retry with backoff instead of failing on the first attempt.</p>
+<h2 id="cause-2-crash-recovery-is-still-running">Cause 2: crash recovery is still running</h2>
+<p>Look at the log to see what's happening:</p>
+<pre><code class="language-bash">docker logs -f &lt;postgres-container&gt;
+sudo journalctl -u postgresql -f
+# or the file in log_directory, e.g. /var/log/postgresql/
+</code></pre>
+<p>Lines like <code>database system was interrupted; last known up at ...</code>, <code>redo starts at ...</code> mean it is replaying WAL. Let it finish; don't kill it repeatedly, which only restarts recovery. When you see <code>database system is ready to accept connections</code>, clients can connect.</p>
+<h2 id="cause-3-it-never-finishes-crash-loop">Cause 3: it never finishes (crash loop)</h2>
+<p>If the message lasts forever, the server is probably restarting over and over. Look for the real error in the log, for example:</p>
+<ul>
+<li><code>No space left on device</code>: free disk space on the data/WAL volume.</li>
+<li><code>could not locate a valid checkpoint record</code> or missing WAL files: storage corruption or a deleted <code>pg_wal</code> file. Restore from backup; <code>pg_resetwal</code> is a last resort that can lose data.</li>
+<li>The process is killed by the kernel OOM killer during recovery: give the container/VM more memory.</li>
+<li>In Kubernetes, a liveness probe that kills the pod before recovery finishes. Use a <code>startupProbe</code> with a generous <code>failureThreshold</code>.</li>
+</ul>
+<h2 id="cause-4-you-connected-to-a-standby-without-hot-standby">Cause 4: you connected to a standby without hot standby</h2>
+<p>A streaming replica with <code>hot_standby = off</code> stays in recovery and rejects all connections with this message (newer versions word it slightly differently, e.g. "the database system is not accepting connections"). To allow read-only queries on the replica:</p>
+<pre><code class="language-ini"># postgresql.conf on the standby
+hot_standby = on
+</code></pre>
+<p>Restart the standby. <code>hot_standby</code> is <code>on</code> by default since PostgreSQL 10, so check whether someone turned it off. If you meant to write, connect to the primary instead.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-canceling-statement-due-to-conflict-with-recovery/">ERROR: canceling statement due to conflict with recovery</a></li><li><a href="/database/db-postgres-connection-refused/">psql: error: connection to server at &quot;localhost&quot; (127.0.0.1), port 5432 failed: Connection refused</a></li><li><a href="/database/db-postgres-database-system-is-in-recovery-mode/">FATAL: the database system is in recovery mode</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

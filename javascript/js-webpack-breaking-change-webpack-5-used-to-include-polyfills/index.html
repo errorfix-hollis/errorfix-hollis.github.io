@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BREAKING CHANGE: webpack &lt; 5 used to include polyfills for node.js core modules by default. (JavaScript) — how to fix</title>
+<meta name="description" content="Webpack 5 stopped bundling browser shims for Node core modules (crypto, stream, buffer, path, os...). A package in your browser build imports one of them, so you must add a polyfill, stub it out, or use a browser-friendly package.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-webpack-breaking-change-webpack-5-used-to-include-polyfills/">
+<meta property="og:title" content="BREAKING CHANGE: webpack &lt; 5 used to include polyfills for node.js core modules by default. (JavaScript) — how to fix"><meta property="og:description" content="Webpack 5 stopped bundling browser shims for Node core modules (crypto, stream, buffer, path, os...). A package in your browser build imports one of them, so you must add a polyfill, stub it out, or use a browser-friendly package.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-webpack-breaking-change-webpack-5-used-to-include-polyfills/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "BREAKING CHANGE: webpack < 5 used to include polyfills for node.js core modules by default. (JavaScript) \u2014 how to fix", "description": "Webpack 5 stopped bundling browser shims for Node core modules (crypto, stream, buffer, path, os...). A package in your browser build imports one of them, so you must add a polyfill, stub it out, or use a browser-friendly package.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/javascript/js-webpack-breaking-change-webpack-5-used-to-include-polyfills/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "BREAKING CHANGE: webpack < 5 used to include polyfills for node.js core modules by default.", "item": "https://errorfix-hollis.github.io/javascript/js-webpack-breaking-change-webpack-5-used-to-include-polyfills/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>BREAKING CHANGE: webpack &lt; 5 used to include polyfills for node.js core modules by default. (JavaScript) — how to fix</h1>
+<pre class="err"><code>Module not found: Error: Can&#x27;t resolve &#x27;crypto&#x27; in &#x27;/app/node_modules/some-lib/lib&#x27;
+
+BREAKING CHANGE: webpack &lt; 5 used to include polyfills for node.js core modules by default.
+This is no longer the case. Verify if you need this module and configure a polyfill for it.
+
+If you want to include a polyfill, you need to:
+	- add a fallback &#x27;resolve.fallback: { &quot;crypto&quot;: require.resolve(&quot;crypto-browserify&quot;) }&#x27;
+	- install &#x27;crypto-browserify&#x27;
+If you don&#x27;t want to include a polyfill, you can use an empty module like this:
+	resolve.fallback: { &quot;crypto&quot;: false }
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> First check whether a browser version of the package exists. Otherwise add <code>resolve.fallback</code> in webpack config, e.g. <code>{ crypto: require.resolve('crypto-browserify'), stream: require.resolve('stream-browserify'), buffer: require.resolve('buffer/') }</code> and <code>npm install crypto-browserify stream-browserify buffer</code>, or <code>{ fs: false }</code> for modules that aren't needed. With Create React App 5, apply it via craco or react-app-rewired, or use node-polyfill-webpack-plugin.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Webpack 4 silently replaced Node built-ins like <code>crypto</code>, <code>stream</code>, <code>buffer</code>, <code>path</code>, <code>os</code>, <code>http</code> and <code>util</code> with browser shims. Webpack 5 removed that. When anything in your browser bundle imports one of them, webpack now fails with this message and tells you which module (<code>crypto</code> in the example) it couldn't resolve.</p>
+<p>Typical triggers: upgrading to <code>react-scripts</code> 5 (Create React App), Angular 12+, or Vue CLI 5, with libraries such as web3/ethers v5 dependencies, <code>jsonwebtoken</code>, <code>request</code>, or anything written for Node.</p>
+<h2 id="fix-1-use-the-browser-package-instead">Fix 1: use the browser package instead</h2>
+<p>Often the real fix is not a polyfill:</p>
+<ul>
+<li><code>jsonwebtoken</code> is Node-only; use <code>jose</code> or <code>jwt-decode</code> in the browser.</li>
+<li>Anything with secrets (DB drivers, AWS secret keys, <code>fs</code>) should run on a server, not in the bundle.</li>
+<li>Check the library's docs or <code>package.json</code> for a <code>browser</code> build and import that.</li>
+</ul>
+<h2 id="fix-2-add-the-polyfills-with-resolvefallback">Fix 2: add the polyfills with resolve.fallback</h2>
+<p>Install shims for the modules named in the errors:</p>
+<pre><code class="language-bash">npm install --save-dev crypto-browserify stream-browserify buffer process
+</code></pre>
+<pre><code class="language-js">// webpack.config.js
+const webpack = require('webpack');
+
+module.exports = {
+  // ...
+  resolve: {
+    fallback: {
+      crypto: require.resolve('crypto-browserify'),
+      stream: require.resolve('stream-browserify'),
+      buffer: require.resolve('buffer/'),
+      fs: false,          // not needed in the browser: empty module
+    },
+  },
+  plugins: [
+    new webpack.ProvidePlugin({
+      Buffer: ['buffer', 'Buffer'],
+      process: 'process/browser',
+    }),
+  ],
+};
+</code></pre>
+<p><code>ProvidePlugin</code> fixes the follow-up runtime errors <code>Buffer is not defined</code> and <code>process is not defined</code>, which webpack 4 also used to inject. Add only the modules that actually appear in your errors.</p>
+<h2 id="fix-3-create-react-app-5-react-scripts">Fix 3: Create React App 5 (react-scripts)</h2>
+<p>CRA hides its webpack config. Options without ejecting:</p>
+<p><strong>react-app-rewired:</strong></p>
+<pre><code class="language-bash">npm install --save-dev react-app-rewired
+</code></pre>
+<pre><code class="language-js">// config-overrides.js
+module.exports = function override(config) {
+  config.resolve.fallback = {
+    ...config.resolve.fallback,
+    crypto: require.resolve('crypto-browserify'),
+    stream: require.resolve('stream-browserify'),
+  };
+  return config;
+};
+</code></pre>
+<p>Then replace <code>react-scripts</code> with <code>react-app-rewired</code> in the <code>start</code>, <code>build</code> and <code>test</code> scripts of <code>package.json</code>. <code>@craco/craco</code> works the same way via <code>craco.config.js</code> (<code>webpack.configure</code>).</p>
+<h2 id="fix-4-polyfill-everything-with-a-plugin">Fix 4: polyfill everything with a plugin</h2>
+<pre><code class="language-bash">npm install --save-dev node-polyfill-webpack-plugin
+</code></pre>
+<pre><code class="language-js">const NodePolyfillPlugin = require('node-polyfill-webpack-plugin');
+module.exports = { plugins: [new NodePolyfillPlugin()] };
+</code></pre>
+<p>This is the quickest way but adds the most bundle weight. Prefer Fix 1 or targeted fallbacks for production apps.</p>
+<h2 id="dont-downgrade-react-scripts">Don't downgrade react-scripts</h2>
+<p>Pinning <code>react-scripts@4</code> brings back webpack 4, but also its old dependencies and known vulnerabilities. Moving the app to Vite is another option; Vite doesn't polyfill Node modules either, so Fix 1 still applies.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-module-not-found-error-cant-resolve/">Module not found: Error: Can&#x27;t resolve</a></li><li><a href="/javascript/js-nextjs-module-not-found-cant-resolve-fs/">Module not found: Can&#x27;t resolve &#x27;fs&#x27;</a></li><li><a href="/javascript/js-referenceerror-process-is-not-defined/">ReferenceError: process is not defined</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

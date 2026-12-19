@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0597]: `x` does not live long enough (Rust) — how to fix</title>
+<meta name="description" content="You keep a reference to a value after the value is dropped. A borrow can&#x27;t outlive what it points to, so the compiler rejects code where the reference is used, stored or returned beyond the owner&#x27;s scope.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0597-borrowed-value-does-not-live-long-enough/">
+<meta property="og:title" content="error[E0597]: `x` does not live long enough (Rust) — how to fix"><meta property="og:description" content="You keep a reference to a value after the value is dropped. A borrow can&#x27;t outlive what it points to, so the compiler rejects code where the reference is used, stored or returned beyond the owner&#x27;s scope.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0597-borrowed-value-does-not-live-long-enough/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0597]: `x` does not live long enough (Rust) \u2014 how to fix", "description": "You keep a reference to a value after the value is dropped. A borrow can't outlive what it points to, so the compiler rejects code where the reference is used, stored or returned beyond the owner's scope.", "dateModified": "2026-11-30", "url": "https://errorfix-hollis.github.io/rust/rust-e0597-borrowed-value-does-not-live-long-enough/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0597]: `x` does not live long enough", "item": "https://errorfix-hollis.github.io/rust/rust-e0597-borrowed-value-does-not-live-long-enough/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0597]: `x` does not live long enough (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0597]: `x` does not live long enough
+ --&gt; src/main.rs:5:13
+  |
+4 |         let x = 5;
+  |             - binding `x` declared here
+5 |         r = &amp;x;
+  |             ^^ borrowed value does not live long enough
+6 |     }
+  |     - `x` dropped here while still borrowed
+7 |     println!(&quot;{r}&quot;);
+  |               --- borrow later used here
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make the owner live at least as long as the reference: declare the value in the outer scope, store an owned value (<code>String</code>, <code>Vec&lt;T&gt;</code>, <code>.clone()</code>, <code>.to_owned()</code>) instead of a reference, or share it with <code>Rc</code>/<code>Arc</code>. For threads, use <code>std::thread::scope</code> or move owned data into the closure.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every value is dropped at the end of the scope that owns it. A reference <code>&amp;x</code> is only valid while <code>x</code> exists. E0597 means the compiler found a reference that's still needed after the point where <code>x</code> is dropped. The three labels tell the story: where the borrow happens, where <code>x</code> is dropped (<code>dropped here while still borrowed</code>), and where the borrow is used later.</p>
+<pre><code class="language-rust">let r;
+{
+    let x = 5;
+    r = &amp;x;
+}               // x dropped here
+println!(&quot;{r}&quot;); // r would point to freed memory
+</code></pre>
+<h2 id="cause-1-the-value-lives-in-an-inner-scope">Cause 1: the value lives in an inner scope</h2>
+<p>The owner is declared inside a block, loop body or <code>match</code> arm, but the reference is used outside.</p>
+<h2 id="fix-1">Fix 1</h2>
+<p>Move the owner out so it lives as long as the reference:</p>
+<pre><code class="language-rust">let x = 5;
+let r;
+{
+    r = &amp;x;
+}
+println!(&quot;{r}&quot;);
+</code></pre>
+<p>Or don't keep a reference at all: copy or move the value out of the block.</p>
+<pre><code class="language-rust">let r = {
+    let x = 5;
+    x          // moved/copied out
+};
+</code></pre>
+<h2 id="cause-2-storing-references-to-loop-local-data-in-a-collection">Cause 2: storing references to loop-local data in a collection</h2>
+<pre><code class="language-rust">let mut names: Vec&lt;&amp;str&gt; = Vec::new();
+for line in input.lines() {
+    let name = line.trim().to_uppercase();   // new String each iteration
+    names.push(&amp;name);                        // E0597: name dropped at end of iteration
+}
+</code></pre>
+<h2 id="fix-2">Fix 2</h2>
+<p>Store owned values:</p>
+<pre><code class="language-rust">let mut names: Vec&lt;String&gt; = Vec::new();
+for line in input.lines() {
+    names.push(line.trim().to_uppercase());
+}
+</code></pre>
+<p>Storing <code>&amp;str</code> works only when the data is owned somewhere that outlives the vector (here <code>input</code>), e.g. <code>names.push(line.trim())</code>.</p>
+<h2 id="cause-3-a-static-requirement">Cause 3: a <code>'static</code> requirement</h2>
+<p>Some APIs require data that lives for the whole program: <code>std::thread::spawn</code>, async task spawners such as <code>tokio::spawn</code>, or values put in a <code>static</code>. Borrowing a local for them fails:</p>
+<pre><code class="language-rust">let s = String::from(&quot;hi&quot;);
+let r: &amp;'static str = &amp;s;     // E0597: s doesn't live forever
+</code></pre>
+<h2 id="fix-3">Fix 3</h2>
+<p>Give them owned data, moved in:</p>
+<pre><code class="language-rust">let data = vec![1, 2, 3];
+let handle = std::thread::spawn(move || {
+    println!(&quot;{data:?}&quot;);
+});
+handle.join().unwrap();
+</code></pre>
+<p>If several threads need the same data, wrap it in <code>Arc</code> and clone the <code>Arc</code>:</p>
+<pre><code class="language-rust">use std::sync::Arc;
+let data = Arc::new(vec![1, 2, 3]);
+let d = Arc::clone(&amp;data);
+std::thread::spawn(move || println!(&quot;{d:?}&quot;));
+</code></pre>
+<p>If you only need the threads during a block, <code>std::thread::scope</code> (Rust 1.63+) lets them borrow locals, because all scoped threads are joined before the scope ends:</p>
+<pre><code class="language-rust">let data = vec![1, 2, 3];
+std::thread::scope(|s| {
+    s.spawn(|| println!(&quot;{data:?}&quot;));
+});
+</code></pre>
+<h2 id="cause-4-a-struct-holding-a-reference-outlives-its-source">Cause 4: a struct holding a reference outlives its source</h2>
+<pre><code class="language-rust">struct Parser&lt;'a&gt; { input: &amp;'a str }
+
+let parser;
+{
+    let text = std::fs::read_to_string(&quot;a.txt&quot;)?;
+    parser = Parser { input: &amp;text };
+}
+// parser used here: E0597
+</code></pre>
+<h2 id="fix-4">Fix 4</h2>
+<p>Keep <code>text</code> alive in the outer scope, or make the struct own its data (<code>input: String</code>) if it needs to live independently.</p>
+<h2 id="related-errors">Related errors</h2>
+<ul>
+<li><strong>E0716</strong> <code>temporary value dropped while borrowed</code>: the borrowed thing is a temporary, e.g. <code>let s = String::from("x").as_str();</code> followed by a use of <code>s</code>. Bind the temporary to its own <code>let</code> variable first.</li>
+<li><strong>E0515</strong> <code>cannot return reference to local variable</code>: same idea when returning from a function; return an owned value instead.</li>
+</ul>
+<p class="upd">Last updated 2026-11-30.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-e0106-missing-lifetime-specifier/">error[E0106]: missing lifetime specifier</a></li><li><a href="/rust/rust-e0373-closure-may-outlive-the-current-function/">error[E0373]: closure may outlive the current function, but it borrows `x`, which is owned by the current function</a></li><li><a href="/rust/rust-e0515-cannot-return-reference-to-local-variable/">error[E0515]: cannot return reference to local variable</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

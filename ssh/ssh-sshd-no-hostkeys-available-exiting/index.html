@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sshd: no hostkeys available -- exiting. — how to fix</title>
+<meta name="description" content="The SSH server could not load any of its host keys, so it refuses to start. The key files under /etc/ssh were never generated (common in Docker images and cloned VMs), were deleted, or have permissions sshd won&#x27;t accept.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-sshd-no-hostkeys-available-exiting/">
+<meta property="og:title" content="sshd: no hostkeys available -- exiting. — how to fix"><meta property="og:description" content="The SSH server could not load any of its host keys, so it refuses to start. The key files under /etc/ssh were never generated (common in Docker images and cloned VMs), were deleted, or have permissions sshd won&#x27;t accept.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-sshd-no-hostkeys-available-exiting/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "sshd: no hostkeys available -- exiting. \u2014 how to fix", "description": "The SSH server could not load any of its host keys, so it refuses to start. The key files under /etc/ssh were never generated (common in Docker images and cloned VMs), were deleted, or have permissions sshd won't accept.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/ssh/ssh-sshd-no-hostkeys-available-exiting/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "sshd: no hostkeys available -- exiting.", "item": "https://errorfix-hollis.github.io/ssh/ssh-sshd-no-hostkeys-available-exiting/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>sshd: no hostkeys available -- exiting. — how to fix</h1>
+<pre class="err"><code>sshd: no hostkeys available -- exiting.
+sshd.service: Main process exited, code=exited, status=1/FAILURE
+Could not load host key: /etc/ssh/ssh_host_rsa_key
+Could not load host key: /etc/ssh/ssh_host_ecdsa_key
+Could not load host key: /etc/ssh/ssh_host_ed25519_key
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Generate the missing default host keys with <code>sudo ssh-keygen -A</code>, make the private keys readable by root only (<code>sudo chmod 600 /etc/ssh/ssh_host_*_key</code>), test the config with <code>sudo sshd -t</code>, then <code>sudo systemctl restart ssh</code> (or <code>sshd</code>). In a Dockerfile, run <code>ssh-keygen -A</code> at build or container start.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every SSH server has host keys that identify it to clients (that's what the "authenticity of host can't be established" fingerprint is). <code>sshd</code> reads the files listed by <code>HostKey</code> in <code>/etc/ssh/sshd_config</code> (or the defaults: RSA, ECDSA and Ed25519 under <code>/etc/ssh/</code>). If <strong>none</strong> of them can be loaded, it exits with this message, and clients see <code>Connection refused</code>.</p>
+<p>See the details:</p>
+<pre><code class="language-bash">ls -l /etc/ssh/ssh_host_*
+sudo sshd -t
+sudo journalctl -u ssh -u sshd -n 30
+</code></pre>
+<p>The service is called <code>ssh</code> on Debian/Ubuntu and <code>sshd</code> on RHEL, Fedora and Arch.</p>
+<h2 id="cause-1-the-keys-were-never-generated">Cause 1: the keys were never generated</h2>
+<p>Package installs normally create them, but they are missing in:</p>
+<ul>
+<li>Docker images that install <code>openssh-server</code> (some images remove keys so containers don't share them).</li>
+<li>VM templates and cloud images where keys were deleted to be regenerated on first boot, and the first-boot step didn't run.</li>
+<li>Systems where someone deleted <code>/etc/ssh/ssh_host_*</code> to "reset" keys.</li>
+</ul>
+<p>Fix: generate all missing default key types:</p>
+<pre><code class="language-bash">sudo ssh-keygen -A
+sudo systemctl restart ssh      # or: sudo systemctl restart sshd
+</code></pre>
+<p><code>ssh-keygen -A</code> only creates keys that don't exist yet; it won't overwrite existing ones.</p>
+<h2 id="cause-2-wrong-permissions-or-ownership">Cause 2: wrong permissions or ownership</h2>
+<p><code>sshd</code> refuses private host keys that other users can read. The log then shows something like:</p>
+<pre><code>Permissions 0644 for '/etc/ssh/ssh_host_ed25519_key' are too open.
+</code></pre>
+<p>Fix:</p>
+<pre><code class="language-bash">sudo chown root:root /etc/ssh/ssh_host_*
+sudo chmod 600 /etc/ssh/ssh_host_*_key
+sudo chmod 644 /etc/ssh/ssh_host_*_key.pub
+</code></pre>
+<p>This happens after copying keys between machines or restoring from a backup that didn't preserve modes.</p>
+<h2 id="cause-3-hostkey-points-to-files-that-dont-exist">Cause 3: <code>HostKey</code> points to files that don't exist</h2>
+<p>A custom <code>sshd_config</code> can name non-default paths:</p>
+<pre><code class="language-bash">sudo sshd -T | grep -i hostkey
+grep -rn HostKey /etc/ssh/sshd_config /etc/ssh/sshd_config.d/ 2&gt;/dev/null
+</code></pre>
+<p>Either create the key at that path:</p>
+<pre><code class="language-bash">sudo ssh-keygen -t ed25519 -f /etc/ssh/custom/ssh_host_ed25519_key -N &quot;&quot;
+</code></pre>
+<p>or remove/correct the <code>HostKey</code> line.</p>
+<h2 id="in-docker">In Docker</h2>
+<p>A minimal Dockerfile for an SSH container:</p>
+<pre><code class="language-dockerfile">FROM ubuntu:24.04
+RUN apt-get update &amp;&amp; apt-get install -y openssh-server \
+ &amp;&amp; mkdir -p /run/sshd \
+ &amp;&amp; ssh-keygen -A
+EXPOSE 22
+CMD [&quot;/usr/sbin/sshd&quot;, &quot;-D&quot;, &quot;-e&quot;]
+</code></pre>
+<p>Generating keys at build time means every container from that image shares the same host key. To get unique keys per container, run <code>ssh-keygen -A</code> in an entrypoint script before starting <code>sshd</code>. The <code>mkdir -p /run/sshd</code> avoids the related error <code>Missing privilege separation directory: /run/sshd</code>.</p>
+<h2 id="after-the-fix">After the fix</h2>
+<p>Because the host keys changed, clients that connected before will see <a href="/ssh/ssh-remote-host-identification-has-changed/">REMOTE HOST IDENTIFICATION HAS CHANGED</a>. That is expected here; remove the old entry with <code>ssh-keygen -R hostname</code>.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-connect-to-host-port-22-connection-refused/">ssh: connect to host port 22: Connection refused</a></li><li><a href="/ssh/ssh-kex-exchange-identification-connection-closed/">kex_exchange_identification: Connection closed by remote host</a></li><li><a href="/ssh/ssh-unprotected-private-key-file/">WARNING: UNPROTECTED PRIVATE KEY FILE!</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-authentication-refused-bad-ownership-or-modes/">Authentication refused: bad ownership or modes for directory /home/user/.ssh</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

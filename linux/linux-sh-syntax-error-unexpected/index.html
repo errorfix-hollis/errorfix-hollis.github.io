@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Syntax error: &quot;(&quot; unexpected (Linux) — how to fix</title>
+<meta name="description" content="A script that uses bash features (arrays, function keyword, &lt;(...) process substitution) was run by /bin/sh, which on Debian and Ubuntu is dash and doesn&#x27;t support them.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-sh-syntax-error-unexpected/">
+<meta property="og:title" content="Syntax error: &quot;(&quot; unexpected (Linux) — how to fix"><meta property="og:description" content="A script that uses bash features (arrays, function keyword, &lt;(...) process substitution) was run by /bin/sh, which on Debian and Ubuntu is dash and doesn&#x27;t support them.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-sh-syntax-error-unexpected/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Syntax error: \"(\" unexpected (Linux) \u2014 how to fix", "description": "A script that uses bash features (arrays, function keyword, <(...) process substitution) was run by /bin/sh, which on Debian and Ubuntu is dash and doesn't support them.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/linux/linux-sh-syntax-error-unexpected/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "Syntax error: \"(\" unexpected", "item": "https://errorfix-hollis.github.io/linux/linux-sh-syntax-error-unexpected/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>Syntax error: &quot;(&quot; unexpected (Linux) — how to fix</h1>
+<pre class="err"><code>./deploy.sh: 3: Syntax error: &quot;(&quot; unexpected
+build.sh: 12: Syntax error: &quot;(&quot; unexpected (expecting &quot;fi&quot;)
+/bin/sh: 1: Syntax error: &quot;(&quot; unexpected
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run it with bash: <code>bash script.sh</code> (not <code>sh script.sh</code>), make sure line 1 is <code>#!/bin/bash</code> and run <code>./script.sh</code>. In a Dockerfile add <code>SHELL ["/bin/bash", "-c"]</code> or rewrite the line in POSIX sh.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The message format <code>script: LINE: Syntax error: "(" unexpected</code> comes from <strong>dash</strong>, the shell Debian and Ubuntu use as <code>/bin/sh</code>. dash only supports POSIX shell syntax. Common bash-only constructs make it fail on the <code>(</code>:</p>
+<pre><code class="language-bash">files=(a.txt b.txt)            # arrays
+function build() { ... }       # &quot;function&quot; keyword with ()
+diff &lt;(sort a) &lt;(sort b)       # process substitution
+</code></pre>
+<p>(bash itself reports problems differently: <code>syntax error near unexpected token</code>, see <a href="/linux/linux-syntax-error-near-unexpected-token/">that page</a>.)</p>
+<p>Check what <code>sh</code> is on your system:</p>
+<pre><code class="language-bash">ls -l /bin/sh       # /bin/sh -&gt; dash
+</code></pre>
+<h2 id="cause-1-running-a-bash-script-with-sh">Cause 1: running a bash script with <code>sh</code></h2>
+<p><code>sh script.sh</code> ignores the shebang and uses dash. Run it with bash:</p>
+<pre><code class="language-bash">bash script.sh
+# or
+chmod +x script.sh &amp;&amp; ./script.sh
+</code></pre>
+<h2 id="cause-2-wrong-or-missing-shebang">Cause 2: wrong or missing shebang</h2>
+<p>When you run <code>./script.sh</code>, the first line decides the interpreter. <code>#!/bin/sh</code> means dash on Ubuntu. If the script uses bash features, say so:</p>
+<pre><code class="language-bash">#!/usr/bin/env bash
+</code></pre>
+<p>The shebang must be the very first line, with no blank line or BOM before it. Windows line endings break it too: check with <code>file script.sh</code> (look for "CRLF") and fix with <code>sed -i 's/\r$//' script.sh</code>.</p>
+<h2 id="cause-3-dockerfile-run-cron-make-npm-scripts">Cause 3: Dockerfile <code>RUN</code>, cron, make, npm scripts</h2>
+<p>These run commands with <code>/bin/sh -c</code>, so bash syntax fails there even if your login shell is bash.</p>
+<p>Dockerfile:</p>
+<pre><code class="language-dockerfile">SHELL [&quot;/bin/bash&quot;, &quot;-c&quot;]
+RUN files=(a b c); echo &quot;${files[@]}&quot;
+</code></pre>
+<p>(Alpine images don't ship bash; install it with <code>apk add --no-cache bash</code> or write POSIX sh.)</p>
+<p>Makefile: add <code>SHELL := /bin/bash</code> at the top.</p>
+<p>crontab: set <code>SHELL=/bin/bash</code> at the top of the crontab, or call <code>bash /path/script.sh</code>.</p>
+<h2 id="cause-4-rewrite-in-posix-sh">Cause 4: rewrite in POSIX sh</h2>
+<p>If the script must run under <code>sh</code> (minimal images, portability), avoid bash features:</p>
+<pre><code class="language-sh"># function: drop the &quot;function&quot; keyword
+build() {
+  echo building
+}
+
+# arrays: use positional parameters
+set -- a.txt b.txt
+for f in &quot;$@&quot;; do echo &quot;$f&quot;; done
+
+# process substitution: use temp files
+sort a &gt; /tmp/a.sorted; sort b &gt; /tmp/b.sorted
+diff /tmp/a.sorted /tmp/b.sorted
+</code></pre>
+<p><code>[[ ... ]]</code> and <code>==</code> are bash-only too: use <code>[ "$a" = "$b" ]</code>. Run <code>shellcheck script.sh</code> (with <code>#!/bin/sh</code> at the top) to list every non-POSIX construct.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-bad-interpreter-no-such-file/">/bin/bash^M: bad interpreter: No such file or directory</a></li><li><a href="/linux/linux-source-not-found/">source: not found</a></li><li><a href="/linux/linux-syntax-error-near-unexpected-token/">bash: syntax error near unexpected token</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS1192: Module has no default export. (TypeScript) — how to fix</title>
+<meta name="description" content="You wrote `import x from &#x27;module&#x27;`, but the module only has named exports (or is a CommonJS module TypeScript does not treat as having a default). Use a named import or a namespace import, or enable interop for CommonJS packages.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts1192-module-has-no-default-export/">
+<meta property="og:title" content="TS1192: Module has no default export. (TypeScript) — how to fix"><meta property="og:description" content="You wrote `import x from &#x27;module&#x27;`, but the module only has named exports (or is a CommonJS module TypeScript does not treat as having a default). Use a named import or a namespace import, or enable interop for CommonJS packages.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts1192-module-has-no-default-export/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS1192: Module has no default export. (TypeScript) \u2014 how to fix", "description": "You wrote `import x from 'module'`, but the module only has named exports (or is a CommonJS module TypeScript does not treat as having a default). Use a named import or a namespace import, or enable interop for CommonJS packages.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/javascript/js-ts1192-module-has-no-default-export/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS1192: Module has no default export.", "item": "https://errorfix-hollis.github.io/javascript/js-ts1192-module-has-no-default-export/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS1192: Module has no default export. (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS1192: Module &#x27;&quot;./utils&quot;&#x27; has no default export.
+error TS1192: Module &#x27;&quot;/project/node_modules/some-lib/index&quot;&#x27; has no default export.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Match the import to the export: <code>import { thing } from './utils'</code> for <code>export const thing</code>, or <code>import * as utils from './utils'</code>. For CommonJS packages, set <code>"esModuleInterop": true</code> (or <code>"allowSyntheticDefaultImports": true</code>) in tsconfig.json. Or add <code>export default</code> to your own module.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A default import:</p>
+<pre><code class="language-ts">import utils from './utils';
+</code></pre>
+<p>only works if the module has <code>export default</code>. TS1192 says the module has no default export, so <code>utils</code> would be <code>undefined</code> at runtime.</p>
+<p>Open the module (or its <code>.d.ts</code> file in <code>node_modules</code>) and check how it exports things.</p>
+<h2 id="fix-1-use-a-named-import">Fix 1: use a named import</h2>
+<p>If the module looks like this:</p>
+<pre><code class="language-ts">// utils.ts
+export const formatDate = (d: Date) =&gt; d.toISOString();
+export function slugify(s: string) { return s.toLowerCase(); }
+</code></pre>
+<p>import by name:</p>
+<pre><code class="language-ts">import { formatDate, slugify } from './utils';
+</code></pre>
+<p>Or import everything as a namespace:</p>
+<pre><code class="language-ts">import * as utils from './utils';
+utils.formatDate(new Date());
+</code></pre>
+<p>Editors can fix this for you: hover the error and pick the quick fix that converts it to a named import.</p>
+<h2 id="fix-2-add-a-default-export-to-your-own-module">Fix 2: add a default export to your own module</h2>
+<p>If you control the module and want default-import style:</p>
+<pre><code class="language-ts">const formatDate = (d: Date) =&gt; d.toISOString();
+export default formatDate;
+</code></pre>
+<p>Be consistent: in a component library, either every file has <code>export default</code> or every file uses named exports. Mixing them is what usually causes TS1192 after refactors.</p>
+<h2 id="fix-3-commonjs-packages-moduleexports">Fix 3: CommonJS packages (<code>module.exports = ...</code>)</h2>
+<p>Many npm packages are CommonJS: they set <code>module.exports = fn</code>. Strictly speaking, they have no default export. Turn on interop in <code>tsconfig.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;compilerOptions&quot;: {
+    &quot;esModuleInterop&quot;: true
+  }
+}
+</code></pre>
+<p><code>esModuleInterop</code> also enables <code>allowSyntheticDefaultImports</code>, which lets the type checker accept <code>import express from 'express'</code>, and makes the emitted code actually work at runtime. If a bundler (Vite, webpack, esbuild) handles the interop and you only need the type check to pass, <code>"allowSyntheticDefaultImports": true</code> is enough.</p>
+<p>If the package's typings use <code>export =</code>, you may see the related <a href="/javascript/js-ts1259-can-only-be-default-imported-using-the-esmoduleinterop-flag/">TS1259</a> instead; the fix is the same flag.</p>
+<p>Without changing config, the namespace form also works for many CommonJS packages:</p>
+<pre><code class="language-ts">import * as moment from 'moment';
+</code></pre>
+<h2 id="fix-4-the-library-changed-its-exports">Fix 4: the library changed its exports</h2>
+<p>Libraries sometimes drop the default export in a major version. If an upgrade introduced the error, check the changelog. Example of the change:</p>
+<pre><code class="language-ts">// before
+import Thing from 'some-lib';
+// after
+import { Thing } from 'some-lib';
+</code></pre>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-requested-module-does-not-provide-an-export-named/">SyntaxError: The requested module does not provide an export named</a></li><li><a href="/javascript/js-ts1259-can-only-be-default-imported-using-the-esmoduleinterop-flag/">TS1259: Module can only be default-imported using the &#x27;esModuleInterop&#x27; flag</a></li><li><a href="/javascript/js-ts2305-module-has-no-exported-member/">TS2305: Module has no exported member</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

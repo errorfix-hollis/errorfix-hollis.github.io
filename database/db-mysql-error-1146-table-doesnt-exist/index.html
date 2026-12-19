@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1146 (42S02): Table &#x27;db.table&#x27; doesn&#x27;t exist (MySQL) — how to fix</title>
+<meta name="description" content="MySQL cannot find the table in the database it is querying. Usually the wrong database is selected, migrations were never run, or the table name&#x27;s letter case does not match on a case-sensitive server.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1146-table-doesnt-exist/">
+<meta property="og:title" content="ERROR 1146 (42S02): Table &#x27;db.table&#x27; doesn&#x27;t exist (MySQL) — how to fix"><meta property="og:description" content="MySQL cannot find the table in the database it is querying. Usually the wrong database is selected, migrations were never run, or the table name&#x27;s letter case does not match on a case-sensitive server.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1146-table-doesnt-exist/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1146 (42S02): Table 'db.table' doesn't exist (MySQL) \u2014 how to fix", "description": "MySQL cannot find the table in the database it is querying. Usually the wrong database is selected, migrations were never run, or the table name's letter case does not match on a case-sensitive server.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1146-table-doesnt-exist/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1146 (42S02): Table 'db.table' doesn't exist", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1146-table-doesnt-exist/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1146 (42S02): Table &#x27;db.table&#x27; doesn&#x27;t exist (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1146 (42S02): Table &#x27;shop.users&#x27; doesn&#x27;t exist
+SQLSTATE[42S02]: Base table or view not found: 1146 Table &#x27;shop.users&#x27; doesn&#x27;t exist
+java.sql.SQLSyntaxErrorException: Table &#x27;shop.users&#x27; doesn&#x27;t exist
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>SELECT DATABASE();</code> and <code>SHOW TABLES;</code> to see what actually exists. Connect to the right database, run your migrations (<code>php artisan migrate</code>, <code>python manage.py migrate</code>, etc.), and match the table name's exact case on Linux servers.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The message shows <code>database.table</code>: MySQL looked for that exact table in that exact database and found nothing. The database exists (otherwise you'd get <a href="/database/db-mysql-error-1049-unknown-database/">error 1049</a>), but the table does not, at least not under that name.</p>
+<p>First, check what MySQL sees:</p>
+<pre><code class="language-sql">SELECT DATABASE();
+SHOW TABLES;
+SELECT table_schema, table_name
+FROM information_schema.tables
+WHERE table_name LIKE '%user%';
+</code></pre>
+<p>The last query searches all databases, so it tells you if the table lives somewhere else or has a different spelling.</p>
+<h2 id="cause-1-connected-to-the-wrong-database">Cause 1: connected to the wrong database</h2>
+<p>The app's config points to a different database than the one you created the table in (common with <code>.env</code> vs <code>.env.local</code>, test databases, or Docker containers with their own data). Fix the database name in the connection settings, or qualify the table:</p>
+<pre><code class="language-sql">SELECT * FROM shop.users;
+</code></pre>
+<h2 id="cause-2-migrations-were-never-run">Cause 2: migrations were never run</h2>
+<p>On a fresh database (new environment, CI, a new Docker volume), the schema is empty until migrations run:</p>
+<pre><code class="language-bash">php artisan migrate            # Laravel
+python manage.py migrate       # Django
+npx prisma migrate deploy      # Prisma
+npx sequelize-cli db:migrate   # Sequelize
+</code></pre>
+<p>For Spring/Hibernate, either run your Flyway/Liquibase migrations or (for development only) set <code>spring.jpa.hibernate.ddl-auto=update</code>.</p>
+<p>In Django, the table name is <code>&lt;app&gt;_&lt;model&gt;</code> (e.g. <code>shop_order</code>); if you added a model without <code>makemigrations</code>, the table never gets created:</p>
+<pre><code class="language-bash">python manage.py makemigrations shop
+python manage.py migrate
+</code></pre>
+<h2 id="cause-3-letter-case-on-linux">Cause 3: letter case on Linux</h2>
+<p>On Linux, MySQL table names are case-sensitive by default (<code>lower_case_table_names=0</code>), because tables map to files. <code>Users</code> and <code>users</code> are different tables. Code developed on Windows or macOS (case-insensitive) breaks when deployed to Linux.</p>
+<p>Fix: use the exact case everywhere. In JPA, set the name explicitly:</p>
+<pre><code class="language-java">@Entity
+@Table(name = &quot;users&quot;)
+public class User { ... }
+</code></pre>
+<p>Changing <code>lower_case_table_names</code> is not a quick fix: on MySQL 8.0 it can only be set when the data directory is initialized.</p>
+<h2 id="cause-4-the-table-was-dropped-renamed-or-is-a-view-that-broke">Cause 4: the table was dropped, renamed or is a view that broke</h2>
+<p>Check your migration history or binlogs for <code>DROP TABLE</code> / <code>RENAME TABLE</code>. If a <strong>view</strong> references a table that no longer exists, querying the view gives a similar error; <code>SHOW CREATE VIEW viewname;</code> shows what it depends on.</p>
+<h2 id="cause-5-table-files-copied-without-innodb-data">Cause 5: table files copied without InnoDB data</h2>
+<p>If you restored a database by copying files from a data directory (instead of <code>mysqldump</code>), <code>SHOW TABLES</code> may list the table but queries return 1146, because InnoDB's data dictionary does not know about it. Restore from a proper dump instead:</p>
+<pre><code class="language-bash">mysqldump -u root -p shop &gt; shop.sql      # on the source
+mysql -u root -p shop &lt; shop.sql          # on the target
+</code></pre>
+<p>Also check the MySQL error log for InnoDB messages about the table.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1046-no-database-selected/">ERROR 1046 (3D000): No database selected</a></li><li><a href="/database/db-mysql-error-1049-unknown-database/">ERROR 1049 (42000): Unknown database</a></li><li><a href="/database/db-postgres-relation-does-not-exist/">ERROR: relation does not exist</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

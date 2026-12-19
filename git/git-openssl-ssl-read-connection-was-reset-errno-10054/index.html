@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenSSL SSL_read: Connection was reset, errno 10054 (Git) — how to fix</title>
+<meta name="description" content="The HTTPS connection to the Git server was closed abruptly mid-transfer (10054 is the Windows code for connection reset by peer). Usually a flaky network, VPN, proxy or firewall/antivirus interfering, and sometimes a large push.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-openssl-ssl-read-connection-was-reset-errno-10054/">
+<meta property="og:title" content="OpenSSL SSL_read: Connection was reset, errno 10054 (Git) — how to fix"><meta property="og:description" content="The HTTPS connection to the Git server was closed abruptly mid-transfer (10054 is the Windows code for connection reset by peer). Usually a flaky network, VPN, proxy or firewall/antivirus interfering, and sometimes a large push.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-openssl-ssl-read-connection-was-reset-errno-10054/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "OpenSSL SSL_read: Connection was reset, errno 10054 (Git) \u2014 how to fix", "description": "The HTTPS connection to the Git server was closed abruptly mid-transfer (10054 is the Windows code for connection reset by peer). Usually a flaky network, VPN, proxy or firewall/antivirus interfering, and sometimes a large push.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/git/git-openssl-ssl-read-connection-was-reset-errno-10054/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "OpenSSL SSL_read: Connection was reset, errno 10054", "item": "https://errorfix-hollis.github.io/git/git-openssl-ssl-read-connection-was-reset-errno-10054/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>OpenSSL SSL_read: Connection was reset, errno 10054 (Git) — how to fix</h1>
+<pre class="err"><code>fatal: unable to access &#x27;https://github.com/user/repo.git/&#x27;: OpenSSL SSL_read: Connection was reset, errno 10054
+error: RPC failed; curl 56 OpenSSL SSL_read: Connection was reset, errno 10054
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Retry first. Then check proxy settings (<code>git config --global --get http.proxy</code>, unset stale ones with <code>git config --global --unset http.proxy</code>), try <code>git config --global http.sslBackend schannel</code> on Windows, or switch the remote to SSH. Never fix it by setting <code>http.sslVerify false</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>errno 10054</code> is Windows' <code>WSAECONNRESET</code>: the other side (or something in between) reset the TCP connection while Git was reading the TLS stream. Git and its bundled curl/OpenSSL did nothing wrong; the connection was cut. The usual suspects are, in order: a temporary network glitch, a proxy or VPN, security software inspecting HTTPS traffic, and long transfers being killed.</p>
+<p>First, just retry the same command. If it works the second time, it was transient.</p>
+<h2 id="fix-1-check-proxy-settings">Fix 1: check proxy settings</h2>
+<p>A proxy configured in Git (or in environment variables) that is no longer valid, or a missing proxy on a corporate network, causes resets.</p>
+<pre><code class="language-bash">git config --global --get http.proxy
+git config --global --get https.proxy
+echo %HTTP_PROXY% %HTTPS_PROXY%      # cmd.exe
+</code></pre>
+<p>Remove stale settings:</p>
+<pre><code class="language-bash">git config --global --unset http.proxy
+git config --global --unset https.proxy
+</code></pre>
+<p>If your network requires a proxy, set the correct one:</p>
+<pre><code class="language-bash">git config --global http.proxy http://proxy.example.com:8080
+</code></pre>
+<p>Also try disconnecting the VPN (or connecting it, if the network requires it) and testing again.</p>
+<h2 id="fix-2-use-the-windows-tls-backend-schannel">Fix 2: use the Windows TLS backend (schannel)</h2>
+<p>Git for Windows can use either OpenSSL or Windows' native TLS stack. Schannel uses the Windows certificate store and tends to cooperate better with corporate proxies and antivirus HTTPS scanning:</p>
+<pre><code class="language-bash">git config --global http.sslBackend schannel
+</code></pre>
+<p>Switch back with <code>git config --global http.sslBackend openssl</code>.</p>
+<h2 id="fix-3-switch-to-ssh">Fix 3: switch to SSH</h2>
+<p>SSH uses a different port and protocol, so it often bypasses whatever breaks HTTPS:</p>
+<pre><code class="language-bash">git remote set-url origin git@github.com:user/repo.git
+ssh -T git@github.com
+</code></pre>
+<p>If port 22 is blocked, GitHub also accepts SSH on port 443 via <code>ssh.github.com</code>:</p>
+<pre><code># ~/.ssh/config
+Host github.com
+    HostName ssh.github.com
+    Port 443
+    User git
+</code></pre>
+<h2 id="fix-4-large-clones-and-pushes">Fix 4: large clones and pushes</h2>
+<p>Long transfers are more likely to be cut. For clones, fetch less history:</p>
+<pre><code class="language-bash">git clone --depth 1 https://github.com/user/repo.git
+cd repo &amp;&amp; git fetch --unshallow     # later, if you need full history
+</code></pre>
+<p>For pushes, push in smaller pieces (e.g. a few commits at a time with <code>git push origin &lt;commit&gt;:main</code>). Forcing HTTP/1.1 sometimes helps with proxies that handle HTTP/2 badly:</p>
+<pre><code class="language-bash">git config --global http.version HTTP/1.1
+</code></pre>
+<p>Raising <code>http.postBuffer</code> is often suggested; it only matters for servers or proxies that don't accept chunked uploads, so try it last and remove it if it doesn't help.</p>
+<h2 id="fix-5-antivirus-and-firewall">Fix 5: antivirus and firewall</h2>
+<p>Security suites with "HTTPS scanning" or "web shield" features intercept TLS. Temporarily disable that feature to test, then add an exception for <code>git.exe</code> (and <code>git-remote-https.exe</code>).</p>
+<h2 id="dont-disable-ssl-verification">Don't disable SSL verification</h2>
+<p><code>git config http.sslVerify false</code> does not fix a connection reset, and it removes protection against man-in-the-middle attacks. For certificate errors (a different problem), see <a href="/git/git-ssl-certificate-problem-unable-to-get-local-issuer-certificate/">SSL certificate problem: unable to get local issuer certificate</a>.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-could-not-resolve-proxy/">fatal: unable to access &#x27;...&#x27;: Could not resolve proxy: proxy.example.com</a></li><li><a href="/git/git-failed-to-connect-to-github-com-port-443/">fatal: unable to access &#x27;https://github.com/...&#x27;: Failed to connect to github.com port 443</a></li><li><a href="/git/git-rpc-failed-curl-92-early-eof/">error: RPC failed; curl 92 HTTP/2 stream 0 was not closed cleanly</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2349: This expression is not callable. (TypeScript) — how to fix</title>
+<meta name="description" content="You&#x27;re calling something TypeScript doesn&#x27;t know to be a function: a value of non-function type, a union where some members are not functions, a namespace import, or a tuple inferred as an array.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2349-this-expression-is-not-callable/">
+<meta property="og:title" content="TS2349: This expression is not callable. (TypeScript) — how to fix"><meta property="og:description" content="You&#x27;re calling something TypeScript doesn&#x27;t know to be a function: a value of non-function type, a union where some members are not functions, a namespace import, or a tuple inferred as an array.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2349-this-expression-is-not-callable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2349: This expression is not callable. (TypeScript) \u2014 how to fix", "description": "You're calling something TypeScript doesn't know to be a function: a value of non-function type, a union where some members are not functions, a namespace import, or a tuple inferred as an array.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/javascript/js-ts2349-this-expression-is-not-callable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2349: This expression is not callable.", "item": "https://errorfix-hollis.github.io/javascript/js-ts2349-this-expression-is-not-callable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2349: This expression is not callable. (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS2349: This expression is not callable.
+  Type &#x27;String&#x27; has no call signatures.
+error TS2349: This expression is not callable.
+  Not all constituents of type &#x27;string | Dispatch&lt;SetStateAction&lt;string&gt;&gt;&#x27; are callable.
+    Type &#x27;string&#x27; has no call signatures.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the second line: it names the type that has no call signatures. Return tuples from custom hooks <code>as const</code> (<code>return [value, setValue] as const</code>), use a default import instead of <code>import * as x</code> for callable modules (with <code>esModuleInterop</code>), narrow unions with <code>typeof fn === "function"</code> before calling, and check you didn't shadow a function with a variable.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>You wrote <code>x(...)</code> and the type of <code>x</code> has no call signature. TypeScript adds a second line saying which type is the problem, which is the key to the fix.</p>
+<h2 id="cause-1-a-custom-hook-returns-an-array-not-a-tuple">Cause 1: a custom hook returns an array, not a tuple</h2>
+<pre><code class="language-ts">function useToggle(initial = false) {
+  const [on, setOn] = useState(initial);
+  return [on, () =&gt; setOn(v =&gt; !v)];   // inferred as (boolean | (() =&gt; void))[]
+}
+
+const [on, toggle] = useToggle();
+toggle();   // TS2349: Not all constituents of type 'boolean | (() =&gt; void)' are callable
+</code></pre>
+<p>An array literal is inferred as an array of the union of its elements, so every element might be a boolean.</p>
+<p><strong>Fix:</strong> return a readonly tuple, or annotate the return type:</p>
+<pre><code class="language-ts">return [on, () =&gt; setOn(v =&gt; !v)] as const;
+// or
+function useToggle(initial = false): [boolean, () =&gt; void] { ... }
+</code></pre>
+<p>Returning an object (<code>return { on, toggle }</code>) also avoids the problem.</p>
+<h2 id="cause-2-namespace-import-of-a-callable-module">Cause 2: namespace import of a callable module</h2>
+<pre><code class="language-ts">import * as express from &quot;express&quot;;
+const app = express();   // TS2349, with a note about namespace-style imports
+</code></pre>
+<p>A namespace object (<code>import * as</code>) can't be called per the ES module spec. TypeScript says so in the follow-up message.</p>
+<p><strong>Fix:</strong> use a default import and enable interop in <code>tsconfig.json</code>:</p>
+<pre><code class="language-ts">import express from &quot;express&quot;;
+</code></pre>
+<pre><code class="language-json">{ &quot;compilerOptions&quot;: { &quot;esModuleInterop&quot;: true } }
+</code></pre>
+<p>Or, in CommonJS projects, <code>import express = require("express");</code>.</p>
+<h2 id="cause-3-union-of-a-function-and-a-non-function">Cause 3: union of a function and a non-function</h2>
+<pre><code class="language-ts">type Label = string | (() =&gt; string);
+
+function render(label: Label) {
+  return label();   // TS2349: Type 'string' has no call signatures
+}
+</code></pre>
+<p><strong>Fix:</strong> narrow first:</p>
+<pre><code class="language-ts">return typeof label === &quot;function&quot; ? label() : label;
+</code></pre>
+<h2 id="cause-4-union-of-functions-with-incompatible-parameters">Cause 4: union of functions with incompatible parameters</h2>
+<pre><code class="language-ts">type Handler = ((e: MouseEvent) =&gt; void) | ((id: number) =&gt; void);
+declare const h: Handler;
+h(1);  // may fail: the arguments must satisfy every member
+</code></pre>
+<p><strong>Fix:</strong> narrow to one member (with a discriminant property), or give the union a single shared signature. Often the better design is one function type with overloads.</p>
+<h2 id="cause-5-name-shadowing-or-wrong-value">Cause 5: name shadowing or wrong value</h2>
+<p>The variable you call is not the function you think:</p>
+<pre><code class="language-ts">const format = options.format;   // a string option, shadows the imported format()
+format(date);                    // TS2349: Type 'String' has no call signatures
+</code></pre>
+<p>Rename the local variable. Same for a property that holds a result instead of a function (<code>user.getName</code> vs <code>user.name</code>), or calling a Promise (<code>(await loadFn)()</code> vs <code>await loadFn()</code>).</p>
+<h2 id="cause-6-wrong-type-from-a-declaration-file">Cause 6: wrong type from a declaration file</h2>
+<p>If the library really is callable at runtime but its <code>.d.ts</code> says otherwise, check you're on the matching <code>@types/...</code> version, or use the export the types describe (for example <code>lib.default(...)</code> or a named export).</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-is-not-a-function/">TypeError: x is not a function</a></li><li><a href="/javascript/js-ts1259-can-only-be-default-imported-using-the-esmoduleinterop-flag/">TS1259: Module can only be default-imported using the &#x27;esModuleInterop&#x27; flag</a></li><li><a href="/javascript/js-ts2322-type-is-not-assignable-to-type/">TS2322: Type &#x27;X&#x27; is not assignable to type &#x27;Y&#x27;</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

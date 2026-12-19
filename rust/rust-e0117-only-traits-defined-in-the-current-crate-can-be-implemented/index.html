@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate (Rust) — how to fix</title>
+<meta name="description" content="Rust&#x27;s orphan rule: you can implement a trait for a type only if your crate defines the trait or the type. Implementing a foreign trait (Display, Serialize, From) for a foreign type (Vec, String, a type from another crate) is rejected.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0117-only-traits-defined-in-the-current-crate-can-be-implemented/">
+<meta property="og:title" content="error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate (Rust) — how to fix"><meta property="og:description" content="Rust&#x27;s orphan rule: you can implement a trait for a type only if your crate defines the trait or the type. Implementing a foreign trait (Display, Serialize, From) for a foreign type (Vec, String, a type from another crate) is rejected.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0117-only-traits-defined-in-the-current-crate-can-be-implemented/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate (Rust) \u2014 how to fix", "description": "Rust's orphan rule: you can implement a trait for a type only if your crate defines the trait or the type. Implementing a foreign trait (Display, Serialize, From) for a foreign type (Vec, String, a type from another crate) is rejected.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/rust/rust-e0117-only-traits-defined-in-the-current-crate-can-be-implemented/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate", "item": "https://errorfix-hollis.github.io/rust/rust-e0117-only-traits-defined-in-the-current-crate-can-be-implemented/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+ --&gt; src/main.rs:3:1
+  |
+3 | impl fmt::Display for Vec&lt;u8&gt; {
+  | ^^^^^^^^^^^^^^^^^^^^^^-------
+  | |                     |
+  | |                     `Vec` is not defined in the current crate
+  | impl doesn&#x27;t use only types from inside the current crate
+  |
+  = note: define and implement a trait or new type instead
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Wrap the foreign type in your own newtype and implement the trait on that: <code>struct Bytes(Vec&lt;u8&gt;); impl fmt::Display for Bytes { ... }</code>. Or define your own trait (an extension trait) and implement it for the foreign type. For serde, use <code>#[serde(with = "...")]</code> or a remote derive instead of implementing Serialize for the foreign type.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The <em>orphan rule</em> (part of trait coherence) guarantees that there's at most one implementation of a trait for a type across all crates. If both <code>std::fmt::Display</code> and <code>Vec&lt;T&gt;</code> live outside your crate, another crate could write the same impl, and Rust couldn't pick between them. So <code>impl ForeignTrait for ForeignType</code> is not allowed.</p>
+<p>Allowed:</p>
+<ul>
+<li><code>impl MyTrait for Vec&lt;u8&gt;</code> (your trait)</li>
+<li><code>impl Display for MyType</code> (your type)</li>
+<li><code>impl From&lt;MyType&gt; for String</code> (a local type appears as a type parameter of the trait, in the right position)</li>
+</ul>
+<p>Not allowed:</p>
+<ul>
+<li><code>impl Display for Vec&lt;u8&gt;</code></li>
+<li><code>impl Serialize for chrono::NaiveDate</code> (in your crate)</li>
+<li><code>impl From&lt;String&gt; for Vec&lt;u8&gt;</code></li>
+</ul>
+<p>Wrapping in a reference or <code>Box</code> doesn't help: <code>impl Display for &amp;Vec&lt;u8&gt;</code> is still foreign.</p>
+<h2 id="fix-1-the-newtype-pattern">Fix 1: the newtype pattern</h2>
+<p>Wrap the foreign type in a tuple struct you own:</p>
+<pre><code class="language-rust">use std::fmt;
+
+struct Hex(Vec&lt;u8&gt;);
+
+impl fmt::Display for Hex {
+    fn fmt(&amp;self, f: &amp;mut fmt::Formatter&lt;'_&gt;) -&gt; fmt::Result {
+        for b in &amp;self.0 {
+            write!(f, &quot;{:02x}&quot;, b)?;
+        }
+        Ok(())
+    }
+}
+
+fn main() {
+    println!(&quot;{}&quot;, Hex(vec![0xde, 0xad, 0xbe, 0xef]));
+}
+</code></pre>
+<p>A newtype has no runtime cost. To use the inner type's methods transparently, implement <code>Deref</code>, or add <code>AsRef</code>/<code>From</code> conversions:</p>
+<pre><code class="language-rust">impl From&lt;Vec&lt;u8&gt;&gt; for Hex {
+    fn from(v: Vec&lt;u8&gt;) -&gt; Self { Hex(v) }
+}
+</code></pre>
+<h2 id="fix-2-an-extension-trait">Fix 2: an extension trait</h2>
+<p>If you just want to add methods to a foreign type, define your own trait:</p>
+<pre><code class="language-rust">trait HexExt {
+    fn to_hex(&amp;self) -&gt; String;
+}
+
+impl HexExt for [u8] {
+    fn to_hex(&amp;self) -&gt; String {
+        self.iter().map(|b| format!(&quot;{:02x}&quot;, b)).collect()
+    }
+}
+
+let s = vec![1u8, 2, 255].to_hex();   // &quot;0102ff&quot;
+</code></pre>
+<p>Callers must <code>use</code> the trait to call the method.</p>
+<h2 id="fix-3-serde-for-a-foreign-type">Fix 3: serde for a foreign type</h2>
+<p>You can't <code>impl Serialize for OtherCrateType</code>. Instead:</p>
+<pre><code class="language-rust">#[derive(Serialize)]
+struct Event {
+    #[serde(with = &quot;my_date_format&quot;)]
+    date: other_crate::Date,
+}
+</code></pre>
+<p>where <code>my_date_format</code> is a module with <code>serialize</code>/<code>deserialize</code> functions. Serde also supports <code>#[serde(remote = "...")]</code> to mirror a foreign struct's definition. Many crates have a <code>serde</code> feature flag that ships the impls; check the crate's <code>Cargo.toml</code> features first.</p>
+<h2 id="fix-4-implement-it-in-the-crate-that-owns-the-type">Fix 4: implement it in the crate that owns the type</h2>
+<p>In a workspace, if both the trait and type are yours but in different crates, put the impl in the crate that defines either the trait or the type. Feature-gate it if that crate shouldn't always depend on the other.</p>
+<h2 id="related-e0116">Related: E0116</h2>
+<p><code>impl Vec&lt;u8&gt; { fn foo(&amp;self) {} }</code> (an inherent impl, without a trait) gives <code>E0116: cannot define inherent impl for a type outside of the crate where the type is defined</code>. The fixes are the same: newtype or extension trait.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-e0277-trait-bound-not-satisfied/">error[E0277]: the trait bound is not satisfied</a></li><li><a href="/rust/rust-e0412-cannot-find-type-in-this-scope/">error[E0412]: cannot find type `X` in this scope</a></li><li><a href="/rust/rust-e0599-no-method-named-found/">error[E0599]: no method named `x` found for struct `T` in the current scope</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

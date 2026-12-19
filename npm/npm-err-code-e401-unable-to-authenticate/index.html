@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>npm ERR! code E401 Unable to authenticate — how to fix</title>
+<meta name="description" content="The registry rejected npm&#x27;s credentials: the auth token in .npmrc is missing, expired, revoked or sent to the wrong registry URL.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-err-code-e401-unable-to-authenticate/">
+<meta property="og:title" content="npm ERR! code E401 Unable to authenticate — how to fix"><meta property="og:description" content="The registry rejected npm&#x27;s credentials: the auth token in .npmrc is missing, expired, revoked or sent to the wrong registry URL.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-err-code-e401-unable-to-authenticate/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "npm ERR! code E401 Unable to authenticate \u2014 how to fix", "description": "The registry rejected npm's credentials: the auth token in .npmrc is missing, expired, revoked or sent to the wrong registry URL.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/npm/npm-err-code-e401-unable-to-authenticate/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "npm ERR! code E401 Unable to authenticate", "item": "https://errorfix-hollis.github.io/npm/npm-err-code-e401-unable-to-authenticate/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>npm ERR! code E401 Unable to authenticate — how to fix</h1>
+<pre class="err"><code>npm ERR! code E401
+npm ERR! Unable to authenticate, need: Basic realm=&quot;Artifactory Realm&quot;
+npm ERR! code E401
+npm ERR! Incorrect or missing password.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find the stale token with <code>npm config list</code> and <code>cat ~/.npmrc</code>, delete the old <code>_authToken</code> line, then log in again with <code>npm login --registry=&lt;url&gt;</code>. For CI, put <code>//registry.npmjs.org/:_authToken=${NPM_TOKEN}</code> in the project .npmrc and set NPM_TOKEN as a secret.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>HTTP 401 means the registry did not accept the credentials npm sent (or npm sent none). npm reads tokens from <code>.npmrc</code> files: the project one, your user one (<code>~/.npmrc</code>) and the global one. A token there can be expired, revoked, or attached to a different registry URL than the one npm is actually talking to.</p>
+<p>See what npm is using:</p>
+<pre><code class="language-bash">npm config get registry
+npm config list            # shows which .npmrc files are loaded
+npm whoami                 # fails with E401 if the token is bad
+</code></pre>
+<h2 id="cause-1-expired-or-revoked-token-in-npmrc">Cause 1: expired or revoked token in ~/.npmrc</h2>
+<p>An old <code>_authToken</code> line overrides everything else. Remove it and log in again:</p>
+<pre><code class="language-bash">npm logout
+npm login
+</code></pre>
+<p>Or edit <code>~/.npmrc</code> and delete lines like:</p>
+<pre><code class="language-ini">//registry.npmjs.org/:_authToken=npm_xxxxxxxx
+</code></pre>
+<p>Public packages on registry.npmjs.org do not need any token, so a broken token is often the only reason a plain <code>npm install</code> fails with E401.</p>
+<h2 id="cause-2-private-registry-needs-its-own-login">Cause 2: private registry needs its own login</h2>
+<p>For Artifactory, Nexus, Azure Artifacts or GitHub Packages, log in against that URL:</p>
+<pre><code class="language-bash">npm login --registry=https://npm.example.com/
+</code></pre>
+<p>For scoped packages, map the scope to the registry and attach the token to the same host:</p>
+<pre><code class="language-ini">@mycompany:registry=https://npm.pkg.github.com/
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+</code></pre>
+<p>The <code>//host/path/:_authToken</code> prefix must match the registry URL exactly (including any path such as <code>/api/npm/npm-local/</code>), otherwise npm will not send the token.</p>
+<p>GitHub Packages tokens need the <code>read:packages</code> scope.</p>
+<h2 id="cause-3-ci-has-no-token">Cause 3: CI has no token</h2>
+<p>In CI the user <code>~/.npmrc</code> from your laptop does not exist. Commit a project <code>.npmrc</code> that reads an environment variable, and store the token as a CI secret:</p>
+<pre><code class="language-ini">//registry.npmjs.org/:_authToken=${NPM_TOKEN}
+</code></pre>
+<pre><code class="language-yaml"># GitHub Actions
+- uses: actions/setup-node@v4
+  with:
+    node-version: 20
+    registry-url: https://registry.npmjs.org
+- run: npm ci
+  env:
+    NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+</code></pre>
+<p>Never commit the literal token.</p>
+<h2 id="cause-4-lockfile-points-at-a-registry-you-cant-access">Cause 4: lockfile points at a registry you can't access</h2>
+<p><code>package-lock.json</code> stores a <code>resolved</code> URL for every package. If it was generated against a company registry, <code>npm ci</code> will go there even if your registry config is the public one:</p>
+<pre><code class="language-bash">grep -m5 '&quot;resolved&quot;' package-lock.json
+</code></pre>
+<p>Either log in to that registry, or regenerate the lockfile against yours:</p>
+<pre><code class="language-bash">rm -rf node_modules package-lock.json
+npm install
+</code></pre>
+<h2 id="cause-5-publishing">Cause 5: publishing</h2>
+<p><code>npm publish</code> with E401 usually means you are not logged in on that machine, or 2FA is required. Run <code>npm whoami</code>; if that fails, <code>npm login</code> first. Automation tokens are the token type meant for publishing from CI.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/npm-eacces-permission-denied/">npm ERR! code EACCES</a></li><li><a href="/npm/npm-err-code-e404/">npm ERR! code E404 - Not Found</a></li><li><a href="/npm/npm-self-signed-cert-in-chain/">npm ERR! code SELF_SIGNED_CERT_IN_CHAIN</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

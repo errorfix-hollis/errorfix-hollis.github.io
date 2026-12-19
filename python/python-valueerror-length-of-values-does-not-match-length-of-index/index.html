@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ValueError: Length of values does not match length of index (Python) — how to fix</title>
+<meta name="description" content="You assigned a list, array or Series to a pandas DataFrame column (or index) but it has a different number of elements than the DataFrame has rows.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-valueerror-length-of-values-does-not-match-length-of-index/">
+<meta property="og:title" content="ValueError: Length of values does not match length of index (Python) — how to fix"><meta property="og:description" content="You assigned a list, array or Series to a pandas DataFrame column (or index) but it has a different number of elements than the DataFrame has rows.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-valueerror-length-of-values-does-not-match-length-of-index/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ValueError: Length of values does not match length of index (Python) \u2014 how to fix", "description": "You assigned a list, array or Series to a pandas DataFrame column (or index) but it has a different number of elements than the DataFrame has rows.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/python/python-valueerror-length-of-values-does-not-match-length-of-index/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ValueError: Length of values does not match length of index", "item": "https://errorfix-hollis.github.io/python/python-valueerror-length-of-values-does-not-match-length-of-index/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ValueError: Length of values does not match length of index (Python) — how to fix</h1>
+<pre class="err"><code>ValueError: Length of values (3) does not match length of index (5)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make the values exactly <code>len(df)</code> long. Check with <code>print(len(values), len(df))</code>. If you are adding a column from another Series, align on the index instead (<code>df['new'] = other_series</code> or <code>df.merge(...)</code>); if the values came from a filtered/grouped result, use <code>.loc</code> on the same rows or <code>groupby(...).transform(...)</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When you write <code>df["col"] = something</code> and <code>something</code> is a plain list, tuple or NumPy array, pandas puts the values in row order. That only works if there is exactly one value per row. The numbers in the message tell you both sides: <code>Length of values (3)</code> is what you passed, <code>length of index (5)</code> is how many rows the DataFrame has.</p>
+<pre><code class="language-python">import pandas as pd
+
+df = pd.DataFrame({&quot;a&quot;: [1, 2, 3, 4, 5]})
+df[&quot;b&quot;] = [10, 20, 30]        # ValueError: Length of values (3) does not match length of index (5)
+</code></pre>
+<p>A pandas <strong>Series</strong> behaves differently: it is aligned by index label, and missing labels become <code>NaN</code>, so it does not raise this error.</p>
+<h2 id="cause-1-the-list-was-built-from-a-different-number-of-rows">Cause 1: the list was built from a different number of rows</h2>
+<p>Typical case: a loop or list comprehension that skips some rows, or a result built from a filtered DataFrame.</p>
+<pre><code class="language-python">values = [x * 2 for x in df[&quot;a&quot;] if x &gt; 2]   # only 3 items
+df[&quot;b&quot;] = values                              # error
+</code></pre>
+<p>Fix: produce one value per row, e.g. with a vectorised expression or <code>where</code>:</p>
+<pre><code class="language-python">df[&quot;b&quot;] = (df[&quot;a&quot;] * 2).where(df[&quot;a&quot;] &gt; 2)   # NaN where the condition is false
+</code></pre>
+<p>Or assign only to the matching rows:</p>
+<pre><code class="language-python">mask = df[&quot;a&quot;] &gt; 2
+df.loc[mask, &quot;b&quot;] = df.loc[mask, &quot;a&quot;] * 2
+</code></pre>
+<h2 id="cause-2-assigning-an-aggregated-groupby-result">Cause 2: assigning an aggregated groupby result</h2>
+<p><code>groupby().sum()</code> returns one row per <em>group</em>, not per row:</p>
+<pre><code class="language-python">df[&quot;total&quot;] = df.groupby(&quot;team&quot;)[&quot;score&quot;].sum().values   # wrong length
+</code></pre>
+<p>Use <code>transform</code>, which returns a result with the original length and index:</p>
+<pre><code class="language-python">df[&quot;total&quot;] = df.groupby(&quot;team&quot;)[&quot;score&quot;].transform(&quot;sum&quot;)
+</code></pre>
+<h2 id="cause-3-values-tolist-threw-away-the-index">Cause 3: <code>.values</code> / <code>.tolist()</code> threw away the index</h2>
+<p>If you convert a Series from another DataFrame to an array, pandas can no longer align it, so lengths must match exactly. Keep it as a Series (aligned on index) or merge on a key column:</p>
+<pre><code class="language-python">df = df.merge(other[[&quot;id&quot;, &quot;price&quot;]], on=&quot;id&quot;, how=&quot;left&quot;)
+</code></pre>
+<h2 id="cause-4-setting-the-index-or-columns">Cause 4: setting the index or columns</h2>
+<p>The same error appears when you replace the whole index with the wrong number of labels:</p>
+<pre><code class="language-python">df.index = [&quot;x&quot;, &quot;y&quot;]      # df has 5 rows -&gt; ValueError
+</code></pre>
+<p>Check <code>len(df)</code> first, and use <code>df.set_index("col")</code> if you want to use an existing column as the index.</p>
+<h2 id="debugging-tip">Debugging tip</h2>
+<p>Print both lengths right before the failing line:</p>
+<pre><code class="language-python">print(len(values), len(df))
+</code></pre>
+<p>If the DataFrame is shorter than you expect, an earlier <code>dropna()</code>, <code>drop_duplicates()</code> or filter removed rows. If you work on a filtered copy, call <code>.reset_index(drop=True)</code> only when you intend to discard the original labels.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-keyerror/">KeyError</a></li><li><a href="/python/python-pandas-settingwithcopywarning/">SettingWithCopyWarning: A value is trying to be set on a copy of a slice from a DataFrame</a></li><li><a href="/python/python-pandas-valueerror-cannot-reindex-on-an-axis-with-duplicate-labels/">ValueError: cannot reindex on an axis with duplicate labels</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

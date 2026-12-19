@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>419 Page Expired — how to fix</title>
+<meta name="description" content="Laravel rejected a POST/PUT/PATCH/DELETE request because the CSRF token was missing or didn&#x27;t match the session. 419 is not a standard HTTP status; it&#x27;s Laravel&#x27;s response for a TokenMismatchException.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-419-page-expired/">
+<meta property="og:title" content="419 Page Expired — how to fix"><meta property="og:description" content="Laravel rejected a POST/PUT/PATCH/DELETE request because the CSRF token was missing or didn&#x27;t match the session. 419 is not a standard HTTP status; it&#x27;s Laravel&#x27;s response for a TokenMismatchException.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-419-page-expired/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "419 Page Expired \u2014 how to fix", "description": "Laravel rejected a POST/PUT/PATCH/DELETE request because the CSRF token was missing or didn't match the session. 419 is not a standard HTTP status; it's Laravel's response for a TokenMismatchException.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/web/web-419-page-expired/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "419 Page Expired", "item": "https://errorfix-hollis.github.io/web/web-419-page-expired/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>419 Page Expired — how to fix</h1>
+<pre class="err"><code>419
+PAGE EXPIRED
+POST http://localhost:8000/login 419 (unknown status)
+CSRF token mismatch.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add <code>@csrf</code> inside every Blade <code>&lt;form method="POST"&gt;</code>. For AJAX, put <code>&lt;meta name="csrf-token" content="{{ csrf_token() }}"&gt;</code> in the layout and send it as the <code>X-CSRF-TOKEN</code> header. If the token is there, the session isn't persisting: check <code>SESSION_DOMAIN</code>, <code>SESSION_SECURE_COOKIE</code> (must be false on plain http), that <code>storage/framework/sessions</code> is writable, then run <code>php artisan config:clear</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Laravel's CSRF middleware checks every state-changing request (POST, PUT, PATCH, DELETE) for a token that matches the one stored in the user's session. If the token is missing, wrong, or the session it belongs to no longer exists, Laravel throws <code>TokenMismatchException</code> and renders <strong>419 Page Expired</strong> (<code>CSRF token mismatch.</code> for JSON requests).</p>
+<p>So there are two families of causes: the request doesn't carry the token, or the session doesn't survive between page load and submit. See the <a href="/tools/http-status-codes/">HTTP status codes reference</a> for how 419 compares to standard codes.</p>
+<h2 id="cause-1-the-form-has-no-token">Cause 1: the form has no token</h2>
+<pre><code class="language-blade">&lt;form method=&quot;POST&quot; action=&quot;/profile&quot;&gt;
+    @csrf
+    &lt;input name=&quot;name&quot;&gt;
+    &lt;button&gt;Save&lt;/button&gt;
+&lt;/form&gt;
+</code></pre>
+<p><code>@csrf</code> outputs a hidden <code>_token</code> input. For PUT/PATCH/DELETE add <code>@method('PUT')</code> as well.</p>
+<h2 id="cause-2-ajax-fetch-axios-without-the-header">Cause 2: AJAX / fetch / axios without the header</h2>
+<p>Put the token in the layout <code>&lt;head&gt;</code>:</p>
+<pre><code class="language-blade">&lt;meta name=&quot;csrf-token&quot; content=&quot;{{ csrf_token() }}&quot;&gt;
+</code></pre>
+<p>Send it with each request:</p>
+<pre><code class="language-js">fetch(&quot;/profile&quot;, {
+  method: &quot;POST&quot;,
+  headers: {
+    &quot;Content-Type&quot;: &quot;application/json&quot;,
+    &quot;X-CSRF-TOKEN&quot;: document.querySelector('meta[name=&quot;csrf-token&quot;]').content,
+  },
+  body: JSON.stringify({ name: &quot;Ann&quot; }),
+});
+</code></pre>
+<p>Laravel also sets an <code>XSRF-TOKEN</code> cookie, and axios automatically sends it back as the <code>X-XSRF-TOKEN</code> header for same-origin requests, so axios usually works without extra code. <code>fetch</code> and jQuery don't do this; set the header yourself as above.</p>
+<h2 id="cause-3-the-session-expired-or-was-replaced">Cause 3: the session expired or was replaced</h2>
+<p>The token is tied to the session. It stops matching when:</p>
+<ul>
+<li>the page was open longer than <code>SESSION_LIFETIME</code> (minutes, in <code>.env</code>/<code>config/session.php</code>),</li>
+<li>the user logged out/in in another tab (session regenerated),</li>
+<li>you cleared sessions or changed <code>APP_KEY</code>.</li>
+</ul>
+<p>Refreshing the page gets a new token. For long-lived forms, increase <code>SESSION_LIFETIME</code> or refresh the token periodically.</p>
+<h2 id="cause-4-the-session-cookie-isnt-being-saved">Cause 4: the session cookie isn't being saved</h2>
+<p>If <em>every</em> submit fails, even right after loading the page, the browser probably isn't keeping the session cookie. Check in DevTools → Application → Cookies whether <code>laravel_session</code> (or your <code>SESSION_COOKIE</code> name) is set, and check <code>.env</code>:</p>
+<pre><code class="language-dotenv">SESSION_DRIVER=file
+SESSION_DOMAIN=null          # or your exact domain; a wrong value drops the cookie
+SESSION_SECURE_COOKIE=false  # true only if the site is served over https
+</code></pre>
+<p>Then:</p>
+<pre><code class="language-bash">php artisan config:clear
+php artisan cache:clear
+</code></pre>
+<p>With <code>SESSION_DRIVER=file</code>, the web server user must be able to write <code>storage/framework/sessions</code>:</p>
+<pre><code class="language-bash">sudo chown -R www-data:www-data storage bootstrap/cache
+sudo chmod -R ug+rwX storage bootstrap/cache
+</code></pre>
+<p>With <code>SESSION_DRIVER=database</code>, the <code>sessions</code> table must exist (<code>php artisan session:table</code> on older versions, then <code>php artisan migrate</code>).</p>
+<p>Behind a load balancer with several servers, use a shared session store (database or Redis); file sessions on one server aren't visible to the others.</p>
+<h2 id="cause-5-an-endpoint-that-shouldnt-use-csrf-webhooks">Cause 5: an endpoint that shouldn't use CSRF (webhooks)</h2>
+<p>External services (Stripe, GitHub webhooks) can't send your CSRF token. Exclude those routes. In Laravel 11+, in <code>bootstrap/app.php</code>:</p>
+<pre><code class="language-php">-&gt;withMiddleware(function (Middleware $middleware) {
+    $middleware-&gt;validateCsrfTokens(except: [
+        'stripe/*',
+    ]);
+})
+</code></pre>
+<p>In Laravel 10 and earlier, add the paths to <code>$except</code> in <code>app/Http/Middleware/VerifyCsrfToken.php</code>. Don't exclude normal browser forms; that removes CSRF protection.</p>
+<h2 id="spa-with-sanctum">SPA with Sanctum</h2>
+<p>For a separate frontend using Sanctum cookie auth, first call <code>GET /sanctum/csrf-cookie</code>, send requests with credentials (<code>withCredentials: true</code> in axios), and make sure the frontend domain is listed in <code>SANCTUM_STATEFUL_DOMAINS</code>.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li><li><a href="/web/web-429-too-many-requests/">429 Too Many Requests</a></li><li><a href="/web/web-500-internal-server-error/">500 Internal Server Error</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

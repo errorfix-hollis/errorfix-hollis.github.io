@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: syntax error at or near (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL couldn&#x27;t parse the statement. The quoted word and the caret show where parsing failed. The real mistake is at that spot or just before it. Common causes are reserved words used as names, MySQL-only syntax, a wrong placeholder style, and trailing commas.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-syntax-error-at-or-near/">
+<meta property="og:title" content="ERROR: syntax error at or near (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL couldn&#x27;t parse the statement. The quoted word and the caret show where parsing failed. The real mistake is at that spot or just before it. Common causes are reserved words used as names, MySQL-only syntax, a wrong placeholder style, and trailing commas.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-syntax-error-at-or-near/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: syntax error at or near (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL couldn't parse the statement. The quoted word and the caret show where parsing failed. The real mistake is at that spot or just before it. Common causes are reserved words used as names, MySQL-only syntax, a wrong placeholder style, and trailing commas.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/database/db-postgres-syntax-error-at-or-near/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: syntax error at or near", "item": "https://errorfix-hollis.github.io/database/db-postgres-syntax-error-at-or-near/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: syntax error at or near (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  syntax error at or near &quot;user&quot;
+LINE 1: SELECT * FROM user WHERE id = 1;
+                      ^
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Look at the token in quotes and the text just before it. Quote reserved words used as identifiers (<code>SELECT * FROM "user"</code>), replace MySQL syntax (backticks, <code>AUTO_INCREMENT</code>), use your driver's placeholders (<code>$1</code> in node-postgres, <code>%s</code> in psycopg) and don't use placeholders for table or column names. Remove trailing commas before <code>)</code> or <code>FROM</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The parser read your SQL token by token and hit one that can't appear at that point. It reports that token (<code>at or near "user"</code>), and psql also prints the line with a <code>^</code> under it. The actual mistake is either that token or something right <strong>before</strong> it: a missing comma, an extra comma, or an unclosed parenthesis or quote.</p>
+<p>Long queries are much easier to read once formatted. Paste them into the <a href="/tools/sql-formatter/">SQL formatter</a> to spot misplaced commas and parentheses.</p>
+<h2 id="cause-1-a-reserved-word-used-as-a-table-or-column-name">Cause 1: a reserved word used as a table or column name</h2>
+<p><code>user</code>, <code>order</code>, <code>group</code>, <code>table</code>, <code>select</code>, <code>limit</code>, <code>offset</code> and others are reserved:</p>
+<pre><code class="language-sql">SELECT * FROM user;                 -- syntax error at or near &quot;user&quot;
+SELECT id, order FROM purchases;    -- syntax error at or near &quot;order&quot;
+</code></pre>
+<p><strong>Fix:</strong> quote the identifier with double quotes, or rename it:</p>
+<pre><code class="language-sql">SELECT * FROM &quot;user&quot;;
+SELECT id, &quot;order&quot; FROM purchases;
+ALTER TABLE &quot;user&quot; RENAME TO users;  -- better long-term
+</code></pre>
+<p>Double-quoted names are case-sensitive: <code>"User"</code> and <code>"user"</code> are different tables.</p>
+<h2 id="cause-2-mysql-syntax-in-postgresql">Cause 2: MySQL syntax in PostgreSQL</h2>
+<table>
+<thead>
+<tr>
+<th>MySQL</th>
+<th>PostgreSQL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>`name`</code> (backticks)</td>
+<td><code>"name"</code></td>
+</tr>
+<tr>
+<td><code>id INT AUTO_INCREMENT PRIMARY KEY</code></td>
+<td><code>id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY</code> (or <code>SERIAL</code>)</td>
+</tr>
+<tr>
+<td><code>LIMIT 10, 20</code></td>
+<td><code>LIMIT 20 OFFSET 10</code></td>
+</tr>
+<tr>
+<td><code>INSERT ... ON DUPLICATE KEY UPDATE</code></td>
+<td><code>INSERT ... ON CONFLICT (col) DO UPDATE SET ...</code></td>
+</tr>
+<tr>
+<td><code>ENGINE=InnoDB</code> at the end of CREATE TABLE</td>
+<td>remove it</td>
+</tr>
+<tr>
+<td><code>UNSIGNED</code></td>
+<td>remove it (use a <code>CHECK (col &gt;= 0)</code> constraint if needed)</td>
+</tr>
+</tbody>
+</table>
+<p>Strings use single quotes. <code>"text"</code> is an identifier in PostgreSQL, so <code>WHERE name = "bob"</code> gives <code>column "bob" does not exist</code>, not a syntax error. Use <code>'bob'</code>.</p>
+<h2 id="cause-3-the-wrong-placeholder-style">Cause 3: the wrong placeholder style</h2>
+<p>Each driver has its own placeholder syntax, and the wrong one reaches the server as invalid SQL:</p>
+<pre><code class="language-js">// node-postgres: $1, $2 ...
+await client.query('SELECT * FROM users WHERE id = $1', [id]);
+</code></pre>
+<pre><code class="language-python"># psycopg2 / psycopg 3: %s (or %(name)s)
+cur.execute(&quot;SELECT * FROM users WHERE id = %s&quot;, (user_id,))
+</code></pre>
+<p><code>?</code> placeholders (from SQLite/MySQL examples) don't work with these drivers.</p>
+<h2 id="cause-4-a-placeholder-used-for-a-table-or-column-name">Cause 4: a placeholder used for a table or column name</h2>
+<p>Parameters can only stand in for <em>values</em>. This fails with <code>syntax error at or near "$1"</code>:</p>
+<pre><code class="language-js">client.query('SELECT * FROM $1', [tableName]);
+</code></pre>
+<p><strong>Fix:</strong> check the identifier against a list of allowed names in code, then insert it with proper quoting: <code>pg-format</code>'s <code>%I</code> in Node, or <code>psycopg.sql.Identifier</code> in Python:</p>
+<pre><code class="language-python">from psycopg2 import sql
+cur.execute(sql.SQL(&quot;SELECT * FROM {}&quot;).format(sql.Identifier(table)))
+</code></pre>
+<h2 id="cause-5-commas-parentheses-and-semicolons">Cause 5: commas, parentheses and semicolons</h2>
+<pre><code class="language-sql">SELECT id, name, FROM users;            -- near &quot;FROM&quot;: trailing comma
+CREATE TABLE t (id int, name text,);    -- near &quot;)&quot;: trailing comma
+SELECT 1 SELECT 2;                      -- near &quot;SELECT&quot;: missing ;
+</code></pre>
+<p>A missing semicolon in a script makes the error point at the <em>start of the next statement</em>. A missing closing quote can push the error to the very end of the input (<code>syntax error at end of input</code>).</p>
+<h2 id="cause-6-features-from-a-newer-postgresql-version">Cause 6: features from a newer PostgreSQL version</h2>
+<p>Syntax added in a later release, for example <code>MERGE</code> (PostgreSQL 15), fails as a syntax error on older servers. Check with <code>SELECT version();</code>.</p>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-postgres-column-does-not-exist/">ERROR: column does not exist</a></li><li><a href="/database/db-postgres-relation-does-not-exist/">ERROR: relation does not exist</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error while loading shared libraries: cannot open shared object file: No such file or directory (Linux) — how to fix</title>
+<meta name="description" content="The dynamic linker could not find a shared library (.so) that the program was linked against. Either the library isn&#x27;t installed, it is installed in a directory the linker doesn&#x27;t search, or a different version is installed.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-error-while-loading-shared-libraries/">
+<meta property="og:title" content="error while loading shared libraries: cannot open shared object file: No such file or directory (Linux) — how to fix"><meta property="og:description" content="The dynamic linker could not find a shared library (.so) that the program was linked against. Either the library isn&#x27;t installed, it is installed in a directory the linker doesn&#x27;t search, or a different version is installed.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-error-while-loading-shared-libraries/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error while loading shared libraries: cannot open shared object file: No such file or directory (Linux) \u2014 how to fix", "description": "The dynamic linker could not find a shared library (.so) that the program was linked against. Either the library isn't installed, it is installed in a directory the linker doesn't search, or a different version is installed.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/linux/linux-error-while-loading-shared-libraries/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "error while loading shared libraries: cannot open shared object file: No such file or directory", "item": "https://errorfix-hollis.github.io/linux/linux-error-while-loading-shared-libraries/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>error while loading shared libraries: cannot open shared object file: No such file or directory (Linux) — how to fix</h1>
+<pre class="err"><code>./myapp: error while loading shared libraries: libssl.so.1.1: cannot open shared object file: No such file or directory
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find the missing libs with <code>ldd ./myapp | grep 'not found'</code>, install the package that provides them (<code>apt-file search libfoo.so.1</code> / <code>dnf provides '*/libfoo.so.1'</code>), and if the library is in a custom directory, add it to /etc/ld.so.conf.d/ and run <code>sudo ldconfig</code> (or set <code>LD_LIBRARY_PATH</code> for a quick test).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Dynamically linked programs list the shared libraries they need (<code>NEEDED</code> entries). At start-up the dynamic linker (<code>ld-linux.so</code>) looks for each one in the paths from <code>LD_LIBRARY_PATH</code>, the binary's RPATH/RUNPATH, the cache built by <code>ldconfig</code> from <code>/etc/ld.so.conf</code>, and the default directories (<code>/lib</code>, <code>/usr/lib</code> and their multiarch variants). If one is not found, the program doesn't start at all.</p>
+<p>See every library and which are missing:</p>
+<pre><code class="language-bash">ldd ./myapp | grep &quot;not found&quot;
+</code></pre>
+<p>Do not run <code>ldd</code> on untrusted binaries; use <code>objdump -p ./myapp | grep NEEDED</code> instead.</p>
+<h2 id="cause-1-the-library-package-isnt-installed">Cause 1: the library package isn't installed</h2>
+<p>Find which package ships the file and install it.</p>
+<p>Debian/Ubuntu:</p>
+<pre><code class="language-bash">sudo apt install apt-file &amp;&amp; sudo apt-file update
+apt-file search libpq.so.5
+sudo apt install libpq5
+</code></pre>
+<p>Fedora/RHEL:</p>
+<pre><code class="language-bash">dnf provides '*/libpq.so.5'
+sudo dnf install libpq
+</code></pre>
+<p>Runtime library packages are usually named like <code>libfoo1</code>/<code>libfoo</code> and don't need the <code>-dev</code>/<code>-devel</code> package.</p>
+<h2 id="cause-2-the-library-is-in-a-directory-the-linker-doesnt-search">Cause 2: the library is in a directory the linker doesn't search</h2>
+<p>Libraries you built yourself usually go to <code>/usr/local/lib</code>, and vendor software often uses <code>/opt/&lt;vendor&gt;/lib</code>. If the file exists but isn't found:</p>
+<pre><code class="language-bash">sudo find / -name 'libfoo.so*' 2&gt;/dev/null
+</code></pre>
+<p>Register the directory and rebuild the linker cache:</p>
+<pre><code class="language-bash">echo &quot;/opt/vendor/lib&quot; | sudo tee /etc/ld.so.conf.d/vendor.conf
+sudo ldconfig
+ldconfig -p | grep libfoo     # verify
+</code></pre>
+<p>After <code>make install</code> into <code>/usr/local/lib</code>, running <code>sudo ldconfig</code> is often all that's missing.</p>
+<p>For a one-off test, or when you can't use sudo:</p>
+<pre><code class="language-bash">LD_LIBRARY_PATH=/opt/vendor/lib ./myapp
+</code></pre>
+<h2 id="cause-3-wrong-version-eg-libsslso11-on-a-newer-distro">Cause 3: wrong version (e.g. libssl.so.1.1 on a newer distro)</h2>
+<p>The number after <code>.so</code> is the ABI version, and only that exact version satisfies the binary. Newer distributions ship OpenSSL 3 (<code>libssl.so.3</code>), so old binaries asking for <code>libssl.so.1.1</code> fail. Options, best first:</p>
+<ol>
+<li>Install a build of the program made for your distro version.</li>
+<li>Install the compatibility package if your distro provides one (search with <code>apt-file search libssl.so.1.1</code> or <code>dnf provides</code>).</li>
+<li>Run the old program in a container based on the distro it was built for.</li>
+</ol>
+<p>Don't symlink <code>libssl.so.3</code> to <code>libssl.so.1.1</code>: different ABI versions are not compatible, and the program may crash or behave insecurely.</p>
+<h2 id="cause-4-32-bit-program-on-a-64-bit-system">Cause 4: 32-bit program on a 64-bit system</h2>
+<p><code>file ./myapp</code> shows <code>ELF 32-bit</code>. It needs 32-bit libraries, which live in separate packages. On Debian/Ubuntu:</p>
+<pre><code class="language-bash">sudo dpkg --add-architecture i386
+sudo apt update
+sudo apt install libc6:i386 libstdc++6:i386
+</code></pre>
+<p>then the specific <code>libfoo:i386</code> packages <code>ldd</code> reports.</p>
+<h2 id="cause-5-inside-a-minimal-docker-image">Cause 5: inside a minimal Docker image</h2>
+<p>Copying a binary into <code>alpine</code> or a <code>slim</code>/<code>distroless</code> image often leaves out its libraries. Alpine uses musl instead of glibc, so glibc-linked binaries fail there. Install the libraries in the image (<code>apt-get install -y libfoo1</code>), use the same base image as the build stage, or build a statically linked binary.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-cannot-execute-binary-file/">cannot execute binary file: Exec format error</a></li><li><a href="/linux/linux-version-glibc-not-found/">version `GLIBC_2.34&#x27; not found</a></li><li><a href="/python/python-importerror-libgl-so-1-cannot-open-shared-object-file/">ImportError: libGL.so.1: cannot open shared object file: No such file or directory</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

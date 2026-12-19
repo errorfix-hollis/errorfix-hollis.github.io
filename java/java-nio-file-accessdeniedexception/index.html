@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.nio.file.AccessDeniedException — how to fix</title>
+<meta name="description" content="The operating system refused a file operation from java.nio.file.Files: missing permissions, a read-only or locked file, or a path that is a directory when a file was expected.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-nio-file-accessdeniedexception/">
+<meta property="og:title" content="java.nio.file.AccessDeniedException — how to fix"><meta property="og:description" content="The operating system refused a file operation from java.nio.file.Files: missing permissions, a read-only or locked file, or a path that is a directory when a file was expected.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-nio-file-accessdeniedexception/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.nio.file.AccessDeniedException \u2014 how to fix", "description": "The operating system refused a file operation from java.nio.file.Files: missing permissions, a read-only or locked file, or a path that is a directory when a file was expected.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/java/java-nio-file-accessdeniedexception/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.nio.file.AccessDeniedException", "item": "https://errorfix-hollis.github.io/java/java-nio-file-accessdeniedexception/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.nio.file.AccessDeniedException — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.nio.file.AccessDeniedException: /var/log/myapp/app.log
+	at java.base/sun.nio.fs.UnixException.translateToIOException(UnixException.java:90)
+	at java.base/sun.nio.fs.UnixException.rethrowAsIOException(UnixException.java:106)
+	at java.base/java.nio.file.Files.newOutputStream(Files.java:...)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check who runs the JVM (<code>whoami</code>) and the path's permissions (<code>ls -ld /path /path/..</code>). Fix ownership with <code>sudo chown -R appuser: /path</code>, write to a directory the user owns, and on Windows close programs holding the file or clear its read-only flag.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>AccessDeniedException</code> is a <code>FileSystemException</code> thrown by the NIO API (<code>Files.write</code>, <code>Files.delete</code>, <code>Files.move</code>, <code>Files.createDirectories</code>, <code>Files.newOutputStream</code>...) when the OS returns "permission denied" (<code>EACCES</code>/<code>EPERM</code> on Linux and macOS, <code>ERROR_ACCESS_DENIED</code> on Windows). The path in the message is the one the OS rejected. Java itself is not blocking anything, so fix it at the OS level.</p>
+<h2 id="cause-1-the-user-running-java-lacks-permission">Cause 1: the user running Java lacks permission</h2>
+<p>Find the user and check the whole path:</p>
+<pre><code class="language-bash">ps -o user= -p $(pgrep -f myapp.jar)
+namei -l /var/log/myapp/app.log     # permissions of every path component
+</code></pre>
+<p>To create or delete a file you need write <strong>and</strong> execute permission on the parent directory. Fix:</p>
+<pre><code class="language-bash">sudo mkdir -p /var/log/myapp
+sudo chown -R myapp:myapp /var/log/myapp
+</code></pre>
+<p>For a systemd service, check <code>User=</code> in the unit; with <code>ProtectSystem=strict</code> you must also list writable paths in <code>ReadWritePaths=</code>. Calculate modes with the <a href="/tools/chmod-calculator/">chmod calculator</a>.</p>
+<h2 id="cause-2-the-path-is-a-directory">Cause 2: the path is a directory</h2>
+<p>On Windows, opening a <strong>directory</strong> for writing throws <code>AccessDeniedException</code> instead of a clearer error:</p>
+<pre><code class="language-java">Path out = Paths.get(&quot;C:\\data\\reports&quot;);   // a folder
+Files.write(out, bytes);                      // AccessDeniedException
+</code></pre>
+<p>Write to a file inside it: <code>Files.write(out.resolve("report.csv"), bytes)</code>.</p>
+<h2 id="cause-3-windows-the-file-is-locked-or-read-only">Cause 3 (Windows): the file is locked or read-only</h2>
+<p>Windows doesn't let you delete or replace a file another process has open: an editor, Excel, antivirus, an IDE indexer, or your own program with an unclosed stream. Close streams with try-with-resources:</p>
+<pre><code class="language-java">try (BufferedWriter w = Files.newBufferedWriter(path)) {
+    w.write(text);
+}
+</code></pre>
+<p>Also clear the read-only attribute: <code>attrib -r C:\path\file.txt</code>. Gradle builds that fail with <code>AccessDeniedException</code> under <code>build\</code> or <code>.gradle\</code> are usually a running app or daemon still holding a jar: stop it (<code>gradlew --stop</code>) and rebuild.</p>
+<h2 id="cause-4-writing-to-a-protected-location">Cause 4: writing to a protected location</h2>
+<p>Paths like <code>C:\Program Files</code>, <code>/usr</code>, <code>/opt</code> or the app's install folder aren't writable by normal users. Store data in a user-writable location instead:</p>
+<pre><code class="language-java">Path dir = Paths.get(System.getProperty(&quot;user.home&quot;), &quot;.myapp&quot;);
+Files.createDirectories(dir);
+Path tmp = Files.createTempFile(&quot;myapp&quot;, &quot;.tmp&quot;);
+</code></pre>
+<h2 id="cause-5-docker-volumes">Cause 5: Docker volumes</h2>
+<p>A container running as a non-root user can't write to a bind-mounted host folder owned by root. Either <code>chown</code> the host folder to the container's UID (<code>id -u</code> inside the container shows it) or run with a matching <code>--user</code>.</p>
+<h2 id="debug-tip">Debug tip</h2>
+<p>Catch it and print the exact path and reason:</p>
+<pre><code class="language-java">try {
+    Files.delete(path);
+} catch (AccessDeniedException e) {
+    System.err.println(&quot;Denied: &quot; + e.getFile() + &quot; &quot; + e.getReason());
+}
+</code></pre>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-filenotfoundexception-the-system-cannot-find-the-file-specified/">java.io.FileNotFoundException: (The system cannot find the file specified)</a></li><li><a href="/java/java-nio-file-nosuchfileexception/">java.nio.file.NoSuchFileException</a></li><li><a href="/linux/linux-chmod-changing-permissions-operation-not-permitted/">chmod: changing permissions of &#x27;...&#x27;: Operation not permitted</a></li><li><a href="/java/java-arithmeticexception-by-zero/">java.lang.ArithmeticException: / by zero</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

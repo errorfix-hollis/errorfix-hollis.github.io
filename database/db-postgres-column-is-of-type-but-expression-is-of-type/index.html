@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: column &quot;x&quot; is of type integer but expression is of type text (PostgreSQL) — how to fix</title>
+<meta name="description" content="You are inserting or updating a column with a value whose type PostgreSQL won&#x27;t convert implicitly, e.g. a text column or text-typed parameter into an integer, jsonb, uuid, timestamp or enum column. Cast the value or send the parameter with the right type.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-column-is-of-type-but-expression-is-of-type/">
+<meta property="og:title" content="ERROR: column &quot;x&quot; is of type integer but expression is of type text (PostgreSQL) — how to fix"><meta property="og:description" content="You are inserting or updating a column with a value whose type PostgreSQL won&#x27;t convert implicitly, e.g. a text column or text-typed parameter into an integer, jsonb, uuid, timestamp or enum column. Cast the value or send the parameter with the right type.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-column-is-of-type-but-expression-is-of-type/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: column \"x\" is of type integer but expression is of type text (PostgreSQL) \u2014 how to fix", "description": "You are inserting or updating a column with a value whose type PostgreSQL won't convert implicitly, e.g. a text column or text-typed parameter into an integer, jsonb, uuid, timestamp or enum column. Cast the value or send the parameter with the right type.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/database/db-postgres-column-is-of-type-but-expression-is-of-type/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: column \"x\" is of type integer but expression is of type text", "item": "https://errorfix-hollis.github.io/database/db-postgres-column-is-of-type-but-expression-is-of-type/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: column &quot;x&quot; is of type integer but expression is of type text (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  column &quot;age&quot; is of type integer but expression is of type text
+LINE 1: INSERT INTO users (name, age) SELECT name, age_text FROM staging;
+                                                   ^
+HINT:  You will need to rewrite or cast the expression.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add an explicit cast: <code>SELECT name, age_text::integer FROM staging</code> or <code>VALUES ($1::integer)</code>. In Java/JDBC use <code>setInt</code>/<code>setObject</code> instead of <code>setString</code>, or add <code>stringtype=unspecified</code> to the JDBC URL so strings are sent untyped. For jsonb use <code>$1::jsonb</code>; for enums <code>$1::my_enum</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>PostgreSQL only applies <em>assignment casts</em> automatically when storing a value into a column. There is no automatic assignment cast from <code>text</code>/<code>varchar</code> to <code>integer</code>, <code>jsonb</code>, <code>uuid</code>, <code>boolean</code>, <code>timestamp</code> or enum types. So when the expression already has type <code>text</code>, you get this error with the same family of variants:</p>
+<pre><code>column &quot;data&quot; is of type jsonb but expression is of type character varying
+column &quot;id&quot; is of type uuid but expression is of type text
+column &quot;status&quot; is of type order_status but expression is of type text
+</code></pre>
+<p>A plain quoted literal like <code>'42'</code> is fine (it is "unknown" type and gets converted). The problem is a value that is <em>already typed</em> text: a text column, a function result, a <code>CASE</code>/<code>COALESCE</code> branch, or a driver parameter sent as varchar.</p>
+<h2 id="cause-1-insert-select-or-update-from-a-text-column">Cause 1: INSERT ... SELECT or UPDATE from a text column</h2>
+<pre><code class="language-sql">-- fails
+INSERT INTO users (name, age) SELECT name, age_text FROM staging;
+
+-- works
+INSERT INTO users (name, age) SELECT name, age_text::integer FROM staging;
+UPDATE users SET age = s.age_text::int FROM staging s WHERE s.id = users.id;
+</code></pre>
+<p>If some values aren't valid numbers, the cast then fails with <code>invalid input syntax for type integer</code>. Clean them first, e.g. <code>NULLIF(trim(age_text), '')::int</code>.</p>
+<h2 id="cause-2-case-or-coalesce-mixing-types">Cause 2: CASE or COALESCE mixing types</h2>
+<pre><code class="language-sql">-- the '' branch makes the whole expression text
+UPDATE users SET age = CASE WHEN x THEN NULL ELSE '' END;
+</code></pre>
+<p>Make every branch the column's type: <code>CASE WHEN x THEN NULL ELSE 0 END</code>, or cast the whole expression.</p>
+<h2 id="cause-3-the-driver-sends-parameters-as-varchar-jdbc-orms">Cause 3: the driver sends parameters as varchar (JDBC, ORMs)</h2>
+<p>With pgjdbc, <code>PreparedStatement.setString()</code> sends the parameter typed as <code>varchar</code>, so this fails for integer, jsonb, uuid and enum columns:</p>
+<pre><code class="language-java">ps.setString(1, &quot;42&quot;);            // column age integer -&gt; error
+</code></pre>
+<p>Fixes, best first:</p>
+<pre><code class="language-java">ps.setInt(1, 42);                                   // correct Java type
+ps.setObject(1, UUID.fromString(s));                // uuid
+ps.setObject(1, json, java.sql.Types.OTHER);        // jsonb, enum
+</code></pre>
+<p>Or cast in SQL: <code>INSERT INTO t (data) VALUES (?::jsonb)</code>.</p>
+<p>As a global switch, the pgjdbc connection parameter <code>stringtype=unspecified</code> sends <code>setString</code> values untyped so the server infers the type:</p>
+<pre><code>jdbc:postgresql://localhost:5432/app?stringtype=unspecified
+</code></pre>
+<p>With Hibernate/JPA mapping a <code>String</code> field to a <code>jsonb</code> column, either use a proper JSON type mapping (Hibernate 6: <code>@JdbcTypeCode(SqlTypes.JSON)</code>) or the <code>stringtype=unspecified</code> parameter.</p>
+<h2 id="cause-4-wrong-column-order">Cause 4: wrong column order</h2>
+<p><code>INSERT INTO users VALUES ('Ann', 'ann@x.com', 30)</code> without a column list maps values by table column position. If the table's order is different from what you assumed, text lands in an integer column. Always list the columns:</p>
+<pre><code class="language-sql">INSERT INTO users (name, email, age) VALUES ('Ann', 'ann@x.com', 30);
+</code></pre>
+<h2 id="cause-5-enum-columns">Cause 5: enum columns</h2>
+<pre><code class="language-sql">INSERT INTO orders (status) SELECT status_text FROM import;           -- error
+INSERT INTO orders (status) SELECT status_text::order_status FROM import;
+</code></pre>
+<p>If you control the schema and only need to allow it in assignments, <code>CREATE CAST (text AS order_status) WITH INOUT AS ASSIGNMENT;</code> also works, but explicit casts in queries are clearer.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-invalid-input-syntax-for-type-integer/">ERROR: invalid input syntax for type integer</a></li><li><a href="/database/db-postgres-invalid-input-syntax-for-type-uuid/">ERROR: invalid input syntax for type uuid</a></li><li><a href="/database/db-postgres-operator-does-not-exist-integer-text/">ERROR: operator does not exist: integer = text</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

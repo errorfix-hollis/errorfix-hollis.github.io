@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: ENOENT: no such file or directory, open (Node.js) — how to fix</title>
+<meta name="description" content="Node tried to open, read, stat or scan a path that doesn&#x27;t exist. Most often a relative path is resolved against the current working directory instead of the script&#x27;s folder.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-error-enoent-no-such-file-or-directory/">
+<meta property="og:title" content="Error: ENOENT: no such file or directory, open (Node.js) — how to fix"><meta property="og:description" content="Node tried to open, read, stat or scan a path that doesn&#x27;t exist. Most often a relative path is resolved against the current working directory instead of the script&#x27;s folder.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-error-enoent-no-such-file-or-directory/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: ENOENT: no such file or directory, open (Node.js) \u2014 how to fix", "description": "Node tried to open, read, stat or scan a path that doesn't exist. Most often a relative path is resolved against the current working directory instead of the script's folder.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/npm/node-error-enoent-no-such-file-or-directory/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "Error: ENOENT: no such file or directory, open", "item": "https://errorfix-hollis.github.io/npm/node-error-enoent-no-such-file-or-directory/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>Error: ENOENT: no such file or directory, open (Node.js) — how to fix</h1>
+<pre class="err"><code>node:internal/fs/utils:351
+    throw err;
+    ^
+
+Error: ENOENT: no such file or directory, open &#x27;./config.json&#x27;
+    at Object.openSync (node:fs:596:3)
+    at Object.readFileSync (node:fs:464:35) {
+  errno: -2,
+  syscall: &#x27;open&#x27;,
+  code: &#x27;ENOENT&#x27;,
+  path: &#x27;./config.json&#x27;
+}
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Build paths from the script's location, not the CWD: <code>path.join(__dirname, 'config.json')</code> (CommonJS) or <code>new URL('./config.json', import.meta.url)</code> (ESM). Print <code>process.cwd()</code> and the <code>path</code> from the error to see what Node actually looked for. Create missing directories with <code>fs.mkdirSync(dir, { recursive: true })</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ENOENT</code> ("Error NO ENTry") is the operating system saying the path doesn't exist. The <code>syscall</code> and <code>path</code> fields tell you what failed:</p>
+<ul>
+<li><code>open</code> - reading or writing a file (<code>readFile</code>, <code>writeFile</code>, <code>createReadStream</code>)</li>
+<li><code>scandir</code> - <code>readdir</code> on a missing directory</li>
+<li><code>stat</code> / <code>lstat</code> - checking a path</li>
+<li><code>mkdir</code> - a parent directory is missing</li>
+<li><code>spawn</code> - a program wasn't found (see <a href="/npm/node-error-spawn-enoent/">spawn ENOENT</a>)</li>
+</ul>
+<h2 id="cause-1-relative-path-resolved-from-the-wrong-directory">Cause 1: relative path resolved from the wrong directory</h2>
+<p><code>fs</code> resolves relative paths against <code>process.cwd()</code> (where you ran <code>node</code>), <strong>not</strong> against the file that contains the code:</p>
+<pre><code class="language-bash">cd ~/app &amp;&amp; node src/index.js   # './config.json' -&gt; ~/app/config.json
+cd ~/app/src &amp;&amp; node index.js   # './config.json' -&gt; ~/app/src/config.json
+</code></pre>
+<p>Fix, CommonJS:</p>
+<pre><code class="language-js">const path = require(&quot;path&quot;);
+const fs = require(&quot;fs&quot;);
+const config = JSON.parse(fs.readFileSync(path.join(__dirname, &quot;config.json&quot;), &quot;utf8&quot;));
+</code></pre>
+<p>Fix, ES modules (<code>__dirname</code> doesn't exist there):</p>
+<pre><code class="language-js">import { readFileSync } from &quot;node:fs&quot;;
+const config = JSON.parse(readFileSync(new URL(&quot;./config.json&quot;, import.meta.url), &quot;utf8&quot;));
+</code></pre>
+<p>Node 20.11+ also provides <code>import.meta.dirname</code>.</p>
+<h2 id="cause-2-the-parent-directory-doesnt-exist">Cause 2: the parent directory doesn't exist</h2>
+<p><code>writeFile</code> won't create folders:</p>
+<pre><code class="language-js">const fs = require(&quot;fs&quot;);
+fs.mkdirSync(&quot;logs/2026&quot;, { recursive: true });
+fs.writeFileSync(&quot;logs/2026/app.log&quot;, &quot;started\n&quot;);
+</code></pre>
+<h2 id="cause-3-file-not-included-in-the-build-or-container">Cause 3: file not included in the build or container</h2>
+<p>Works locally, fails after build/deploy? The file wasn't copied:</p>
+<ul>
+<li>TypeScript <code>tsc</code> only emits <code>.ts</code> files; JSON/templates stay in <code>src/</code>. Copy them in a build step, or reference them relative to the project root.</li>
+<li>Bundlers (webpack, esbuild) change <code>__dirname</code>; import JSON directly or copy assets.</li>
+<li>Docker: check <code>COPY</code> lines and <code>.dockerignore</code>; run <code>docker run --rm -it image ls -la /app</code>.</li>
+<li>Serverless: add the file to the package's include list.</li>
+</ul>
+<h2 id="cause-4-wrong-case-or-typo">Cause 4: wrong case or typo</h2>
+<p>Linux filesystems are case-sensitive; Windows and macOS (by default) are not. <code>Config.json</code> vs <code>config.json</code> works on your laptop and fails in CI. Print what's actually there:</p>
+<pre><code class="language-js">console.log(process.cwd(), fs.readdirSync(path.dirname(target)));
+</code></pre>
+<h2 id="cause-5-windows-paths-and-escaping">Cause 5: Windows paths and escaping</h2>
+<p>In JS strings a backslash starts an escape: <code>"C:\new\file.txt"</code> contains a newline. Use forward slashes, <code>String.raw</code>, or <code>path.join</code>:</p>
+<pre><code class="language-js">path.join(&quot;C:&quot;, &quot;data&quot;, &quot;file.txt&quot;);
+</code></pre>
+<h2 id="handle-it-gracefully">Handle it gracefully</h2>
+<p>If a missing file is expected (optional config, cache), catch this specific code:</p>
+<pre><code class="language-js">try {
+  return JSON.parse(fs.readFileSync(file, &quot;utf8&quot;));
+} catch (err) {
+  if (err.code === &quot;ENOENT&quot;) return {};
+  throw err;
+}
+</code></pre>
+<p>Avoid checking <code>fs.existsSync()</code> and then opening; the file can disappear between the two calls.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-error-spawn-enoent/">Error: spawn ENOENT</a></li><li><a href="/npm/npm-enoent-package-json/">npm ERR! enoent Could not read package.json</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li><li><a href="/npm/node-err-invalid-arg-type-path-must-be-of-type-string/">TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

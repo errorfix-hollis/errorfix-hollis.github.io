@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bash: syntax error near unexpected token (Linux) — how to fix</title>
+<meta name="description" content="Bash&#x27;s parser hit a token it didn&#x27;t expect at that point: an unquoted parenthesis, a Windows line ending, a literal `&lt;placeholder&gt;`, or a missing `then`/`do`/`;`. The token in quotes tells you which.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-syntax-error-near-unexpected-token/">
+<meta property="og:title" content="bash: syntax error near unexpected token (Linux) — how to fix"><meta property="og:description" content="Bash&#x27;s parser hit a token it didn&#x27;t expect at that point: an unquoted parenthesis, a Windows line ending, a literal `&lt;placeholder&gt;`, or a missing `then`/`do`/`;`. The token in quotes tells you which.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-syntax-error-near-unexpected-token/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "bash: syntax error near unexpected token (Linux) \u2014 how to fix", "description": "Bash's parser hit a token it didn't expect at that point: an unquoted parenthesis, a Windows line ending, a literal `<placeholder>`, or a missing `then`/`do`/`;`. The token in quotes tells you which.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/linux/linux-syntax-error-near-unexpected-token/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "bash: syntax error near unexpected token", "item": "https://errorfix-hollis.github.io/linux/linux-syntax-error-near-unexpected-token/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>bash: syntax error near unexpected token (Linux) — how to fix</h1>
+<pre class="err"><code>bash: syntax error near unexpected token `(&#x27;
+./script.sh: line 5: syntax error near unexpected token `$&#x27;\r&#x27;&#x27;
+bash: syntax error near unexpected token `newline&#x27;
+./deploy.sh: line 12: syntax error near unexpected token `fi&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Look at the token: <code>('</code> means quote the filename or the script is run by the wrong shell; <code>$'\r'</code> means Windows line endings (run <code>sed -i 's/\r$//' script.sh</code>); <code>newline</code> means you typed a <code>&lt;placeholder&gt;</code> literally; <code>fi</code>/<code>done</code>/<code>then</code> means a missing <code>;</code> or keyword. Check scripts with <code>bash -n script.sh</code> and <code>shellcheck</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Bash read the command or script and, at the token shown in backquotes, found something that doesn't fit the grammar. The token in the message is the best clue; each common one has a typical cause.</p>
+<p>Check a whole script without running it:</p>
+<pre><code class="language-bash">bash -n script.sh
+shellcheck script.sh        # sudo apt install shellcheck
+</code></pre>
+<h2 id="token-unquoted-parentheses">Token <code>('</code>: unquoted parentheses</h2>
+<p>Parentheses are shell syntax. File names with them must be quoted or escaped:</p>
+<pre><code class="language-bash">rm My File (1).txt        # syntax error near unexpected token `('
+rm &quot;My File (1).txt&quot;      # works
+rm My\ File\ \(1\).txt    # also works
+</code></pre>
+<p>The same happens when pasting a URL or a regex with <code>(</code> unquoted. Wrap such arguments in single quotes.</p>
+<p>In scripts, <code>(</code> errors also come from bash-only syntax run by another shell, for example arrays <code>arr=(a b c)</code> run with <code>sh script.sh</code>. On Debian/Ubuntu <code>sh</code> is dash, which reports <code>Syntax error: "(" unexpected</code>. Run it with bash:</p>
+<pre><code class="language-bash">bash script.sh
+# or make sure line 1 is #!/bin/bash and run ./script.sh
+</code></pre>
+<h2 id="token-r-windows-line-endings">Token <code>$'\r'</code>: Windows line endings</h2>
+<p>The script was saved with CRLF line endings, so bash sees an extra carriage return (<code>\r</code>) on every line. Convert it:</p>
+<pre><code class="language-bash">sed -i 's/\r$//' script.sh
+# or
+dos2unix script.sh
+</code></pre>
+<p>You can confirm with <code>file script.sh</code> ("with CRLF line terminators") or <code>cat -A script.sh</code> (lines end in <code>^M$</code>). Paste a script into the <a href="/tools/line-ending-whitespace-inspector/">line ending inspector</a> to see them. To stop Git from re-adding them, add <code>*.sh text eol=lf</code> to <code>.gitattributes</code>.</p>
+<h2 id="token-newline-a-placeholder-typed-literally">Token <code>newline</code>: a <code>&lt;placeholder&gt;</code> typed literally</h2>
+<p>Documentation writes <code>ssh-keygen -f &lt;path&gt;</code> or <code>git clone &lt;url&gt;</code>. Copying the angle brackets makes bash treat <code>&lt;</code> and <code>&gt;</code> as redirections with nothing after them:</p>
+<pre><code class="language-bash">git clone &lt;https://github.com/user/repo.git&gt;   # syntax error near unexpected token `newline'
+git clone https://github.com/user/repo.git     # works
+</code></pre>
+<p>Replace the whole <code>&lt;...&gt;</code> including the brackets.</p>
+<h2 id="tokens-then-fi-do-done-else-missing-separator">Tokens <code>then</code>, <code>fi</code>, <code>do</code>, <code>done</code>, <code>else</code>: missing separator</h2>
+<p><code>if</code>, <code>for</code> and <code>while</code> need a <code>;</code> or a newline before <code>then</code>/<code>do</code>:</p>
+<pre><code class="language-bash">if [ -f file ] then echo yes fi        # error
+if [ -f file ]; then echo yes; fi      # correct
+
+for f in *.txt do echo &quot;$f&quot; done       # error
+for f in *.txt; do echo &quot;$f&quot;; done     # correct
+</code></pre>
+<p><code>unexpected token 'fi'</code> or <code>'done'</code> can also mean an empty block (bash doesn't allow <code>then</code> followed directly by <code>fi</code>; put <code>:</code> inside), or an unclosed quote or <code>$(</code> earlier in the file that swallowed the keyword. The reported line is where bash noticed, not always where the mistake is: look a few lines above.</p>
+<h2 id="token-in-bashrc-or-a-sourced-file">Token in <code>.bashrc</code> or a sourced file</h2>
+<p>If the error appears on every new terminal, it comes from a startup file. The message includes the file and line, e.g. <code>/home/me/.bashrc: line 120: syntax error near unexpected token</code>. Fix that line, then reload with <code>source ~/.bashrc</code>.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-bad-interpreter-no-such-file/">/bin/bash^M: bad interpreter: No such file or directory</a></li><li><a href="/linux/linux-command-not-found/">command not found</a></li><li><a href="/linux/linux-permission-denied-running-script/">bash: ./script.sh: Permission denied</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

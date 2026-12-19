@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Namespace stuck in Terminating (Kubernetes) — how to fix</title>
+<meta name="description" content="A namespace stays in Terminating because some resource inside it has a finalizer that never completes, or because an unavailable API service stops Kubernetes from listing everything in it. Find the blocker and fix or remove it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-namespace-stuck-in-terminating/">
+<meta property="og:title" content="Namespace stuck in Terminating (Kubernetes) — how to fix"><meta property="og:description" content="A namespace stays in Terminating because some resource inside it has a finalizer that never completes, or because an unavailable API service stops Kubernetes from listing everything in it. Find the blocker and fix or remove it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-namespace-stuck-in-terminating/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Namespace stuck in Terminating (Kubernetes) \u2014 how to fix", "description": "A namespace stays in Terminating because some resource inside it has a finalizer that never completes, or because an unavailable API service stops Kubernetes from listing everything in it. Find the blocker and fix or remove it.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-namespace-stuck-in-terminating/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Namespace stuck in Terminating", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-namespace-stuck-in-terminating/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Namespace stuck in Terminating (Kubernetes) — how to fix</h1>
+<pre class="err"><code>$ kubectl get namespace my-ns
+NAME    STATUS        AGE
+my-ns   Terminating   3d
+
+Error from server (Conflict): Operation cannot be fulfilled on namespaces &quot;my-ns&quot;: The system is ensuring all content is removed from this namespace.  Upon completion, this namespace will automatically be purged by the system.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>kubectl get ns my-ns -o jsonpath='{.status.conditions}'</code> to see what's blocking. If an APIService is unavailable (<code>kubectl get apiservice | grep False</code>), fix or delete it. If resources with finalizers remain, list them and remove the finalizer with <code>kubectl patch &lt;kind&gt; &lt;name&gt; -n my-ns --type=merge -p '{"metadata":{"finalizers":null}}'</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Deleting a namespace starts a cleanup: Kubernetes deletes every object in it, waits for their finalizers, and only then removes the namespace. If any object can't be deleted, or the namespace controller can't even <em>list</em> some resource type, the namespace stays in <code>Terminating</code> forever.</p>
+<p>Start by asking the namespace itself what's wrong:</p>
+<pre><code class="language-bash">kubectl get namespace my-ns -o jsonpath='{range .status.conditions[*]}{.type}{&quot;: &quot;}{.message}{&quot;\n&quot;}{end}'
+</code></pre>
+<p>The conditions name the cause, for example <code>NamespaceDeletionDiscoveryFailure</code> or <code>NamespaceContentRemaining</code> / <code>NamespaceFinalizersRemaining</code>.</p>
+<h2 id="cause-1-an-api-service-is-unavailable">Cause 1: an API service is unavailable</h2>
+<p>If an aggregated API (often <code>metrics-server</code>, or an operator's API whose pods are gone) is down, the controller can't list its resources and won't finish.</p>
+<pre><code class="language-bash">kubectl get apiservice | grep False
+</code></pre>
+<p><strong>Fix:</strong> bring the service back (redeploy metrics-server or the operator), or, if it's left over from something you uninstalled, delete it:</p>
+<pre><code class="language-bash">kubectl delete apiservice v1beta1.metrics.k8s.io   # use the name from the list
+</code></pre>
+<p>The namespace usually disappears within a minute.</p>
+<h2 id="cause-2-resources-with-finalizers-remain">Cause 2: resources with finalizers remain</h2>
+<p>Custom resources often have finalizers that their controller removes once it has cleaned up. If you uninstalled the controller first, nobody removes the finalizer.</p>
+<p>List everything still in the namespace:</p>
+<pre><code class="language-bash">kubectl api-resources --verbs=list --namespaced -o name \
+  | xargs -n 1 kubectl get --show-kind --ignore-not-found -n my-ns
+</code></pre>
+<p><strong>Fix (best):</strong> reinstall the controller or operator briefly so it can finish its cleanup, then uninstall it after the namespace is gone.</p>
+<p><strong>Fix (if the controller is gone for good):</strong> remove the finalizer from each stuck object:</p>
+<pre><code class="language-bash">kubectl get &lt;kind&gt; &lt;name&gt; -n my-ns -o jsonpath='{.metadata.finalizers}'
+kubectl patch &lt;kind&gt; &lt;name&gt; -n my-ns --type=merge -p '{&quot;metadata&quot;:{&quot;finalizers&quot;:null}}'
+</code></pre>
+<p>Removing a finalizer skips whatever cleanup it guarded, for example deleting an external load balancer, cloud disk or DNS record. Check for orphaned cloud resources afterwards.</p>
+<p>PersistentVolumeClaims carrying <code>kubernetes.io/pvc-protection</code> stay until pods using them are gone. Delete those pods first instead of patching the PVC.</p>
+<h2 id="cause-3-last-resort-finalize-the-namespace-directly">Cause 3: last resort, finalize the namespace directly</h2>
+<p>If the namespace is empty, or you accept leaving things behind in etcd, clear the namespace's own <code>kubernetes</code> finalizer through the finalize subresource (needs <code>jq</code>):</p>
+<pre><code class="language-bash">kubectl get namespace my-ns -o json \
+  | jq '.spec.finalizers = []' \
+  | kubectl replace --raw &quot;/api/v1/namespaces/my-ns/finalize&quot; -f -
+</code></pre>
+<p>Objects that were still inside can linger in etcd and reappear if you recreate a namespace with the same name, so use Causes 1 and 2 first.</p>
+<h2 id="prevent-it">Prevent it</h2>
+<p>Delete in the reverse order of installation: first the custom resources (and wait until they're gone), then the operator/controller, then its CRDs and namespace. With Helm, uninstall the release before deleting its namespace.</p>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-error-from-server-notfound/">Error from server (NotFound): pods &quot;...&quot; not found</a></li><li><a href="/kubernetes/k8s-no-matches-for-kind/">error: resource mapping not found ... no matches for kind &quot;Deployment&quot; in version &quot;extensions/v1beta1&quot;</a></li><li><a href="/kubernetes/k8s-the-server-doesnt-have-a-resource-type/">error: the server doesn&#x27;t have a resource type</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

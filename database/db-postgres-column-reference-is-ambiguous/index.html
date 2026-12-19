@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: column reference &quot;id&quot; is ambiguous (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL found more than one thing the name could mean: the same column in two joined tables, or, inside a PL/pgSQL function, a table column with the same name as a variable, parameter or RETURNS TABLE column.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-column-reference-is-ambiguous/">
+<meta property="og:title" content="ERROR: column reference &quot;id&quot; is ambiguous (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL found more than one thing the name could mean: the same column in two joined tables, or, inside a PL/pgSQL function, a table column with the same name as a variable, parameter or RETURNS TABLE column.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-column-reference-is-ambiguous/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: column reference \"id\" is ambiguous (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL found more than one thing the name could mean: the same column in two joined tables, or, inside a PL/pgSQL function, a table column with the same name as a variable, parameter or RETURNS TABLE column.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/database/db-postgres-column-reference-is-ambiguous/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: column reference \"id\" is ambiguous", "item": "https://errorfix-hollis.github.io/database/db-postgres-column-reference-is-ambiguous/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: column reference &quot;id&quot; is ambiguous (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  column reference &quot;id&quot; is ambiguous
+LINE 1: SELECT id, name FROM users u JOIN orders o ON o.user_id = u.id;
+               ^
+ERROR:  column reference &quot;id&quot; is ambiguous
+DETAIL:  It could refer to either a PL/pgSQL variable or a table column.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Qualify the column with its table alias (<code>u.id</code>, <code>o.id</code>). In PL/pgSQL functions, rename parameters/variables (e.g. <code>p_id</code>, <code>v_total</code>) so they don't match column names, qualify columns with the table alias, or add <code>#variable_conflict use_column</code> at the top of the function body.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>An unqualified name must resolve to exactly one thing. There are two situations where it doesn't, and the <code>DETAIL</code> line tells you which one you're in.</p>
+<h2 id="cause-1-the-same-column-in-joined-tables">Cause 1: the same column in joined tables</h2>
+<pre><code class="language-sql">SELECT id, name, total
+FROM users u
+JOIN orders o ON o.user_id = u.id;
+-- ERROR: column reference &quot;id&quot; is ambiguous
+</code></pre>
+<p>Prefix every column with its alias:</p>
+<pre><code class="language-sql">SELECT u.id, u.name, o.id AS order_id, o.total
+FROM users u
+JOIN orders o ON o.user_id = u.id;
+</code></pre>
+<p>The <code>LINE</code> / caret output points at the first ambiguous name, but check the WHERE, GROUP BY and ORDER BY clauses too. Joining with <code>USING (user_id)</code> merges that one column so it can be referenced unqualified.</p>
+<h2 id="cause-2-a-plpgsql-variable-has-the-same-name-as-a-column">Cause 2: a PL/pgSQL variable has the same name as a column</h2>
+<pre><code class="language-sql">CREATE FUNCTION get_user(p_id int)
+RETURNS TABLE (id int, email text) AS $$
+BEGIN
+  RETURN QUERY SELECT id, email FROM users WHERE id = p_id;
+END;
+$$ LANGUAGE plpgsql;
+-- SELECT * FROM get_user(1);
+-- ERROR: column reference &quot;id&quot; is ambiguous
+-- DETAIL: It could refer to either a PL/pgSQL variable or a table column.
+</code></pre>
+<p>Parameters, <code>DECLARE</code>d variables, and the output columns of <code>RETURNS TABLE (...)</code> are all variables inside the body. Here the output column <code>id</code> clashes with <code>users.id</code>. PL/pgSQL raises this error rather than guess. Note it only appears when the function runs, not when you create it.</p>
+<p><strong>Fix A: qualify the columns.</strong></p>
+<pre><code class="language-sql">RETURN QUERY SELECT u.id, u.email FROM users u WHERE u.id = p_id;
+</code></pre>
+<p>A parameter can also be qualified with the function name (<code>get_user.p_id</code>).</p>
+<p><strong>Fix B: rename the variables.</strong> A naming convention (<code>p_</code> for parameters, <code>v_</code> for variables, distinct output names) avoids the problem entirely:</p>
+<pre><code class="language-sql">CREATE FUNCTION get_user(p_id int)
+RETURNS TABLE (user_id int, user_email text) AS $$
+BEGIN
+  RETURN QUERY SELECT u.id, u.email FROM users u WHERE u.id = p_id;
+END;
+$$ LANGUAGE plpgsql;
+</code></pre>
+<p><strong>Fix C: tell PL/pgSQL which to prefer.</strong></p>
+<pre><code class="language-sql">CREATE OR REPLACE FUNCTION get_user(p_id int)
+RETURNS TABLE (id int, email text) AS $$
+#variable_conflict use_column
+BEGIN
+  RETURN QUERY SELECT id, email FROM users WHERE id = p_id;
+END;
+$$ LANGUAGE plpgsql;
+</code></pre>
+<p><code>#variable_conflict use_column</code> makes column names win; <code>use_variable</code> makes variables win. Explicit names (Fix A/B) are clearer.</p>
+<h2 id="cause-3-on-conflict-inside-a-function">Cause 3: ON CONFLICT inside a function</h2>
+<p>A common trap is upserting in a function that returns a column with the same name as the conflict target:</p>
+<pre><code class="language-sql">INSERT INTO counters (name, hits) VALUES (p_name, 1)
+ON CONFLICT (name) DO UPDATE SET hits = counters.hits + 1;
+</code></pre>
+<p>If <code>name</code> is also an output column or variable, <code>ON CONFLICT (name)</code> is ambiguous. Use <code>ON CONFLICT ON CONSTRAINT counters_name_key</code> (the unique constraint's name, see <code>\d counters</code>), or rename the variable. In <code>DO UPDATE</code>, refer to the proposed row as <code>EXCLUDED.col</code> and the existing row with the table name.</p>
+<h2 id="cause-4-orm-generated-joins">Cause 4: ORM-generated joins</h2>
+<p>Query builders add joins and then emit <code>WHERE "status" = $1</code>. Qualify the column in code (<code>where('users.status', ...)</code>, or in SQLAlchemy use <code>User.status</code> rather than a string). If a long generated query is hard to read, paste it into the <a href="/tools/sql-formatter/">SQL formatter</a>.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1052-column-is-ambiguous/">ERROR 1052 (23000): Column &#x27;id&#x27; in field list is ambiguous</a></li><li><a href="/database/db-postgres-column-does-not-exist/">ERROR: column does not exist</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

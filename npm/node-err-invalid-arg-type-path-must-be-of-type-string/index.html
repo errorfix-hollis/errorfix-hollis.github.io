@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined (Node.js) — how to fix</title>
+<meta name="description" content="A Node.js API (path.join, fs.readFile, path.resolve...) got undefined or a non-string where it needs a path. Usually it&#x27;s a missing environment variable, a missing config value, or an old tool that doesn&#x27;t support your Node version.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-err-invalid-arg-type-path-must-be-of-type-string/">
+<meta property="og:title" content="TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined (Node.js) — how to fix"><meta property="og:description" content="A Node.js API (path.join, fs.readFile, path.resolve...) got undefined or a non-string where it needs a path. Usually it&#x27;s a missing environment variable, a missing config value, or an old tool that doesn&#x27;t support your Node version.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-err-invalid-arg-type-path-must-be-of-type-string/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError [ERR_INVALID_ARG_TYPE]: The \"path\" argument must be of type string. Received undefined (Node.js) \u2014 how to fix", "description": "A Node.js API (path.join, fs.readFile, path.resolve...) got undefined or a non-string where it needs a path. Usually it's a missing environment variable, a missing config value, or an old tool that doesn't support your Node version.", "dateModified": "2026-12-04", "url": "https://errorfix-hollis.github.io/npm/node-err-invalid-arg-type-path-must-be-of-type-string/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "TypeError [ERR_INVALID_ARG_TYPE]: The \"path\" argument must be of type string. Received undefined", "item": "https://errorfix-hollis.github.io/npm/node-err-invalid-arg-type-path-must-be-of-type-string/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined (Node.js) — how to fix</h1>
+<pre class="err"><code>node:internal/validators:162
+    throw new ERR_INVALID_ARG_TYPE(name, &#x27;string&#x27;, value);
+    ^
+
+TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined
+    at new NodeError (node:internal/errors:405:5)
+    at validateString (node:internal/validators:162:11)
+    at Object.join (node:path:1172:7)
+  code: &#x27;ERR_INVALID_ARG_TYPE&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the first stack frame that's in your own code (not node:internal) and log the value passed there. Usually it's <code>process.env.SOMETHING</code> being undefined: set it, or load <code>.env</code> before it's used, or give it a default (<code>process.env.DIR ?? './data'</code>). With react-scripts 3.4.0, upgrade: <code>npm install react-scripts@latest</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Node checks argument types for its built-in APIs. <code>ERR_INVALID_ARG_TYPE</code> means one of them got the wrong type. The message tells you which argument (<code>"path"</code>, <code>"data"</code>, <code>"file"</code>, <code>"chunk"</code>...) and what was actually passed (<code>Received undefined</code>, <code>Received type number (42)</code>, <code>Received an instance of Object</code>).</p>
+<p>The frames in <code>node:internal</code> and <code>node:path</code> are just where Node checked the type. Look further down the stack for the first line that points at your project or at a package in <code>node_modules</code>. That's where the bad value came from.</p>
+<h2 id="cause-1-an-environment-variable-or-config-value-is-undefined">Cause 1: an environment variable or config value is undefined</h2>
+<pre><code class="language-js">const uploadDir = path.join(process.env.UPLOAD_DIR, 'images'); // UPLOAD_DIR not set
+</code></pre>
+<p><strong>Fix:</strong> log the value, then make sure it's set before the code runs:</p>
+<pre><code class="language-js">console.log('UPLOAD_DIR =', process.env.UPLOAD_DIR);
+</code></pre>
+<ul>
+<li>Using a <code>.env</code> file? Load it before anything reads it: <code>require('dotenv').config()</code> at the very top of the entry file, or <code>node --env-file=.env app.js</code> on Node 20.6+.</li>
+<li>In Docker, CI or systemd, set the variable in that environment too. Your shell's <code>.env</code> file isn't read there.</li>
+<li>Give it a safe default:</li>
+</ul>
+<pre><code class="language-js">const uploadDir = path.join(process.env.UPLOAD_DIR ?? './uploads', 'images');
+</code></pre>
+<h2 id="cause-2-a-value-from-arguments-json-or-a-function-is-missing">Cause 2: a value from arguments, JSON or a function is missing</h2>
+<p><code>process.argv[2]</code> is undefined when no argument was passed. <code>config.paths.output</code> is undefined when the key is misspelled. A function that forgot to <code>return</code> gives undefined. Validate early with a clear message:</p>
+<pre><code class="language-js">const file = process.argv[2];
+if (!file) {
+  console.error('usage: node script.js &lt;file&gt;');
+  process.exit(1);
+}
+</code></pre>
+<h2 id="cause-3-the-wrong-type-not-a-missing-one">Cause 3: the wrong type, not a missing one</h2>
+<ul>
+<li><code>fs.writeFile(path, obj)</code> gives <code>The "data" argument must be of type string or an instance of Buffer... Received an instance of Object</code>. Serialize it first: <code>fs.writeFileSync(file, JSON.stringify(obj, null, 2))</code>.</li>
+<li><code>res.write(123)</code> / <code>res.end(123)</code> gives an error about the <code>"chunk"</code> argument. Send a string: <code>res.end(String(123))</code>.</li>
+<li>Passing a <code>URL</code> object is fine for <code>fs</code> functions, but <code>path.join()</code> only accepts strings. Convert with <code>fileURLToPath(url)</code> from <code>node:url</code>.</li>
+</ul>
+<p>In ES modules <code>__dirname</code> doesn't exist. Build it like this:</p>
+<pre><code class="language-js">import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+</code></pre>
+<h2 id="cause-4-an-outdated-tool-react-scripts-340-and-similar">Cause 4: an outdated tool (react-scripts 3.4.0 and similar)</h2>
+<p>If the stack trace is entirely inside <code>node_modules</code>, for example <code>react-scripts/scripts/start.js</code>, the tool has a bug or doesn't support your Node version. A well-known case is react-scripts 3.4.0, which was fixed in 3.4.1:</p>
+<pre><code class="language-bash">npm install react-scripts@latest
+</code></pre>
+<p>In general, upgrade the package named in the stack trace, or run the Node version the project was built for (check <code>engines</code> in its package.json, or <code>.nvmrc</code>).</p>
+<p class="upd">Last updated 2026-12-04.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-error-spawn-enoent/">Error: spawn ENOENT</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li><li><a href="/npm/node-err-module-not-found/">Error [ERR_MODULE_NOT_FOUND]: Cannot find module</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

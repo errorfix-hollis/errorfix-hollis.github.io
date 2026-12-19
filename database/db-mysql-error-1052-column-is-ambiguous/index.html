@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1052 (23000): Column &#x27;id&#x27; in field list is ambiguous (MySQL) — how to fix</title>
+<meta name="description" content="Your query joins two or more tables that each have a column with that name, and you referred to it without saying which table you mean.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1052-column-is-ambiguous/">
+<meta property="og:title" content="ERROR 1052 (23000): Column &#x27;id&#x27; in field list is ambiguous (MySQL) — how to fix"><meta property="og:description" content="Your query joins two or more tables that each have a column with that name, and you referred to it without saying which table you mean.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1052-column-is-ambiguous/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1052 (23000): Column 'id' in field list is ambiguous (MySQL) \u2014 how to fix", "description": "Your query joins two or more tables that each have a column with that name, and you referred to it without saying which table you mean.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1052-column-is-ambiguous/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1052 (23000): Column 'id' in field list is ambiguous", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1052-column-is-ambiguous/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1052 (23000): Column &#x27;id&#x27; in field list is ambiguous (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1052 (23000): Column &#x27;id&#x27; in field list is ambiguous
+ERROR 1052 (23000): Column &#x27;created_at&#x27; in where clause is ambiguous
+ERROR 1052 (23000): Column &#x27;name&#x27; in order clause is ambiguous
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Prefix the column with its table or alias: <code>SELECT u.id, o.id AS order_id FROM users u JOIN orders o ON o.user_id = u.id WHERE u.created_at &gt; ...</code>. Do it in SELECT, WHERE, ON, GROUP BY and ORDER BY. Give duplicate output columns distinct aliases.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When a query reads from several tables, an unqualified column name must match exactly one of them. If <code>users</code> and <code>orders</code> both have <code>id</code>, then <code>SELECT id</code> could mean either, and MySQL refuses to guess. The message says where it found the problem:</p>
+<table>
+<thead>
+<tr>
+<th>Message part</th>
+<th>Where to look</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>in field list</code></td>
+<td>the SELECT list</td>
+</tr>
+<tr>
+<td><code>in where clause</code></td>
+<td>WHERE</td>
+</tr>
+<tr>
+<td><code>in on clause</code></td>
+<td>a JOIN ... ON condition</td>
+</tr>
+<tr>
+<td><code>in order clause</code></td>
+<td>ORDER BY</td>
+</tr>
+<tr>
+<td><code>in group statement</code></td>
+<td>GROUP BY</td>
+</tr>
+</tbody>
+</table>
+<p>Columns like <code>id</code>, <code>name</code>, <code>status</code>, <code>created_at</code> and <code>updated_at</code> exist in most tables, so they cause this most often.</p>
+<h2 id="fix-1-qualify-the-column-with-a-table-alias">Fix 1: qualify the column with a table alias</h2>
+<pre><code class="language-sql">-- Fails
+SELECT id, name, total
+FROM users
+JOIN orders ON orders.user_id = users.id
+WHERE created_at &gt; '2026-01-01';
+
+-- Works
+SELECT u.id, u.name, o.total
+FROM users AS u
+JOIN orders AS o ON o.user_id = u.id
+WHERE o.created_at &gt; '2026-01-01';
+</code></pre>
+<p>Once you add aliases, qualify every column; it also protects the query when someone later adds a same-named column to the other table (a query that worked yesterday can start failing after a migration for exactly this reason).</p>
+<h2 id="fix-2-you-need-both-columns">Fix 2: you need both columns</h2>
+<p>Select both, with distinct names:</p>
+<pre><code class="language-sql">SELECT u.id AS user_id, o.id AS order_id, o.created_at AS ordered_at
+FROM users u
+JOIN orders o ON o.user_id = u.id;
+</code></pre>
+<p>Without aliases, many client libraries return a row as a map keyed by column name, and one <code>id</code> silently overwrites the other.</p>
+<h2 id="fix-3-order-by-and-group-by">Fix 3: ORDER BY and GROUP BY</h2>
+<pre><code class="language-sql">SELECT u.name, COUNT(*) AS orders
+FROM users u
+JOIN orders o ON o.user_id = u.id
+GROUP BY u.id, u.name
+ORDER BY u.name;
+</code></pre>
+<p>You can also order by an output alias that's unique, e.g. <code>ORDER BY orders DESC</code>.</p>
+<h2 id="fix-4-join-with-using">Fix 4: join with USING</h2>
+<p>If the join column has the same name in both tables, <code>USING</code> merges it into one column, which you can then reference without a prefix:</p>
+<pre><code class="language-sql">SELECT customer_id, c.name, o.total
+FROM customers c
+JOIN orders o USING (customer_id);
+</code></pre>
+<p>Other shared columns still need prefixes.</p>
+<h2 id="fix-5-orm-and-query-builder-queries">Fix 5: ORM and query-builder queries</h2>
+<p>Frameworks add joins for you, and then a <code>where('status', ...)</code> becomes ambiguous. Qualify it in code:</p>
+<pre><code class="language-php">// Laravel
+User::join('orders', 'orders.user_id', '=', 'users.id')
+    -&gt;where('users.status', 'active')
+    -&gt;select('users.*', 'orders.total')
+    -&gt;get();
+</code></pre>
+<p>The same goes for <code>orderBy('created_at')</code> after a join, and for global scopes that filter on a column name without a table.</p>
+<p>Formatting a long join makes it easier to spot unqualified names; try the <a href="/tools/sql-formatter/">SQL formatter</a>.</p>
+<h2 id="note-on-self-joins">Note on self-joins</h2>
+<p>When a table is joined to itself, aliases are mandatory:</p>
+<pre><code class="language-sql">SELECT e.name AS employee, m.name AS manager
+FROM employees e
+LEFT JOIN employees m ON m.id = e.manager_id;
+</code></pre>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1054-unknown-column-in-field-list/">ERROR 1054 (42S22): Unknown column in &#x27;field list&#x27;</a></li><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-postgres-column-reference-is-ambiguous/">ERROR: column reference &quot;id&quot; is ambiguous</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

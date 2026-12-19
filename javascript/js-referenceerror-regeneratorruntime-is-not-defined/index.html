@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReferenceError: regeneratorRuntime is not defined (JavaScript) — how to fix</title>
+<meta name="description" content="Babel compiled your `async` functions or generators down to ES5 using the regenerator transform, and the generated code expects a global `regeneratorRuntime` helper that was never loaded.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-referenceerror-regeneratorruntime-is-not-defined/">
+<meta property="og:title" content="ReferenceError: regeneratorRuntime is not defined (JavaScript) — how to fix"><meta property="og:description" content="Babel compiled your `async` functions or generators down to ES5 using the regenerator transform, and the generated code expects a global `regeneratorRuntime` helper that was never loaded.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-referenceerror-regeneratorruntime-is-not-defined/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ReferenceError: regeneratorRuntime is not defined (JavaScript) \u2014 how to fix", "description": "Babel compiled your `async` functions or generators down to ES5 using the regenerator transform, and the generated code expects a global `regeneratorRuntime` helper that was never loaded.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/javascript/js-referenceerror-regeneratorruntime-is-not-defined/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "ReferenceError: regeneratorRuntime is not defined", "item": "https://errorfix-hollis.github.io/javascript/js-referenceerror-regeneratorruntime-is-not-defined/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>ReferenceError: regeneratorRuntime is not defined (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught ReferenceError: regeneratorRuntime is not defined
+    at eval (index.js:12)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Upgrade Babel (<code>npm i -D @babel/core@latest @babel/preset-env@latest</code>; since 7.18 the helper is inlined), or stop transpiling async for modern targets (<code>targets: 'defaults'</code> or <code>{ node: 'current' }</code> for Jest), or add <code>@babel/plugin-transform-runtime</code> + <code>@babel/runtime</code>, or <code>import 'regenerator-runtime/runtime'</code> at your entry point.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Old browsers didn't support <code>async</code>/<code>await</code> or <code>function*</code>. When Babel targets them, it rewrites those functions into a state machine that calls <code>regeneratorRuntime.mark(...)</code> and <code>regeneratorRuntime.wrap(...)</code>. Those functions come from the <code>regenerator-runtime</code> package. If nothing loads it, the compiled code crashes the first time an async function is defined or called.</p>
+<p>So there are two ways out: provide the runtime, or don't transform async functions at all.</p>
+<h2 id="fix-1-upgrade-babel">Fix 1: upgrade Babel</h2>
+<p>Babel 7.18 started inlining the regenerator runtime helper into the compiled output, so the global is no longer needed. If your lockfile pins an older Babel:</p>
+<pre><code class="language-bash">npm i -D @babel/core@latest @babel/preset-env@latest
+npm ls @babel/core   # make sure only one, recent copy is used
+</code></pre>
+<p>This is often enough on its own for projects that hit this error after years without dependency updates.</p>
+<h2 id="fix-2-target-modern-environments">Fix 2: target modern environments</h2>
+<p>Almost every browser in use and every supported Node version runs <code>async</code>/<code>await</code> natively. Tell <code>@babel/preset-env</code> so, and it will leave async code alone:</p>
+<pre><code class="language-json">// babel.config.json
+{
+  &quot;presets&quot;: [
+    [&quot;@babel/preset-env&quot;, { &quot;targets&quot;: &quot;defaults&quot; }]
+  ]
+}
+</code></pre>
+<p>Or set a <code>browserslist</code> in <code>package.json</code>:</p>
+<pre><code class="language-json">&quot;browserslist&quot;: [&quot;defaults&quot;, &quot;not ie 11&quot;]
+</code></pre>
+<p>For <strong>Jest</strong> (where this error is very common, because <code>babel-jest</code> uses your Babel config), target the Node version running the tests:</p>
+<pre><code class="language-js">// babel.config.js
+module.exports = {
+  presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+};
+</code></pre>
+<h2 id="fix-3-use-babelplugin-transform-runtime">Fix 3: use <code>@babel/plugin-transform-runtime</code></h2>
+<p>This makes Babel import helpers from <code>@babel/runtime</code> instead of relying on globals. Good for libraries, because it doesn't pollute the global scope:</p>
+<pre><code class="language-bash">npm i -D @babel/plugin-transform-runtime
+npm i @babel/runtime
+</code></pre>
+<pre><code class="language-json">{
+  &quot;presets&quot;: [&quot;@babel/preset-env&quot;],
+  &quot;plugins&quot;: [&quot;@babel/plugin-transform-runtime&quot;]
+}
+</code></pre>
+<p>Note <code>@babel/runtime</code> is a normal dependency, not a dev dependency: the compiled code imports it at runtime.</p>
+<h2 id="fix-4-load-the-runtime-yourself">Fix 4: load the runtime yourself</h2>
+<p>If you really do need to support very old browsers, load the runtime once, before any other code, at your entry point:</p>
+<pre><code class="language-bash">npm i regenerator-runtime
+</code></pre>
+<pre><code class="language-js">// src/index.js — first line
+import 'regenerator-runtime/runtime';
+</code></pre>
+<p>With webpack you can also put it first in <code>entry: ['regenerator-runtime/runtime', './src/index.js']</code>.</p>
+<p>The old <code>@babel/polyfill</code> package is deprecated; use <code>core-js</code> (with <code>useBuiltIns: 'usage'</code> in preset-env) plus <code>regenerator-runtime</code> instead if you need full polyfilling.</p>
+<h2 id="check-what-babel-is-doing">Check what Babel is doing</h2>
+<pre><code class="language-bash">npx babel src/file.js | grep regeneratorRuntime
+</code></pre>
+<p>If the output still contains <code>regeneratorRuntime</code>, your target or plugin change isn't being applied — check for a second config file (<code>.babelrc</code> vs <code>babel.config.js</code>) or a framework preset that overrides targets.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-referenceerror-is-not-defined/">ReferenceError: x is not defined</a></li><li><a href="/javascript/js-require-is-not-defined/">ReferenceError: require is not defined</a></li><li><a href="/javascript/js-syntaxerror-await-is-only-valid-in-async-functions/">SyntaxError: await is only valid in async functions and the top level bodies of modules</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

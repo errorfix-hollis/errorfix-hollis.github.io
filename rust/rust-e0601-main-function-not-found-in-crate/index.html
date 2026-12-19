@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0601]: `main` function not found in crate (Rust) — how to fix</title>
+<meta name="description" content="Cargo is compiling a binary target (`src/main.rs`, a file in `src/bin/`, or an example), and that file has no top-level `fn main()`. Either the function is missing, misnamed, nested inside something else, or the code was meant to be a library.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0601-main-function-not-found-in-crate/">
+<meta property="og:title" content="error[E0601]: `main` function not found in crate (Rust) — how to fix"><meta property="og:description" content="Cargo is compiling a binary target (`src/main.rs`, a file in `src/bin/`, or an example), and that file has no top-level `fn main()`. Either the function is missing, misnamed, nested inside something else, or the code was meant to be a library.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0601-main-function-not-found-in-crate/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0601]: `main` function not found in crate (Rust) \u2014 how to fix", "description": "Cargo is compiling a binary target (`src/main.rs`, a file in `src/bin/`, or an example), and that file has no top-level `fn main()`. Either the function is missing, misnamed, nested inside something else, or the code was meant to be a library.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/rust/rust-e0601-main-function-not-found-in-crate/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0601]: `main` function not found in crate", "item": "https://errorfix-hollis.github.io/rust/rust-e0601-main-function-not-found-in-crate/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0601]: `main` function not found in crate (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0601]: `main` function not found in crate `myapp`
+ --&gt; src/main.rs:12:2
+  |
+12 | }
+  |  ^ consider adding a `main` function to `src/main.rs`
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add <code>fn main() { }</code> at the top level of <code>src/main.rs</code> (not inside a <code>mod</code> or <code>impl</code>, and spelled lowercase). If the crate is a library, rename <code>src/main.rs</code> to <code>src/lib.rs</code>. Every file in <code>src/bin/</code> and <code>examples/</code> also needs its own <code>main</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A Rust <em>binary</em> crate needs an entry point: a function named exactly <code>main</code> at the crate root. Cargo decides which files are binaries by convention:</p>
+<ul>
+<li><code>src/main.rs</code> → binary with the package's name</li>
+<li><code>src/bin/*.rs</code> and <code>src/bin/&lt;name&gt;/main.rs</code> → one extra binary each</li>
+<li><code>examples/*.rs</code> → one example binary each</li>
+<li><code>src/lib.rs</code> → the library (no <code>main</code> needed)</li>
+</ul>
+<p>If any of these binary roots lacks a top-level <code>main</code>, you get E0601. The error message names the crate and the file it expected <code>main</code> in.</p>
+<h2 id="cause-1-main-is-missing-or-misspelled">Cause 1: <code>main</code> is missing or misspelled</h2>
+<pre><code class="language-rust">// Wrong
+fn Main() { }
+fn start() { }
+
+// Right
+fn main() {
+    println!(&quot;hello&quot;);
+}
+</code></pre>
+<p>Async runtimes still need a <code>main</code>, just with an attribute:</p>
+<pre><code class="language-rust">#[tokio::main]
+async fn main() {
+    // ...
+}
+</code></pre>
+<p>If you forget the <code>#[tokio::main]</code> attribute, the error is different (<code>main function is not allowed to be async</code>), but removing <code>main</code> while refactoring to async often triggers E0601.</p>
+<h2 id="cause-2-main-is-not-at-the-top-level">Cause 2: <code>main</code> is not at the top level</h2>
+<p><code>main</code> must be a free function in the crate root file, not inside a module, <code>impl</code> block or another function:</p>
+<pre><code class="language-rust">// Wrong: main is inside a module
+mod app {
+    fn main() { }
+}
+
+// Right
+mod app {
+    pub fn run() { }
+}
+
+fn main() {
+    app::run();
+}
+</code></pre>
+<p>A missing closing brace earlier in the file can also swallow <code>main</code> into a previous block. If the error points at the last <code>}</code> of the file, check your brace balance.</p>
+<h2 id="cause-3-the-crate-should-be-a-library">Cause 3: the crate should be a library</h2>
+<p>If you are writing a library (only types and functions for others to use), the root file must be <code>src/lib.rs</code>:</p>
+<pre><code class="language-bash">git mv src/main.rs src/lib.rs
+cargo build
+</code></pre>
+<p>New projects: <code>cargo new --lib mylib</code> creates <code>lib.rs</code>, while <code>cargo new myapp</code> creates a binary with <code>main.rs</code>. A package can have both: put shared code in <code>lib.rs</code> and call it from <code>main.rs</code> with <code>use mypackage::...;</code> (the package name with <code>-</code> replaced by <code>_</code>).</p>
+<h2 id="cause-4-a-helper-file-ended-up-in-srcbin-or-examples">Cause 4: a helper file ended up in <code>src/bin/</code> or <code>examples/</code></h2>
+<p>Every <code>.rs</code> file directly in <code>src/bin/</code> is compiled as its own program. Putting a shared helper there (e.g. <code>src/bin/utils.rs</code>) makes Cargo treat it as a binary without <code>main</code>. Move shared code to <code>src/lib.rs</code> or a module, or use the directory form:</p>
+<pre><code>src/bin/tool/main.rs     # the binary
+src/bin/tool/utils.rs    # module of that binary: `mod utils;` in main.rs
+</code></pre>
+<p>The same applies to <code>examples/</code>.</p>
+<h2 id="cause-5-main-is-behind-a-cfg-thats-off">Cause 5: <code>main</code> is behind a <code>cfg</code> that's off</h2>
+<pre><code class="language-rust">#[cfg(feature = &quot;cli&quot;)]
+fn main() { }
+</code></pre>
+<p>Building without that feature removes <code>main</code>. Provide a fallback, or mark the binary in <code>Cargo.toml</code> with <code>required-features = ["cli"]</code> so Cargo skips it when the feature is off:</p>
+<pre><code class="language-toml">[[bin]]
+name = &quot;mytool&quot;
+path = &quot;src/main.rs&quot;
+required-features = [&quot;cli&quot;]
+</code></pre>
+<h2 id="check-which-targets-cargo-sees">Check which targets Cargo sees</h2>
+<pre><code class="language-bash">cargo build --verbose 2&gt;&amp;1 | grep -- '--crate-type bin'
+</code></pre>
+<p>This shows every binary target being compiled, so you can spot the unexpected one.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-could-not-find-cargo-toml/">error: could not find `Cargo.toml` in `...` or any parent directory</a></li><li><a href="/rust/rust-e0425-cannot-find-value-in-this-scope/">error[E0425]: cannot find value `x` in this scope</a></li><li><a href="/rust/rust-e0432-unresolved-import/">error[E0432]: unresolved import</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

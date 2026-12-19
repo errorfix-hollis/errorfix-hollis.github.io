@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0061]: this function takes 2 arguments but 1 argument was supplied (Rust) — how to fix</title>
+<meta name="description" content="You called a function or method with a different number of arguments than its signature declares. Rust has no default or optional parameters and no overloading, so the count must match exactly.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0061-this-function-takes-arguments-but-were-supplied/">
+<meta property="og:title" content="error[E0061]: this function takes 2 arguments but 1 argument was supplied (Rust) — how to fix"><meta property="og:description" content="You called a function or method with a different number of arguments than its signature declares. Rust has no default or optional parameters and no overloading, so the count must match exactly.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0061-this-function-takes-arguments-but-were-supplied/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0061]: this function takes 2 arguments but 1 argument was supplied (Rust) \u2014 how to fix", "description": "You called a function or method with a different number of arguments than its signature declares. Rust has no default or optional parameters and no overloading, so the count must match exactly.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/rust/rust-e0061-this-function-takes-arguments-but-were-supplied/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0061]: this function takes 2 arguments but 1 argument was supplied", "item": "https://errorfix-hollis.github.io/rust/rust-e0061-this-function-takes-arguments-but-were-supplied/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0061]: this function takes 2 arguments but 1 argument was supplied (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0061]: this function takes 2 arguments but 1 argument was supplied
+ --&gt; src/main.rs:6:5
+  |
+6 |     add(1);
+  |     ^^^--- an argument of type `i32` is missing
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Pass exactly the parameters in the signature (rustc's note shows which one is missing or extra). For optional values take an <code>Option&lt;T&gt;</code> and pass <code>None</code>, provide a second function or a builder, or update the call after a crate upgrade changed the signature. Methods called as <code>Type::method(x)</code> need <code>self</code> as the first argument.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The number of arguments in the call does not match the function's parameter list:</p>
+<pre><code class="language-rust">fn add(a: i32, b: i32) -&gt; i32 { a + b }
+
+fn main() {
+    add(1);   // E0061: takes 2 arguments but 1 argument was supplied
+}
+</code></pre>
+<p>Rust has no default arguments, no variadic functions (except through macros such as <code>println!</code>) and no overloading by argument count. rustc usually labels which argument is missing or unexpected, and shows the function definition with a <code>note:</code>; read those lines first.</p>
+<h2 id="cause-1-missing-or-extra-argument">Cause 1: missing or extra argument</h2>
+<p>Pass exactly what the signature asks for:</p>
+<pre><code class="language-rust">add(1, 2);
+</code></pre>
+<p>If rustc says <code>argument of type X is missing</code>, compare the call with the <code>note: function defined here</code> line it prints.</p>
+<h2 id="cause-2-you-want-an-optional-parameter">Cause 2: you want an optional parameter</h2>
+<p>Common patterns instead of default arguments:</p>
+<pre><code class="language-rust">// Option parameter
+fn connect(host: &amp;str, port: Option&lt;u16&gt;) {
+    let port = port.unwrap_or(5432);
+}
+connect(&quot;db&quot;, None);
+connect(&quot;db&quot;, Some(6543));
+</code></pre>
+<pre><code class="language-rust">// two functions
+fn connect(host: &amp;str) { connect_with_port(host, 5432) }
+fn connect_with_port(host: &amp;str, port: u16) { /* ... */ }
+</code></pre>
+<p>For many optional settings, use a config struct implementing <code>Default</code>:</p>
+<pre><code class="language-rust">#[derive(Default)]
+struct Opts { port: u16, verbose: bool }
+
+run(Opts { verbose: true, ..Default::default() });
+</code></pre>
+<h2 id="cause-3-method-called-with-path-syntax">Cause 3: method called with path syntax</h2>
+<p>A method with <code>&amp;self</code> or <code>self</code> takes the receiver as an implicit first argument with dot syntax, but an explicit one with path syntax:</p>
+<pre><code class="language-rust">let s = String::from(&quot;hi&quot;);
+s.len();          // ok
+String::len();    // E0061: takes 1 argument but 0 were supplied
+String::len(&amp;s);  // ok
+</code></pre>
+<p>Conversely, a function without <code>self</code> (an associated function such as <code>new</code>) must be called as <code>Type::new(...)</code>, not on an instance.</p>
+<h2 id="cause-4-tuple-vs-separate-arguments">Cause 4: tuple vs separate arguments</h2>
+<pre><code class="language-rust">fn area(w: u32, h: u32) -&gt; u32 { w * h }
+let size = (3, 4);
+area(size);           // E0061: one tuple argument supplied
+area(size.0, size.1); // ok
+</code></pre>
+<p>The same applies to tuple-struct and enum constructors: <code>Some(1, 2)</code> fails, <code>Some((1, 2))</code> passes a single tuple.</p>
+<h2 id="cause-5-the-signature-changed-after-a-dependency-update">Cause 5: the signature changed after a dependency update</h2>
+<p>If the error appeared after <code>cargo update</code> or bumping a version in <code>Cargo.toml</code>, the crate's API changed. Check the docs for the version you have (<code>cargo doc --open</code>, or docs.rs for that exact version) and adjust the call, or pin the previous version in <code>Cargo.toml</code>.</p>
+<h2 id="cause-6-closures">Cause 6: closures</h2>
+<p>Closures are checked too, with a sibling error code: <code>let f = |a, b| a + b; f(1);</code> is E0057, and passing a two-argument closure where an API expects one (e.g. <code>map(|a, b| ...)</code>) is E0593. Use a tuple pattern: <code>iter.map(|(a, b)| a + b)</code>.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-e0308-mismatched-types/">error[E0308]: mismatched types</a></li><li><a href="/rust/rust-e0425-cannot-find-value-in-this-scope/">error[E0425]: cannot find value `x` in this scope</a></li><li><a href="/rust/rust-e0599-no-method-named-found/">error[E0599]: no method named `x` found for struct `T` in the current scope</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

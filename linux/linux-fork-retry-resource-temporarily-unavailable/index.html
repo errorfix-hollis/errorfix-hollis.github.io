@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fork: retry: Resource temporarily unavailable (Linux) — how to fix</title>
+<meta name="description" content="The kernel refused to create a new process or thread (EAGAIN). Almost always a limit on processes/threads was hit: the per-user limit (ulimit -u / nproc), a systemd or container pids limit, or the system-wide pid/thread limit, often because a program is leaking threads or spawning processes in a loop.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-fork-retry-resource-temporarily-unavailable/">
+<meta property="og:title" content="fork: retry: Resource temporarily unavailable (Linux) — how to fix"><meta property="og:description" content="The kernel refused to create a new process or thread (EAGAIN). Almost always a limit on processes/threads was hit: the per-user limit (ulimit -u / nproc), a systemd or container pids limit, or the system-wide pid/thread limit, often because a program is leaking threads or spawning processes in a loop.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-fork-retry-resource-temporarily-unavailable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "fork: retry: Resource temporarily unavailable (Linux) \u2014 how to fix", "description": "The kernel refused to create a new process or thread (EAGAIN). Almost always a limit on processes/threads was hit: the per-user limit (ulimit -u / nproc), a systemd or container pids limit, or the system-wide pid/thread limit, often because a program is leaking threads or spawning processes in a loop.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/linux/linux-fork-retry-resource-temporarily-unavailable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "fork: retry: Resource temporarily unavailable", "item": "https://errorfix-hollis.github.io/linux/linux-fork-retry-resource-temporarily-unavailable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>fork: retry: Resource temporarily unavailable (Linux) — how to fix</h1>
+<pre class="err"><code>-bash: fork: retry: Resource temporarily unavailable
+-bash: fork: retry: No child processes
+-bash: fork: Resource temporarily unavailable
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Count your processes and threads: <code>ps -u $USER -L --no-headers | wc -l</code> and compare with <code>ulimit -u</code>. Kill the runaway program (<code>pkill -u $USER &lt;name&gt;</code> or <code>top</code>/<code>htop</code> sorted by threads). Then raise the limit only if the load is legitimate: <code>nproc</code> in <code>/etc/security/limits.conf</code>, <code>TasksMax=</code> for systemd services, <code>--pids-limit</code> for Docker.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every command your shell runs needs <code>fork()</code>. <code>Resource temporarily unavailable</code> is the text for <code>EAGAIN</code>: the kernel won't create another task. Bash retries a few times (<code>fork: retry:</code>) and then gives up. Threads count as tasks too, so a program with thousands of threads can exhaust the limit for the whole user.</p>
+<p>When this hits, even <code>ls</code> may fail. Use shell builtins (<code>kill</code>, <code>echo</code>) and <code>exec</code> until you've freed processes, or log in as a different user/root.</p>
+<h2 id="step-1-find-which-limit-you-hit">Step 1: find which limit you hit</h2>
+<pre><code class="language-bash">ulimit -u                                  # max user processes (nproc) for this shell
+ps -u &quot;$USER&quot; -L --no-headers | wc -l      # threads+processes you own right now
+ps -eLf --no-headers | wc -l               # all threads on the system
+cat /proc/sys/kernel/pid_max /proc/sys/kernel/threads-max
+</code></pre>
+<p>Find the top offenders by thread count:</p>
+<pre><code class="language-bash">ps -u &quot;$USER&quot; -o pid,nlwp,comm --sort=-nlwp | head
+</code></pre>
+<p>(<code>nlwp</code> is the number of threads in a process.)</p>
+<h2 id="cause-1-a-runaway-or-leaking-program">Cause 1: a runaway or leaking program</h2>
+<p>Typical examples: a script that calls itself in a loop, a fork bomb, a Java/Node/Python app creating a new thread or worker per request without a pool, or zombie processes whose parent never reaps them.</p>
+<h3 id="fix-1-stop-it">Fix 1: stop it</h3>
+<pre><code class="language-bash">pkill -u &quot;$USER&quot; -f myscript.sh
+kill -9 &lt;pid&gt;
+</code></pre>
+<p>Zombies (<code>Z</code> state in <code>ps</code>) can't be killed directly; kill or restart their parent. Then fix the code: use a thread pool or bounded worker count.</p>
+<h2 id="cause-2-the-per-user-nproc-limit-is-too-low">Cause 2: the per-user nproc limit is too low</h2>
+<p>If the processes are legitimate (build systems, browsers, many containers), raise <code>nproc</code> in <code>/etc/security/limits.conf</code> or a file in <code>/etc/security/limits.d/</code>:</p>
+<pre><code>myuser   soft   nproc   16384
+myuser   hard   nproc   16384
+</code></pre>
+<p>Log out and back in, then check <code>ulimit -u</code>. Some distros ship a file such as <code>/etc/security/limits.d/20-nproc.conf</code> that sets a lower default; check there too, since a later file can override yours.</p>
+<h2 id="cause-3-systemd-tasksmax-services-and-user-sessions">Cause 3: systemd TasksMax (services and user sessions)</h2>
+<p>systemd puts each service and user session in a cgroup with a <code>pids</code> limit. limits.conf does <strong>not</strong> apply to services.</p>
+<pre><code class="language-bash">systemctl show myapp -p TasksMax -p TasksCurrent
+</code></pre>
+<p>Raise it with an override:</p>
+<pre><code class="language-bash">sudo systemctl edit myapp
+</code></pre>
+<pre><code class="language-ini">[Service]
+TasksMax=8192
+</code></pre>
+<pre><code class="language-bash">sudo systemctl restart myapp
+</code></pre>
+<p>For login sessions, the limit lives on the user slice: <code>systemctl show user-$(id -u).slice -p TasksMax</code>.</p>
+<h2 id="cause-4-containers">Cause 4: containers</h2>
+<p>Docker and Kubernetes can cap processes per container:</p>
+<pre><code class="language-bash">docker run --pids-limit 4096 ...
+cat /sys/fs/cgroup/pids.max        # inside the container (cgroup v2)
+</code></pre>
+<p>In Kubernetes the limit is set per node by the kubelet (<code>podPidsLimit</code>).</p>
+<h2 id="cause-5-system-wide-limits">Cause 5: system-wide limits</h2>
+<p>If <code>ps -eLf | wc -l</code> is close to <code>kernel.pid_max</code> or <code>kernel.threads-max</code>, the whole machine is out of task slots:</p>
+<pre><code class="language-bash">sudo sysctl -w kernel.pid_max=4194304
+echo 'kernel.pid_max=4194304' | sudo tee /etc/sysctl.d/99-pidmax.conf
+</code></pre>
+<p>Raising limits only buys time if something is leaking, so always look at the thread counts first.</p>
+<h2 id="java-version-of-the-same-problem">Java version of the same problem</h2>
+<p>Java reports it as <code>java.lang.OutOfMemoryError: unable to create native thread</code> (older JVMs: <code>unable to create new native thread</code>). Same diagnosis: count threads with <code>ps -o nlwp -p &lt;pid&gt;</code> and check <code>ulimit -u</code> / <code>TasksMax</code>.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-argument-list-too-long/">Argument list too long</a></li><li><a href="/linux/linux-out-of-memory-killed-process/">Out of memory: Killed process</a></li><li><a href="/linux/linux-too-many-open-files/">Too many open files</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

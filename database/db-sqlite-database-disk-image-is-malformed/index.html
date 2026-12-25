@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>database disk image is malformed — how to fix</title>
+<meta name="description" content="SQLite found corrupted pages in the database file (SQLITE_CORRUPT). Check the damage with PRAGMA integrity_check, recover the data with .recover or .dump, and stop the usual causes: copying a live file, deleting -wal files, and network filesystems.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-sqlite-database-disk-image-is-malformed/">
+<meta property="og:title" content="database disk image is malformed — how to fix"><meta property="og:description" content="SQLite found corrupted pages in the database file (SQLITE_CORRUPT). Check the damage with PRAGMA integrity_check, recover the data with .recover or .dump, and stop the usual causes: copying a live file, deleting -wal files, and network filesystems.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-sqlite-database-disk-image-is-malformed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "database disk image is malformed \u2014 how to fix", "description": "SQLite found corrupted pages in the database file (SQLITE_CORRUPT). Check the damage with PRAGMA integrity_check, recover the data with .recover or .dump, and stop the usual causes: copying a live file, deleting -wal files, and network filesystems.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/database/db-sqlite-database-disk-image-is-malformed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "database disk image is malformed", "item": "https://errorfix-hollis.github.io/database/db-sqlite-database-disk-image-is-malformed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>database disk image is malformed — how to fix</h1>
+<pre class="err"><code>sqlite3.DatabaseError: database disk image is malformed
+Error: database disk image is malformed (11)
+SQLITE_CORRUPT: database disk image is malformed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Stop all writers and back up <code>app.db</code> plus <code>app.db-wal</code> / <code>app.db-shm</code>. Run <code>sqlite3 app.db "PRAGMA integrity_check;"</code>. If only indexes are broken, <code>REINDEX;</code> may fix it. Otherwise recover into a new file: <code>sqlite3 app.db ".recover" | sqlite3 fixed.db</code> (or <code>.dump</code> on old versions), verify it, then replace the original.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>SQLite read a page of the database file and its structure didn't make sense: a broken B-tree page, a bad pointer, a mismatched index, or a file that was cut short. Result code 11 (<code>SQLITE_CORRUPT</code>). SQLite itself is very robust; corruption almost always comes from something outside it changing or copying the file incorrectly.</p>
+<p><strong>Before anything else</strong>, stop the application and copy the database <em>and</em> its companion files:</p>
+<pre><code class="language-bash">cp app.db app.db.bak
+cp app.db-wal app.db-wal.bak 2&gt;/dev/null
+cp app.db-shm app.db-shm.bak 2&gt;/dev/null
+</code></pre>
+<p>In WAL mode, recent committed transactions live in the <code>-wal</code> file. Deleting or not copying it loses data and can itself cause corruption.</p>
+<h2 id="step-1-measure-the-damage">Step 1: measure the damage</h2>
+<pre><code class="language-bash">sqlite3 app.db &quot;PRAGMA integrity_check;&quot;
+</code></pre>
+<p><code>ok</code> means the file is fine now (the error may have been from a different copy, or a transient I/O issue). Otherwise it lists problems, for example:</p>
+<pre><code>row 12 missing from index idx_users_email
+wrong # of entries in index idx_users_email
+</code></pre>
+<p><code>PRAGMA quick_check;</code> is faster on big files but checks less.</p>
+<h2 id="fix-1-only-indexes-are-damaged">Fix 1: only indexes are damaged</h2>
+<p>If every problem mentions an index, the table data is intact and indexes can be rebuilt:</p>
+<pre><code class="language-bash">sqlite3 app.db &quot;REINDEX;&quot;
+sqlite3 app.db &quot;PRAGMA integrity_check;&quot;
+</code></pre>
+<h2 id="fix-2-recover-into-a-new-database">Fix 2: recover into a new database</h2>
+<p>The <code>.recover</code> command of the sqlite3 command-line shell reads as much as possible from damaged pages and writes SQL that rebuilds the database:</p>
+<pre><code class="language-bash">sqlite3 app.db &quot;.recover&quot; | sqlite3 fixed.db
+sqlite3 fixed.db &quot;PRAGMA integrity_check;&quot;
+</code></pre>
+<p>Rows it can't place in their table end up in a <code>lost_and_found</code> table. Use a recent sqlite3 CLI; if yours has no <code>.recover</code>, use <code>.dump</code> (it stops at the first unreadable page, so it may recover less):</p>
+<pre><code class="language-bash">sqlite3 app.db &quot;.dump&quot; | sqlite3 fixed.db
+</code></pre>
+<p>Compare row counts between old and new for important tables, then swap the files while the app is stopped:</p>
+<pre><code class="language-bash">mv app.db app.db.corrupt
+rm -f app.db-wal app.db-shm      # leftovers of the corrupt file (you have .bak copies)
+mv fixed.db app.db
+</code></pre>
+<h2 id="fix-3-restore-from-a-backup">Fix 3: restore from a backup</h2>
+<p>If recovery loses too much, restore the last good backup. Make future backups safely while the app runs:</p>
+<pre><code class="language-bash">sqlite3 app.db &quot;.backup backup.db&quot;
+sqlite3 app.db &quot;VACUUM INTO 'backup.db';&quot;
+</code></pre>
+<p>Never use <code>cp</code> on a database that is being written; you may copy a half-written state.</p>
+<h2 id="prevent-it">Prevent it</h2>
+<p>Common causes, from the SQLite documentation and practice:</p>
+<ul>
+<li><strong>Copying or syncing a live file</strong>: <code>cp</code>, rsync, Dropbox/OneDrive, or Docker image layers taken while the app writes.</li>
+<li><strong>Deleting <code>-wal</code> or <code>-journal</code> files</strong> after a crash. These are needed to roll back or finish transactions.</li>
+<li><strong>Network filesystems</strong> (NFS, SMB, some Docker Desktop bind mounts) where file locking doesn't work reliably, with several processes writing. Keep the database on local disk.</li>
+<li><strong>Disabling safety settings</strong> like <code>PRAGMA synchronous=OFF</code> or <code>journal_mode=OFF</code>, combined with a crash or power loss.</li>
+<li><strong>Opening the file with two different SQLite copies</strong> in one process, or writing to it with non-SQLite tools.</li>
+<li><strong>Failing storage</strong> or a full disk; check <code>dmesg</code> and <code>df -h</code>.</li>
+</ul>
+<p>If corruption keeps coming back on the same machine, test the disk and memory before blaming the app.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-sqlite-attempt-to-write-a-readonly-database/">sqlite3.OperationalError: attempt to write a readonly database</a></li><li><a href="/database/db-sqlite-database-is-locked/">sqlite3.OperationalError: database is locked</a></li><li><a href="/linux/linux-no-space-left-on-device/">No space left on device</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

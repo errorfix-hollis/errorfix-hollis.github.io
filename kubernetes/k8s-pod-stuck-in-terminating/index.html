@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pod stuck in Terminating (Kubernetes) — how to fix</title>
+<meta name="description" content="The pod has a deletion timestamp but hasn&#x27;t been removed. Usually a finalizer is blocking it, the node it ran on is down or NotReady so the kubelet can&#x27;t confirm the container stopped, or a volume can&#x27;t be unmounted.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-pod-stuck-in-terminating/">
+<meta property="og:title" content="Pod stuck in Terminating (Kubernetes) — how to fix"><meta property="og:description" content="The pod has a deletion timestamp but hasn&#x27;t been removed. Usually a finalizer is blocking it, the node it ran on is down or NotReady so the kubelet can&#x27;t confirm the container stopped, or a volume can&#x27;t be unmounted.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-pod-stuck-in-terminating/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Pod stuck in Terminating (Kubernetes) \u2014 how to fix", "description": "The pod has a deletion timestamp but hasn't been removed. Usually a finalizer is blocking it, the node it ran on is down or NotReady so the kubelet can't confirm the container stopped, or a volume can't be unmounted.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-pod-stuck-in-terminating/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Pod stuck in Terminating", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-pod-stuck-in-terminating/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Pod stuck in Terminating (Kubernetes) — how to fix</h1>
+<pre class="err"><code>$ kubectl get pods
+NAME                     READY   STATUS        RESTARTS   AGE
+web-7d4b9c8f6d-x2k9p     0/1     Terminating   0          3h
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find out why with <code>kubectl describe pod &lt;pod&gt;</code> and <code>kubectl get pod &lt;pod&gt; -o jsonpath='{.metadata.finalizers}'</code>. Clear stuck finalizers: <code>kubectl patch pod &lt;pod&gt; -p '{"metadata":{"finalizers":null}}' --type=merge</code>. If the node is gone, force-delete: <code>kubectl delete pod &lt;pod&gt; --grace-period=0 --force</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Deleting a pod is a two-step process. The API server sets <code>metadata.deletionTimestamp</code> and the status shows <code>Terminating</code>. Then the kubelet on the pod's node stops the containers (sending SIGTERM, waiting up to <code>terminationGracePeriodSeconds</code>, then SIGKILL), cleans up volumes and tells the API server it's done. Only then — and only once the <code>metadata.finalizers</code> list is empty — is the object removed.</p>
+<p>A pod stuck in <code>Terminating</code> means one of those steps isn't completing. Start here:</p>
+<pre><code class="language-bash">kubectl describe pod &lt;pod&gt; -n &lt;ns&gt;          # Events at the bottom
+kubectl get pod &lt;pod&gt; -n &lt;ns&gt; -o jsonpath='{.metadata.finalizers}{&quot;\n&quot;}'
+kubectl get pod &lt;pod&gt; -n &lt;ns&gt; -o wide       # which node?
+kubectl get nodes
+</code></pre>
+<h2 id="cause-1-the-node-is-down-or-notready">Cause 1: the node is down or NotReady</h2>
+<p>If the node shows <code>NotReady</code> or <code>Unknown</code>, its kubelet can't report that the containers are gone, so the pod stays <code>Terminating</code> indefinitely (by design: Kubernetes can't be sure the process stopped). If the machine is really dead or removed:</p>
+<pre><code class="language-bash">kubectl delete pod &lt;pod&gt; -n &lt;ns&gt; --grace-period=0 --force
+</code></pre>
+<p>This removes the object from the API immediately <strong>without</strong> confirmation from the node. Only do it when you know the containers aren't running — for StatefulSets in particular, force-deleting a pod on a node that is still alive can lead to two pods with the same identity writing to the same storage.</p>
+<p>If the node is permanently gone, delete the Node object too (<code>kubectl delete node &lt;node&gt;</code>), which lets its pods be garbage-collected.</p>
+<h2 id="cause-2-a-finalizer-is-blocking-deletion">Cause 2: a finalizer is blocking deletion</h2>
+<p>If <code>.metadata.finalizers</code> is non-empty, some controller has to remove its entry first. If that controller was uninstalled or is broken, the pod waits forever. Once you've confirmed the controller is gone (or the cleanup it would do doesn't matter):</p>
+<pre><code class="language-bash">kubectl patch pod &lt;pod&gt; -n &lt;ns&gt; -p '{&quot;metadata&quot;:{&quot;finalizers&quot;:null}}' --type=merge
+</code></pre>
+<p>The same pattern applies to other stuck objects (PVCs with <code>kubernetes.io/pvc-protection</code>, custom resources). For whole namespaces, see the namespace guide.</p>
+<h2 id="cause-3-the-container-ignores-sigterm-or-the-grace-period-is-long">Cause 3: the container ignores SIGTERM or the grace period is long</h2>
+<p>If the node is healthy and there are no finalizers, check <code>terminationGracePeriodSeconds</code> and any <code>preStop</code> hook in the pod spec:</p>
+<pre><code class="language-bash">kubectl get pod &lt;pod&gt; -n &lt;ns&gt; -o jsonpath='{.spec.terminationGracePeriodSeconds}{&quot;\n&quot;}'
+</code></pre>
+<p>A pod with a 600-second grace period will legitimately sit in <code>Terminating</code> for 10 minutes if the app doesn't exit on SIGTERM. Fix the app to handle SIGTERM (a shell-form <code>CMD</code> in the Dockerfile often means PID 1 is <code>/bin/sh</code>, which doesn't forward signals — use the exec form <code>CMD ["myapp"]</code>), or shorten the grace period.</p>
+<h2 id="cause-4-volume-unmount-or-runtime-problems-on-the-node">Cause 4: volume unmount or runtime problems on the node</h2>
+<p>Events like <code>UnmountVolume.TearDown failed</code>, <code>device or resource busy</code>, or <code>failed to kill pod</code> point at the node itself. Check the kubelet logs there:</p>
+<pre><code class="language-bash">journalctl -u kubelet --since &quot;30 min ago&quot; | grep &lt;pod&gt;
+</code></pre>
+<p>Typical culprits are a hung NFS/CSI mount or a wedged container runtime. Restarting the CSI driver pod, or the kubelet/container runtime on that node, usually lets the pod finish terminating.</p>
+<h2 id="a-note-on-force">A note on <code>--force</code></h2>
+<p><code>--grace-period=0 --force</code> is a last resort, not a first step. It hides the real cause (a broken controller, a dead node, a stuck mount), and the containers may keep running on the node if it's actually reachable.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-crashloopbackoff/">CrashLoopBackOff</a></li><li><a href="/kubernetes/k8s-multi-attach-error-for-volume/">Multi-Attach error for volume: Volume is already exclusively attached to one node and can&#x27;t be attached to another</a></li><li><a href="/kubernetes/k8s-namespace-stuck-in-terminating/">Namespace stuck in Terminating</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

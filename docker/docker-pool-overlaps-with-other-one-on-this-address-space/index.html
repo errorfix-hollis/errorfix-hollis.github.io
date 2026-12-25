@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error response from daemon: Pool overlaps with other one on this address space (Docker) — how to fix</title>
+<meta name="description" content="Docker refused to create a network because the subnet you asked for (in `docker network create --subnet` or a Compose `ipam` block) is already used by another Docker network. Find the conflicting network and remove it or pick a different subnet.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-pool-overlaps-with-other-one-on-this-address-space/">
+<meta property="og:title" content="Error response from daemon: Pool overlaps with other one on this address space (Docker) — how to fix"><meta property="og:description" content="Docker refused to create a network because the subnet you asked for (in `docker network create --subnet` or a Compose `ipam` block) is already used by another Docker network. Find the conflicting network and remove it or pick a different subnet.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-pool-overlaps-with-other-one-on-this-address-space/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error response from daemon: Pool overlaps with other one on this address space (Docker) \u2014 how to fix", "description": "Docker refused to create a network because the subnet you asked for (in `docker network create --subnet` or a Compose `ipam` block) is already used by another Docker network. Find the conflicting network and remove it or pick a different subnet.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/docker/docker-pool-overlaps-with-other-one-on-this-address-space/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Error response from daemon: Pool overlaps with other one on this address space", "item": "https://errorfix-hollis.github.io/docker/docker-pool-overlaps-with-other-one-on-this-address-space/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Error response from daemon: Pool overlaps with other one on this address space (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: Pool overlaps with other one on this address space
+failed to create network myapp_default: Error response from daemon: Pool overlaps with other one on this address space
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> List subnets with <code>docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}'</code>, then remove the old network (<code>docker network rm NAME</code> or <code>docker network prune</code>) or change the <code>subnet:</code> in your compose file to a free range.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every Docker network gets an IP address pool (a subnet). Two networks on the same daemon can't use overlapping subnets. You get this error when you set a subnet explicitly and another Docker network already covers part of it, for example:</p>
+<pre><code class="language-yaml">networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+</code></pre>
+<p>while an older network (often left over from another Compose project, or the same project under a different folder name) already has <code>172.20.0.0/16</code> or a range inside it.</p>
+<h2 id="step-1-find-the-network-that-owns-the-subnet">Step 1: find the network that owns the subnet</h2>
+<pre><code class="language-bash">docker network inspect $(docker network ls -q) \
+  --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'
+</code></pre>
+<p>Look for a subnet that overlaps yours. <code>172.20.0.0/16</code> overlaps <code>172.20.5.0/24</code>, for example. The <a href="/tools/subnet-calculator/">subnet calculator</a> shows exactly which addresses a CIDR covers.</p>
+<h2 id="fix-1-remove-the-old-network">Fix 1: remove the old network</h2>
+<p>If it belongs to a stopped project:</p>
+<pre><code class="language-bash">docker network rm old_project_default
+</code></pre>
+<p>If containers are still attached you get <code>network has active endpoints</code>; stop that project first (<code>docker compose -p old_project down</code>) or disconnect them with <code>docker network disconnect</code>.</p>
+<p>To remove all networks not used by any container:</p>
+<pre><code class="language-bash">docker network prune
+</code></pre>
+<h2 id="fix-2-pick-a-free-subnet">Fix 2: pick a free subnet</h2>
+<p>Change your compose file or command to a range nothing else uses:</p>
+<pre><code class="language-bash">docker network create --subnet 10.50.0.0/24 mynet
+</code></pre>
+<pre><code class="language-yaml">networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 10.50.0.0/24
+</code></pre>
+<p>Then <code>docker compose down &amp;&amp; docker compose up -d</code>.</p>
+<h2 id="fix-3-dont-hard-code-a-subnet-at-all">Fix 3: don't hard-code a subnet at all</h2>
+<p>Unless something outside Docker needs a fixed range (firewall rules, a VPN), remove the <code>ipam</code> block. Docker then picks a free pool automatically and the conflict can't happen.</p>
+<h2 id="related-could-not-find-an-available-non-overlapping-ipv4-address-pool">Related: "could not find an available, non-overlapping IPv4 address pool"</h2>
+<pre><code class="language-text">could not find an available, non-overlapping IPv4 address pool among the defaults to assign to the network
+</code></pre>
+<p>This is the opposite case: you didn't set a subnet, and Docker ran out of its default pools (common after many Compose projects, each creating its own network). Fix by pruning unused networks:</p>
+<pre><code class="language-bash">docker network prune
+</code></pre>
+<p>or by giving the daemon more, smaller pools in <code>/etc/docker/daemon.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;default-address-pools&quot;: [
+    { &quot;base&quot;: &quot;10.200.0.0/16&quot;, &quot;size&quot;: 24 }
+  ]
+}
+</code></pre>
+<pre><code class="language-bash">sudo systemctl restart docker
+</code></pre>
+<p>That gives 256 networks of /24 each. Choose a <code>base</code> that doesn't clash with your LAN or VPN ranges, otherwise containers can't reach those hosts.</p>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-found-orphan-containers/">Found orphan containers for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up.</a></li><li><a href="/docker/docker-network-has-active-endpoints/">Error response from daemon: error while removing network: network has active endpoints</a></li><li><a href="/docker/docker-network-not-found/">Error response from daemon: network not found</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: insufficient permission for adding an object to repository database .git/objects — how to fix</title>
+<meta name="description" content="Git cannot write into `.git/objects` because some of those directories are owned by another user, almost always root after running `sudo git ...` or a root process (Docker, CI) in the repo.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-insufficient-permission-for-adding-an-object-to-repository-database/">
+<meta property="og:title" content="error: insufficient permission for adding an object to repository database .git/objects — how to fix"><meta property="og:description" content="Git cannot write into `.git/objects` because some of those directories are owned by another user, almost always root after running `sudo git ...` or a root process (Docker, CI) in the repo.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-insufficient-permission-for-adding-an-object-to-repository-database/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: insufficient permission for adding an object to repository database .git/objects \u2014 how to fix", "description": "Git cannot write into `.git/objects` because some of those directories are owned by another user, almost always root after running `sudo git ...` or a root process (Docker, CI) in the repo.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/git/git-insufficient-permission-for-adding-an-object-to-repository-database/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: insufficient permission for adding an object to repository database .git/objects", "item": "https://errorfix-hollis.github.io/git/git-insufficient-permission-for-adding-an-object-to-repository-database/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: insufficient permission for adding an object to repository database .git/objects — how to fix</h1>
+<pre class="err"><code>error: insufficient permission for adding an object to repository database .git/objects
+error: Error building trees
+fatal: failed to write object
+fatal: unpack-objects failed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Give the repository back to your user: <code>sudo chown -R "$(id -un)":"$(id -gn)" .git</code> from the repo root. Then stop running git with sudo. For shared repositories, use a common group with <code>git config core.sharedRepository group</code> and group-writable permissions.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every commit, <code>add</code>, <code>fetch</code> or <code>pull</code> writes object files into subdirectories of <code>.git/objects/</code> (like <code>.git/objects/3f/</code>). If one of those subdirectories was created by a different user, your user can't write into it and Git stops with this error.</p>
+<p>Find the files you don't own:</p>
+<pre><code class="language-bash">find .git ! -user &quot;$(id -un)&quot; | head
+ls -l .git/objects | head
+</code></pre>
+<p>If you see <code>root</code> in the owner column, that's the cause.</p>
+<h2 id="cause-1-you-ran-a-git-command-with-sudo">Cause 1: you ran a git command with sudo</h2>
+<p>A single <code>sudo git pull</code> or <code>sudo git commit</code> creates root-owned objects. Fix it from the top of the repository:</p>
+<pre><code class="language-bash">sudo chown -R &quot;$(id -un)&quot;:&quot;$(id -gn)&quot; .git
+</code></pre>
+<p>To also fix files in the working tree that root may have created:</p>
+<pre><code class="language-bash">sudo chown -R &quot;$(id -un)&quot;:&quot;$(id -gn)&quot; .
+</code></pre>
+<p>Then run git without sudo. If you needed sudo because the files are in a system directory (e.g. <code>/var/www</code>), own that directory or use a deploy user instead of root.</p>
+<h2 id="cause-2-a-container-or-ci-job-wrote-to-the-repo-as-root">Cause 2: a container or CI job wrote to the repo as root</h2>
+<p>Running <code>git</code> inside a Docker container with the repo bind-mounted (or a build step that does <code>git</code> operations as root) leaves root-owned objects on the host. Run the container as your user:</p>
+<pre><code class="language-bash">docker run --rm -u &quot;$(id -u):$(id -g)&quot; -v &quot;$PWD&quot;:/src -w /src alpine/git status
+</code></pre>
+<p>Then fix the existing files with the <code>chown</code> above.</p>
+<h2 id="cause-3-a-shared-repository-used-by-several-users">Cause 3: a shared repository used by several users</h2>
+<p>On a server where several accounts push to the same bare repository, each user creates directories with their own umask, so others can't write to them. Set it up as a group-shared repo:</p>
+<pre><code class="language-bash">cd /srv/git/project.git
+sudo chgrp -R developers .
+sudo chmod -R g+rwX .
+sudo find . -type d -exec chmod g+s {} +
+git config core.sharedRepository group
+</code></pre>
+<p><code>g+s</code> on directories makes new files inherit the group; <code>core.sharedRepository group</code> makes Git create group-writable files. Add every user to the <code>developers</code> group (<code>sudo usermod -aG developers alice</code>, then log in again).</p>
+<p>New repositories can be created shared from the start:</p>
+<pre><code class="language-bash">git init --bare --shared=group project.git
+</code></pre>
+<h2 id="cause-4-a-read-only-or-network-filesystem">Cause 4: a read-only or network filesystem</h2>
+<p>If ownership looks correct, check whether the filesystem is mounted read-only (<code>touch .git/test</code>), or if the repo is on a network share that maps all writes to another user. Moving the repository to a local disk is the most reliable fix.</p>
+<h2 id="after-fixing-permissions">After fixing permissions</h2>
+<p>Verify the repository is intact:</p>
+<pre><code class="language-bash">git fsck
+</code></pre>
+<p>If it reports missing or empty objects from the interrupted write, see <a href="/git/git-object-file-is-empty/">object file is empty</a>.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-dubious-ownership/">fatal: detected dubious ownership in repository</a></li><li><a href="/git/git-index-lock-file-exists/">fatal: Unable to create &#x27;.git/index.lock&#x27;: File exists.</a></li><li><a href="/git/git-object-file-is-empty/">error: object file .git/objects/xx/... is empty</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

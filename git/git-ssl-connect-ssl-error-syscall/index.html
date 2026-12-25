@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fatal: unable to access: LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443 — how to fix</title>
+<meta name="description" content="The TLS handshake with the Git server was cut off at the network level before it completed. Something between you and the server (a proxy setting, VPN, firewall, antivirus or flaky network) dropped the connection; it is rarely a problem with the repository.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-ssl-connect-ssl-error-syscall/">
+<meta property="og:title" content="fatal: unable to access: LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443 — how to fix"><meta property="og:description" content="The TLS handshake with the Git server was cut off at the network level before it completed. Something between you and the server (a proxy setting, VPN, firewall, antivirus or flaky network) dropped the connection; it is rarely a problem with the repository.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-ssl-connect-ssl-error-syscall/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "fatal: unable to access: LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443 \u2014 how to fix", "description": "The TLS handshake with the Git server was cut off at the network level before it completed. Something between you and the server (a proxy setting, VPN, firewall, antivirus or flaky network) dropped the connection; it is rarely a problem with the repository.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/git/git-ssl-connect-ssl-error-syscall/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "fatal: unable to access: LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443", "item": "https://errorfix-hollis.github.io/git/git-ssl-connect-ssl-error-syscall/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>fatal: unable to access: LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443 — how to fix</h1>
+<pre class="err"><code>fatal: unable to access &#x27;https://github.com/user/repo.git/&#x27;: LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443
+fatal: unable to access &#x27;https://github.com/user/repo.git/&#x27;: OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check for a stale proxy: <code>git config --global --get http.proxy</code> and <code>env | grep -i proxy</code>; remove it with <code>git config --global --unset http.proxy</code> (and <code>https.proxy</code>). Test with <code>curl -v https://github.com</code>. Turn VPN/antivirus web filtering off to test, or switch the remote to SSH: <code>git remote set-url origin git@github.com:user/repo.git</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>SSL_ERROR_SYSCALL</code> means the TLS library got an error from the operating system (usually "connection reset" or an unexpected EOF) while it was in the middle of the handshake. In other words, the TCP connection opened, but it was closed before HTTPS could be established. <code>LibreSSL</code> appears on macOS because Apple's system curl/git use it; Linux shows <code>OpenSSL</code>.</p>
+<p>First see whether it is Git-specific or affects everything:</p>
+<pre><code class="language-bash">curl -v https://github.com 2&gt;&amp;1 | tail -20
+GIT_CURL_VERBOSE=1 GIT_TRACE=1 git ls-remote https://github.com/user/repo.git
+</code></pre>
+<p>If curl fails the same way, the issue is your network path, not Git.</p>
+<h2 id="cause-1-a-proxy-configured-in-git-or-the-environment">Cause 1: a proxy configured in Git or the environment</h2>
+<p>An old corporate or local proxy setting is the most common culprit, especially after changing networks:</p>
+<pre><code class="language-bash">git config --global --get http.proxy
+git config --global --get https.proxy
+env | grep -i proxy
+</code></pre>
+<p>Remove what you no longer need:</p>
+<pre><code class="language-bash">git config --global --unset http.proxy
+git config --global --unset https.proxy
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+</code></pre>
+<p>Also check <code>~/.bash_profile</code>, <code>~/.zshrc</code> and repository-level config (<code>git config --show-origin --get-regexp proxy</code>).</p>
+<p>If you <strong>do</strong> need a proxy, make sure the scheme and port are right, e.g. <code>git config --global http.proxy http://proxy.corp:8080</code>. Pointing <code>http.proxy</code> at a local tool (VPN client, Clash, Charles) that isn't running produces this error.</p>
+<h2 id="cause-2-vpn-firewall-or-antivirus-interfering">Cause 2: VPN, firewall or antivirus interfering</h2>
+<p>Security software that inspects HTTPS, or a VPN with a broken route, can reset connections mid-handshake. Test by temporarily disconnecting the VPN or disabling web filtering, or try another network (e.g. a phone hotspot). If that works, add an exception for <code>github.com</code> (or your Git host) in that tool.</p>
+<h2 id="cause-3-unreliable-network-or-mtu-problems">Cause 3: unreliable network or MTU problems</h2>
+<p>Intermittent failures that succeed on retry point at the network. Large handshakes can fail on links with a bad MTU (some VPNs and PPPoE connections). Retrying, switching networks, or lowering the VPN interface MTU helps. For large clones, the related errors are <a href="/git/git-rpc-failed-curl-92-early-eof/">RPC failed; curl 92</a> and <a href="/git/git-openssl-ssl-read-connection-was-reset-errno-10054/">connection was reset</a>.</p>
+<h2 id="fix-use-ssh-instead-of-https">Fix: use SSH instead of HTTPS</h2>
+<p>SSH avoids the HTTPS proxy path entirely:</p>
+<pre><code class="language-bash">git remote set-url origin git@github.com:user/repo.git
+ssh -T git@github.com
+</code></pre>
+<p>If port 22 is blocked on your network, GitHub accepts SSH on port 443 via <code>ssh.github.com</code>. Add to <code>~/.ssh/config</code>:</p>
+<pre><code>Host github.com
+  Hostname ssh.github.com
+  Port 443
+  User git
+</code></pre>
+<h2 id="cause-4-the-server-or-host-itself">Cause 4: the server or host itself</h2>
+<p>Check the host's status page (for GitHub, githubstatus.com). For self-hosted GitLab/Gitea behind a load balancer, an HTTPS listener that is misconfigured or overloaded can drop handshakes; test with <code>openssl s_client -connect git.example.com:443 -servername git.example.com</code>.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-could-not-resolve-proxy/">fatal: unable to access &#x27;...&#x27;: Could not resolve proxy: proxy.example.com</a></li><li><a href="/git/git-failed-to-connect-to-github-com-port-443/">fatal: unable to access &#x27;https://github.com/...&#x27;: Failed to connect to github.com port 443</a></li><li><a href="/git/git-openssl-ssl-read-connection-was-reset-errno-10054/">OpenSSL SSL_read: Connection was reset, errno 10054</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

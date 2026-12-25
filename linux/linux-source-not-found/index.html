@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>source: not found (Linux) — how to fix</title>
+<meta name="description" content="The script is being run by /bin/sh, which on Debian and Ubuntu is dash. `source` is a bash builtin; POSIX sh only has the `.` command.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-source-not-found/">
+<meta property="og:title" content="source: not found (Linux) — how to fix"><meta property="og:description" content="The script is being run by /bin/sh, which on Debian and Ubuntu is dash. `source` is a bash builtin; POSIX sh only has the `.` command.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-source-not-found/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "source: not found (Linux) \u2014 how to fix", "description": "The script is being run by /bin/sh, which on Debian and Ubuntu is dash. `source` is a bash builtin; POSIX sh only has the `.` command.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/linux/linux-source-not-found/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "source: not found", "item": "https://errorfix-hollis.github.io/linux/linux-source-not-found/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>source: not found (Linux) — how to fix</h1>
+<pre class="err"><code>/bin/sh: 1: source: not found
+sh: 1: source: not found
+./deploy.sh: 3: source: not found
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Use the POSIX form <code>. ./venv/bin/activate</code> instead of <code>source ./venv/bin/activate</code>, or run the script with bash: <code>bash script.sh</code> / shebang <code>#!/usr/bin/env bash</code>. In a Dockerfile add <code>SHELL ["/bin/bash", "-c"]</code>; in a Makefile set <code>SHELL := /bin/bash</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>source file</code> reads and runs <code>file</code> in the current shell. It's built into bash and zsh, but not part of POSIX <code>sh</code>. On Debian, Ubuntu and many Docker images, <code>/bin/sh</code> is <strong>dash</strong>, a minimal POSIX shell, so it looks for an external program called <code>source</code>, finds none, and prints <code>source: not found</code>.</p>
+<p>The portable equivalent is a single dot:</p>
+<pre><code class="language-sh">. ./config.env
+. venv/bin/activate
+</code></pre>
+<p>Check which shell <code>sh</code> is:</p>
+<pre><code class="language-bash">ls -l /bin/sh      # e.g. /bin/sh -&gt; dash
+</code></pre>
+<h2 id="cause-1-running-the-script-with-sh">Cause 1: running the script with <code>sh</code></h2>
+<p><code>sh script.sh</code> ignores the shebang and runs the file with dash. Either run it with bash, or make it executable and run it directly so the shebang is used:</p>
+<pre><code class="language-bash">bash deploy.sh
+# or
+chmod +x deploy.sh
+./deploy.sh
+</code></pre>
+<p>with this as the first line of the script:</p>
+<pre><code class="language-bash">#!/usr/bin/env bash
+</code></pre>
+<p>If the shebang is already <code>#!/bin/bash</code> and you still get the error, check that it's really the first line (no blank line or BOM before it) and that the file doesn't have Windows line endings.</p>
+<h2 id="cause-2-dockerfile-run-source">Cause 2: Dockerfile <code>RUN source ...</code></h2>
+<p><code>RUN</code> uses <code>/bin/sh -c</code> by default:</p>
+<pre><code class="language-dockerfile">RUN source /opt/venv/bin/activate &amp;&amp; pip install -r requirements.txt   # fails on Debian/Ubuntu images
+</code></pre>
+<p>Options:</p>
+<pre><code class="language-dockerfile"># use the POSIX dot
+RUN . /opt/venv/bin/activate &amp;&amp; pip install -r requirements.txt
+
+# or switch the shell for following RUN lines
+SHELL [&quot;/bin/bash&quot;, &quot;-c&quot;]
+RUN source /opt/venv/bin/activate &amp;&amp; pip install -r requirements.txt
+</code></pre>
+<p>For virtualenvs in images, it's simpler to put the venv on <code>PATH</code> instead of activating it:</p>
+<pre><code class="language-dockerfile">ENV PATH=&quot;/opt/venv/bin:$PATH&quot;
+RUN pip install -r requirements.txt
+</code></pre>
+<p>Also remember that each <code>RUN</code> is a new shell: anything you source in one <code>RUN</code> line is gone in the next.</p>
+<h2 id="cause-3-makefile-recipes">Cause 3: Makefile recipes</h2>
+<p>Make runs recipe lines with <code>/bin/sh</code>. Set the shell at the top of the Makefile:</p>
+<pre><code class="language-make">SHELL := /bin/bash
+
+test:
+    source venv/bin/activate &amp;&amp; pytest
+</code></pre>
+<p>or use <code>. venv/bin/activate</code> in the recipe.</p>
+<h2 id="cause-4-cron-jobs-and-other-tools">Cause 4: cron jobs and other tools</h2>
+<p>cron runs commands with <code>/bin/sh</code> unless <code>SHELL=/bin/bash</code> is set at the top of the crontab. The same applies to <code>subprocess.run(..., shell=True)</code> in Python, <code>child_process.exec</code> in Node, and CI <code>script:</code> steps on some runners. Use <code>.</code>, or invoke <code>bash -c '...'</code> explicitly.</p>
+<h2 id="note-sourcing-doesnt-work-from-a-child-script">Note: sourcing doesn't work from a child script</h2>
+<p>Even with bash, <code>./activate.sh</code> runs in a <em>new</em> process; environment changes vanish when it exits. To affect your current shell you must source the file (<code>. ./activate.sh</code>) from that shell.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-bad-interpreter-no-such-file/">/bin/bash^M: bad interpreter: No such file or directory</a></li><li><a href="/linux/linux-command-not-found/">command not found</a></li><li><a href="/linux/linux-syntax-error-near-unexpected-token/">bash: syntax error near unexpected token</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

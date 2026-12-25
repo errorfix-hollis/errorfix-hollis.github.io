@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>npm ERR! code EJSONPARSE — how to fix</title>
+<meta name="description" content="npm couldn&#x27;t parse a JSON file it needs, usually package.json (sometimes package-lock.json). It must be strict JSON: no trailing commas, no comments, double quotes only, and no leftover git merge-conflict markers.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-err-code-ejsonparse/">
+<meta property="og:title" content="npm ERR! code EJSONPARSE — how to fix"><meta property="og:description" content="npm couldn&#x27;t parse a JSON file it needs, usually package.json (sometimes package-lock.json). It must be strict JSON: no trailing commas, no comments, double quotes only, and no leftover git merge-conflict markers.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-err-code-ejsonparse/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "npm ERR! code EJSONPARSE \u2014 how to fix", "description": "npm couldn't parse a JSON file it needs, usually package.json (sometimes package-lock.json). It must be strict JSON: no trailing commas, no comments, double quotes only, and no leftover git merge-conflict markers.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/npm/npm-err-code-ejsonparse/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "npm ERR! code EJSONPARSE", "item": "https://errorfix-hollis.github.io/npm/npm-err-code-ejsonparse/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>npm ERR! code EJSONPARSE — how to fix</h1>
+<pre class="err"><code>npm ERR! code EJSONPARSE
+npm ERR! path /home/me/app/package.json
+npm ERR! JSON.parse Unexpected token &quot;}&quot; (0x7D) in JSON at position 412 while parsing near &quot;...\&quot;^5.3.0\&quot;,\n  },\n  \&quot;devDepend...&quot;
+npm ERR! JSON.parse Failed to parse JSON data.
+npm ERR! JSON.parse Note: package.json must be actual JSON, not just JavaScript.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Open the file at the <code>path</code> npm prints and fix the syntax near the reported position: remove trailing commas and comments, use double quotes, remove <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>/<code>=======</code>/<code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code> lines. Validate with <code>node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"</code>. For a broken package-lock.json, fix package.json first, then delete the lockfile and run <code>npm install</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>package.json</code> is parsed with <code>JSON.parse</code>, which accepts only strict JSON. The <code>path</code> line tells you which file failed, and the <code>JSON.parse</code> line gives the character position and a snippet of the text around it. (Newer npm versions print <code>npm error</code> instead of <code>npm ERR!</code>; the fix is the same.)</p>
+<p>Get a precise error with line context:</p>
+<pre><code class="language-bash">node -e &quot;JSON.parse(require('fs').readFileSync('package.json','utf8'))&quot;
+</code></pre>
+<p>Or paste the file into the <a href="/tools/json-formatter/">JSON formatter</a>, which highlights where parsing stops.</p>
+<h2 id="cause-1-trailing-comma">Cause 1: trailing comma</h2>
+<p>The most common cause, especially after deleting the last dependency:</p>
+<pre><code class="language-json">&quot;dependencies&quot;: {
+  &quot;express&quot;: &quot;^4.19.2&quot;,
+  &quot;dotenv&quot;: &quot;^16.4.5&quot;,
+}
+</code></pre>
+<p>Remove the comma after the last entry in every object and array.</p>
+<h2 id="cause-2-comments-or-javascript-syntax">Cause 2: comments or JavaScript syntax</h2>
+<p>JSON has no comments, single quotes, or unquoted keys:</p>
+<pre><code class="language-json">{
+  // build scripts         &lt;- not allowed
+  'name': 'app',          &lt;- single quotes not allowed
+  scripts: {}             &lt;- key must be quoted
+}
+</code></pre>
+<p>Use <code>"name": "app"</code> and <code>"scripts": {}</code>. To document things, use a field like <code>"//": "note"</code>, which npm ignores.</p>
+<h2 id="cause-3-git-merge-conflict-markers">Cause 3: git merge-conflict markers</h2>
+<p>After a merge or rebase, <code>package.json</code> or <code>package-lock.json</code> can contain:</p>
+<pre><code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD
+    &quot;react&quot;: &quot;^18.2.0&quot;,
+=======
+    &quot;react&quot;: &quot;^18.3.1&quot;,
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; feature
+</code></pre>
+<p>Find them:</p>
+<pre><code class="language-bash">grep -n '^&lt;&lt;&lt;&lt;&lt;&lt;&lt;\|^=======\|^&gt;&gt;&gt;&gt;&gt;&gt;&gt;' package.json package-lock.json
+</code></pre>
+<p>Resolve <code>package.json</code> by hand (keep the version you want, remove the marker lines). For the lockfile, don't hand-edit; regenerate it from the fixed <code>package.json</code>:</p>
+<pre><code class="language-bash">rm package-lock.json
+npm install
+git add package.json package-lock.json
+</code></pre>
+<p>Deleting the lockfile can move other dependencies to newer versions within their ranges, so review the diff and run your tests.</p>
+<h2 id="cause-4-an-empty-or-truncated-file">Cause 4: an empty or truncated file</h2>
+<p>An editor crash, a failed script that wrote the file, or a disk that filled up can leave a 0-byte or cut-off <code>package.json</code> (<code>Unexpected end of JSON input</code>). Restore it from git:</p>
+<pre><code class="language-bash">git checkout -- package.json
+</code></pre>
+<h2 id="cause-5-the-error-is-in-a-dependencys-packagejson">Cause 5: the error is in a dependency's package.json</h2>
+<p>If <code>path</code> points inside <code>node_modules</code>, the installed copy is corrupt (interrupted install). Reinstall:</p>
+<pre><code class="language-bash">rm -rf node_modules
+npm install
+</code></pre>
+<p>If it persists, run <code>npm cache verify</code> and try again.</p>
+<h2 id="cause-6-wrong-encoding">Cause 6: wrong encoding</h2>
+<p>Files saved as UTF-16 (some Windows tools, PowerShell 5 redirection like <code>echo {} &gt; package.json</code>) aren't valid UTF-8 JSON. Re-save the file as UTF-8 in your editor. You can check the encoding with <code>file package.json</code>.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-unexpected-token-in-json/">SyntaxError: Unexpected token &#x27;&lt;&#x27;, &quot;&lt;!DOCTYPE &quot;... is not valid JSON</a></li><li><a href="/npm/npm-ci-can-only-install-packages-when-package-json-and-package-lock-json-are-in-sync/">`npm ci` can only install packages when your package.json and package-lock.json or npm-shrinkwrap.json are in sync</a></li><li><a href="/npm/npm-enoent-package-json/">npm ERR! enoent Could not read package.json</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Authentication refused: bad ownership or modes for directory /home/user/.ssh — how to fix</title>
+<meta name="description" content="sshd ignored the user&#x27;s authorized_keys because the home directory, ~/.ssh or authorized_keys is writable by other users or owned by someone else. The client just sees `Permission denied (publickey)`; this line is only in the server&#x27;s log.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-authentication-refused-bad-ownership-or-modes/">
+<meta property="og:title" content="Authentication refused: bad ownership or modes for directory /home/user/.ssh — how to fix"><meta property="og:description" content="sshd ignored the user&#x27;s authorized_keys because the home directory, ~/.ssh or authorized_keys is writable by other users or owned by someone else. The client just sees `Permission denied (publickey)`; this line is only in the server&#x27;s log.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-authentication-refused-bad-ownership-or-modes/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Authentication refused: bad ownership or modes for directory /home/user/.ssh \u2014 how to fix", "description": "sshd ignored the user's authorized_keys because the home directory, ~/.ssh or authorized_keys is writable by other users or owned by someone else. The client just sees `Permission denied (publickey)`; this line is only in the server's log.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/ssh/ssh-authentication-refused-bad-ownership-or-modes/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "Authentication refused: bad ownership or modes for directory /home/user/.ssh", "item": "https://errorfix-hollis.github.io/ssh/ssh-authentication-refused-bad-ownership-or-modes/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>Authentication refused: bad ownership or modes for directory /home/user/.ssh — how to fix</h1>
+<pre class="err"><code>sshd[1234]: Authentication refused: bad ownership or modes for directory /home/deploy
+sshd[1234]: Authentication refused: bad ownership or modes for directory /home/deploy/.ssh
+sshd[1234]: Authentication refused: bad ownership or modes for file /home/deploy/.ssh/authorized_keys
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On the server, as root: <code>chown -R deploy:deploy /home/deploy/.ssh</code>, <code>chmod go-w /home/deploy</code>, <code>chmod 700 /home/deploy/.ssh</code>, <code>chmod 600 /home/deploy/.ssh/authorized_keys</code>. Then retry. Don't disable <code>StrictModes</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>With <code>StrictModes yes</code> (the default), sshd checks that nobody except the user (and root) can modify the files that decide who may log in. If another user could write to <code>~/.ssh/authorized_keys</code>, or to any directory above it, they could add their own key. So sshd refuses key authentication and logs which path failed the check.</p>
+<p>From the client side it looks like a plain <a href="/ssh/ssh-permission-denied-publickey/">Permission denied (publickey)</a>. You only see the reason in the server log:</p>
+<pre><code class="language-bash"># Debian / Ubuntu
+sudo journalctl -u ssh -n 50
+sudo tail -n 50 /var/log/auth.log
+# RHEL / Fedora
+sudo journalctl -u sshd -n 50
+sudo tail -n 50 /var/log/secure
+</code></pre>
+<p>The message names the exact path: <code>/home/deploy</code> (the home directory), <code>.ssh</code>, or <code>authorized_keys</code>.</p>
+<h2 id="fix-correct-ownership-and-permissions">Fix: correct ownership and permissions</h2>
+<p>Run on the server as root or with sudo (replace <code>deploy</code>):</p>
+<pre><code class="language-bash">sudo chown deploy:deploy /home/deploy
+sudo chmod go-w /home/deploy
+sudo chown -R deploy:deploy /home/deploy/.ssh
+sudo chmod 700 /home/deploy/.ssh
+sudo chmod 600 /home/deploy/.ssh/authorized_keys
+</code></pre>
+<p>Check the result:</p>
+<pre><code class="language-bash">ls -ld /home/deploy /home/deploy/.ssh
+ls -l /home/deploy/.ssh/authorized_keys
+# drwxr-xr-x deploy deploy /home/deploy        (755 or 750/700 is fine)
+# drwx------ deploy deploy /home/deploy/.ssh
+# -rw------- deploy deploy authorized_keys
+</code></pre>
+<p>The key point is that the home directory must not be group- or world-writable (<code>775</code> or <code>777</code> fails). Unsure what an octal mode means? Use the <a href="/tools/chmod-calculator/">chmod calculator</a>.</p>
+<h2 id="how-it-usually-happens">How it usually happens</h2>
+<ul>
+<li><strong>Created as root.</strong> <code>mkdir ~/.ssh</code> and <code>echo key &gt;&gt; ~/.ssh/authorized_keys</code> run via <code>sudo</code> for another user leaves them owned by root. Fix ownership with <code>chown</code> as above, or use <code>ssh-copy-id</code>, which sets permissions correctly.</li>
+<li><strong><code>chmod -R 777</code> or <code>775</code> on the home directory</strong>, often to fix a web server or shared folder problem. Put shared files elsewhere and set the home back to <code>755</code> or tighter.</li>
+<li><strong>Home on a shared/mounted filesystem</strong> (NFS, some Windows-mounted drives) where permissions can't be set as expected.</li>
+<li><strong>Restored from a backup or copied</strong> with <code>cp -r</code> / <code>rsync</code> without preserving owners.</li>
+</ul>
+<h2 id="selinux-rhel-fedora-centos">SELinux (RHEL, Fedora, CentOS)</h2>
+<p>If the permissions are right but keys still don't work, and the log doesn't show this message, check SELinux labels; a <code>.ssh</code> directory created in an unusual way can have the wrong context:</p>
+<pre><code class="language-bash">ls -Z ~/.ssh
+sudo restorecon -Rv /home/deploy/.ssh
+</code></pre>
+<h2 id="dont-disable-strictmodes">Don't disable StrictModes</h2>
+<p>Setting <code>StrictModes no</code> in <code>sshd_config</code> makes the error go away, but it means any user who can write to that home directory can grant themselves SSH access as that account. Fix the permissions instead.</p>
+<h2 id="client-side-permission-errors">Client-side permission errors</h2>
+<p>Problems with permissions on <em>your</em> machine produce different messages: <a href="/ssh/ssh-unprotected-private-key-file/">UNPROTECTED PRIVATE KEY FILE</a> for the key, and <a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a> for the config file.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li><li><a href="/ssh/ssh-permission-denied-publickey/">Permission denied (publickey)</a></li><li><a href="/ssh/ssh-unprotected-private-key-file/">WARNING: UNPROTECTED PRIVATE KEY FILE!</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-channel-open-failed-administratively-prohibited/">channel 0: open failed: administratively prohibited: open failed</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

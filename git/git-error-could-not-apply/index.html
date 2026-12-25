@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: could not apply ... (git rebase / cherry-pick conflict) — how to fix</title>
+<meta name="description" content="A commit being replayed by git rebase, cherry-pick or revert conflicts with the code it is applied onto, so Git paused. Here is how to resolve and continue, skip the commit, or abort safely.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-error-could-not-apply/">
+<meta property="og:title" content="error: could not apply ... (git rebase / cherry-pick conflict) — how to fix"><meta property="og:description" content="A commit being replayed by git rebase, cherry-pick or revert conflicts with the code it is applied onto, so Git paused. Here is how to resolve and continue, skip the commit, or abort safely.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-error-could-not-apply/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: could not apply ... (git rebase / cherry-pick conflict) \u2014 how to fix", "description": "A commit being replayed by git rebase, cherry-pick or revert conflicts with the code it is applied onto, so Git paused. Here is how to resolve and continue, skip the commit, or abort safely.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/git/git-error-could-not-apply/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: could not apply ... (git rebase / cherry-pick conflict)", "item": "https://errorfix-hollis.github.io/git/git-error-could-not-apply/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: could not apply ... (git rebase / cherry-pick conflict) — how to fix</h1>
+<pre class="err"><code>Auto-merging src/app.js
+CONFLICT (content): Merge conflict in src/app.js
+error: could not apply 1a2b3c4... Add login form
+hint: Resolve all conflicts manually, mark them as resolved with
+hint: &quot;git add/rm &lt;conflicted_files&gt;&quot;, then run &quot;git rebase --continue&quot;.
+hint: You can instead skip this commit: run &quot;git rebase --skip&quot;.
+hint: To abort and get back to the state before &quot;git rebase&quot;, run &quot;git rebase --abort&quot;.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>git status</code> to see conflicted files, edit them to remove the <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>/<code>=======</code>/<code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code> markers, then <code>git add &lt;file&gt;</code> and <code>git rebase --continue</code> (or <code>git cherry-pick --continue</code>). To drop that commit use <code>git rebase --skip</code>; to undo the whole operation use <code>git rebase --abort</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>git rebase</code>, <code>git cherry-pick</code>, <code>git revert</code> and <code>git pull --rebase</code> work by re-applying commits one at a time. The commit named in the message (<code>1a2b3c4... Add login form</code>) changes lines that are also different on the branch it is being applied onto, and Git cannot decide which version to keep. It stops in the middle of the operation and waits for you.</p>
+<p>While paused you are on a detached HEAD, and <code>git status</code> says <code>interactive rebase in progress</code> or <code>You are currently cherry-picking</code>. Nothing is lost: the original commits still exist and <code>--abort</code> brings everything back.</p>
+<h2 id="fix-1-resolve-and-continue">Fix 1: resolve and continue</h2>
+<pre><code class="language-bash">git status                      # lists &quot;both modified&quot; files
+</code></pre>
+<p>Open each conflicted file. Git marks the clash:</p>
+<pre><code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD
+const timeout = 5000;
+=======
+const timeout = 10000;
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; 1a2b3c4 (Add login form)
+</code></pre>
+<p>During a <strong>rebase</strong>, <code>HEAD</code> is the branch you are rebasing <em>onto</em> (upstream), and the lower part is <em>your</em> commit being replayed. This is the reverse of a normal merge, which confuses many people.</p>
+<p>Edit the file to the final content, remove all markers, then:</p>
+<pre><code class="language-bash">git add src/app.js
+git rebase --continue           # or: git cherry-pick --continue / git revert --continue
+</code></pre>
+<p>Git may stop again on a later commit; repeat until it finishes. To use a visual tool: <code>git mergetool</code>.</p>
+<p>Check for leftover markers before continuing:</p>
+<pre><code class="language-bash">git diff --check
+</code></pre>
+<h2 id="fix-2-take-one-side-for-a-whole-file">Fix 2: take one side for a whole file</h2>
+<pre><code class="language-bash">git checkout --ours   src/app.js   # during rebase: the upstream version
+git checkout --theirs src/app.js   # during rebase: your commit's version
+git add src/app.js
+</code></pre>
+<p>Again, in a rebase <code>--ours</code> and <code>--theirs</code> are swapped compared to a merge.</p>
+<h2 id="fix-3-skip-the-commit">Fix 3: skip the commit</h2>
+<p>If the commit is no longer needed (for example its change is already upstream):</p>
+<pre><code class="language-bash">git rebase --skip
+</code></pre>
+<p>The commit is left out of the rewritten branch. For cherry-pick: <code>git cherry-pick --skip</code>.</p>
+<h2 id="fix-4-abort-and-go-back">Fix 4: abort and go back</h2>
+<pre><code class="language-bash">git rebase --abort              # or: git cherry-pick --abort
+</code></pre>
+<p>Your branch returns to exactly where it was before. If you already finished a rebase and regret it, find the old tip in the reflog:</p>
+<pre><code class="language-bash">git reflog
+git reset --hard HEAD@{5}       # the entry before &quot;rebase (start)&quot;
+</code></pre>
+<p><code>reset --hard</code> discards uncommitted changes, so commit or stash first.</p>
+<h2 id="could-not-apply-with-no-conflicts-listed">"could not apply" with no conflicts listed</h2>
+<p>Sometimes no file is "both modified":</p>
+<ul>
+<li><strong>Empty commit after resolution</strong>: Git says the commit is now empty. Run <code>git rebase --skip</code>, or <code>git commit --allow-empty</code> to keep it.</li>
+<li><strong>An <code>exec</code> line failed</strong> in an interactive rebase: fix the problem, then <code>git rebase --continue</code>.</li>
+<li><strong>Untracked files would be overwritten</strong>: move or delete them, then continue.</li>
+</ul>
+<h2 id="avoid-repeating-the-same-resolution">Avoid repeating the same resolution</h2>
+<p>When you rebase the same branch often, let Git remember resolutions:</p>
+<pre><code class="language-bash">git config --global rerere.enabled true
+</code></pre>
+<p>Rebasing smaller, frequent changes onto <code>main</code> (<code>git pull --rebase</code> daily) also keeps conflicts small.</p>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-cannot-pull-with-rebase-unstaged-changes/">error: cannot pull with rebase: You have unstaged changes.</a></li><li><a href="/git/git-merge-conflict/">CONFLICT (content): Merge conflict in</a></li><li><a href="/git/git-you-are-not-currently-on-a-branch/">fatal: You are not currently on a branch.</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

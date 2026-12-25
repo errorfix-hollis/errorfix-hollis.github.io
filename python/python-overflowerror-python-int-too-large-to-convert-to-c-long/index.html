@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OverflowError: Python int too large to convert to C long — how to fix</title>
+<meta name="description" content="A Python integer was passed to C code (the csv module, NumPy, pandas, ctypes) that stores it in a fixed-size C integer, and the value doesn&#x27;t fit. On Windows a C long is only 32 bits, so this appears there much more often.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-overflowerror-python-int-too-large-to-convert-to-c-long/">
+<meta property="og:title" content="OverflowError: Python int too large to convert to C long — how to fix"><meta property="og:description" content="A Python integer was passed to C code (the csv module, NumPy, pandas, ctypes) that stores it in a fixed-size C integer, and the value doesn&#x27;t fit. On Windows a C long is only 32 bits, so this appears there much more often.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-overflowerror-python-int-too-large-to-convert-to-c-long/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "OverflowError: Python int too large to convert to C long \u2014 how to fix", "description": "A Python integer was passed to C code (the csv module, NumPy, pandas, ctypes) that stores it in a fixed-size C integer, and the value doesn't fit. On Windows a C long is only 32 bits, so this appears there much more often.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/python/python-overflowerror-python-int-too-large-to-convert-to-c-long/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "OverflowError: Python int too large to convert to C long", "item": "https://errorfix-hollis.github.io/python/python-overflowerror-python-int-too-large-to-convert-to-c-long/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>OverflowError: Python int too large to convert to C long — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;read.py&quot;, line 3, in &lt;module&gt;
+    csv.field_size_limit(sys.maxsize)
+OverflowError: Python int too large to convert to C long
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> For <code>csv.field_size_limit(sys.maxsize)</code> on Windows use <code>csv.field_size_limit(2**31 - 1)</code>. For NumPy/pandas, use a wider dtype (<code>dtype=np.int64</code>, <code>np.uint64</code>), <code>float</code>, or <code>dtype=object</code> for arbitrarily large ints; read big ID columns as strings (<code>dtype={"id": str}</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Python's <code>int</code> has no size limit, but C integers do. When a library hands your number to C code that expects a <code>long</code>, the value must fit:</p>
+<ul>
+<li>64-bit Linux and macOS: C <code>long</code> is 64 bits (max <code>9223372036854775807</code>)</li>
+<li>Windows (even 64-bit): C <code>long</code> is 32 bits (max <code>2147483647</code>)</li>
+</ul>
+<p>So code that works on Linux can raise this on Windows with the same values.</p>
+<h2 id="cause-1-csvfield_size_limitsysmaxsize-on-windows">Cause 1: csv.field_size_limit(sys.maxsize) on Windows</h2>
+<p>A popular snippet for "field larger than field limit" errors:</p>
+<pre><code class="language-python">import csv, sys
+csv.field_size_limit(sys.maxsize)   # OverflowError on Windows
+</code></pre>
+<p><code>sys.maxsize</code> is 2**63 - 1 on 64-bit Windows, which doesn't fit a 32-bit long. Use the 32-bit maximum, which is plenty for any real field:</p>
+<pre><code class="language-python">csv.field_size_limit(2**31 - 1)
+</code></pre>
+<p>Or, portable:</p>
+<pre><code class="language-python">max_int = sys.maxsize
+while True:
+    try:
+        csv.field_size_limit(max_int)
+        break
+    except OverflowError:
+        max_int //= 10
+</code></pre>
+<h2 id="cause-2-numpy-array-with-a-value-outside-its-dtype">Cause 2: NumPy array with a value outside its dtype</h2>
+<pre><code class="language-python">import numpy as np
+np.array([2**63], dtype=np.int64)   # OverflowError
+</code></pre>
+<p>NumPy integer dtypes are fixed-size. Pick one that fits:</p>
+<pre><code class="language-python">np.array([2**63], dtype=np.uint64)   # unsigned, up to 2**64 - 1
+np.array([2**70], dtype=float)       # approximate
+np.array([2**70], dtype=object)      # exact Python ints, slower
+</code></pre>
+<p>The exact message differs between NumPy versions (newer ones say <code>Python integer ... out of bounds for int64</code>), but the cause is the same.</p>
+<p>On Windows with NumPy 1.x, the default integer type is 32-bit, so <code>np.array([3_000_000_000])</code> style code or <code>dtype=int</code> can overflow far sooner. Specify <code>dtype=np.int64</code> explicitly, or upgrade to NumPy 2, where the default integer is 64-bit on Windows too.</p>
+<h2 id="cause-3-pandas-columns-with-huge-ids">Cause 3: pandas columns with huge IDs</h2>
+<p>Very large numeric identifiers (some Twitter/Discord IDs, hashes, account numbers) can overflow when pandas converts them, for example in <code>astype(int)</code> or when building an <code>Int64</code> column. IDs aren't for arithmetic, so read them as strings:</p>
+<pre><code class="language-python">df = pd.read_csv(&quot;data.csv&quot;, dtype={&quot;id&quot;: str})
+</code></pre>
+<h2 id="cause-4-ctypes-struct-and-c-extensions">Cause 4: ctypes, struct and C extensions</h2>
+<p>Passing a big Python int to a C function declared with <code>c_long</code>, or packing it with <code>struct.pack("l", ...)</code>, has the same limits. Use a wider type (<code>c_longlong</code>, <code>c_uint64</code>, format <code>"q"</code>/<code>"Q"</code>) that matches what the C side expects.</p>
+<h2 id="cause-5-timestamps-and-sizes-from-bad-data">Cause 5: timestamps and sizes from bad data</h2>
+<p>Values like <code>datetime.fromtimestamp(1e20)</code> or <code>range()</code>/<code>seek()</code> with a corrupt huge number can also hit C limits (sometimes with a slightly different message). Validate the input: often the "number" is milliseconds treated as seconds, or a parse error. To check a timestamp quickly, use the <a href="/tools/unix-timestamp-converter/">Unix timestamp converter</a>.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-typeerror-float-object-cannot-be-interpreted-as-an-integer/">TypeError: &#x27;float&#x27; object cannot be interpreted as an integer</a></li><li><a href="/python/python-valueerror-could-not-convert-string-to-float/">ValueError: could not convert string to float</a></li><li><a href="/python/python-valueerror-invalid-literal-for-int-with-base-10/">ValueError: invalid literal for int() with base 10</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

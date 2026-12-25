@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pg_dump: error: aborting because of server version mismatch (PostgreSQL) — how to fix</title>
+<meta name="description" content="Your `pg_dump` binary is older than the PostgreSQL server you are dumping. pg_dump refuses to dump servers with a newer major version, because it can&#x27;t know about their newer catalog features.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-pg-dump-server-version-mismatch/">
+<meta property="og:title" content="pg_dump: error: aborting because of server version mismatch (PostgreSQL) — how to fix"><meta property="og:description" content="Your `pg_dump` binary is older than the PostgreSQL server you are dumping. pg_dump refuses to dump servers with a newer major version, because it can&#x27;t know about their newer catalog features.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-pg-dump-server-version-mismatch/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "pg_dump: error: aborting because of server version mismatch (PostgreSQL) \u2014 how to fix", "description": "Your `pg_dump` binary is older than the PostgreSQL server you are dumping. pg_dump refuses to dump servers with a newer major version, because it can't know about their newer catalog features.", "dateModified": "2026-12-21", "url": "https://errorfix-hollis.github.io/database/db-postgres-pg-dump-server-version-mismatch/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "pg_dump: error: aborting because of server version mismatch", "item": "https://errorfix-hollis.github.io/database/db-postgres-pg-dump-server-version-mismatch/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>pg_dump: error: aborting because of server version mismatch (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>pg_dump: error: aborting because of server version mismatch
+pg_dump: detail: server version: 16.2; pg_dump version: 14.11
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run a <code>pg_dump</code> whose major version is the same as or newer than the server's. Ubuntu/Debian: add the PGDG apt repo and <code>sudo apt install postgresql-client-16</code>, then call <code>/usr/lib/postgresql/16/bin/pg_dump</code>. macOS: <code>brew install postgresql@16</code>. Or use Docker: <code>docker run --rm postgres:16 pg_dump "postgresql://user:pass@host/db" &gt; db.sql</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>pg_dump</code> can dump servers of its own major version and older ones, but not newer ones. The usual trigger: your laptop or CI image has the distro's default client (say 14), while the database (RDS, Supabase, Neon, a Docker container) runs 15, 16 or 17. Only the major version matters; minor differences such as 16.1 vs 16.4 are fine.</p>
+<p>Check both sides:</p>
+<pre><code class="language-bash">pg_dump --version
+psql &quot;postgresql://user@host/db&quot; -c &quot;SHOW server_version;&quot;
+which -a pg_dump          # there may be several installed
+</code></pre>
+<h2 id="fix-1-install-a-newer-client-on-debianubuntu">Fix 1: install a newer client on Debian/Ubuntu</h2>
+<p>The distro repositories ship one major version. The PostgreSQL project's own apt repository (PGDG) has all supported versions. Set it up with the helper script from the <code>postgresql-common</code> package:</p>
+<pre><code class="language-bash">sudo apt install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt install -y postgresql-client-16
+</code></pre>
+<p>Debian/Ubuntu installs each version side by side under <code>/usr/lib/postgresql/&lt;version&gt;/bin/</code>. The <code>pg_dump</code> on your PATH is a wrapper that picks a version; to be sure, call the right binary directly:</p>
+<pre><code class="language-bash">/usr/lib/postgresql/16/bin/pg_dump -h host -U user -d db -Fc -f db.dump
+</code></pre>
+<h2 id="fix-2-macos-with-homebrew">Fix 2: macOS with Homebrew</h2>
+<pre><code class="language-bash">brew install postgresql@16
+echo 'export PATH=&quot;$(brew --prefix postgresql@16)/bin:$PATH&quot;' &gt;&gt; ~/.zshrc
+exec zsh
+pg_dump --version
+</code></pre>
+<p>Versioned formulae are keg-only, so the PATH line is required. If you use Postgres.app, its bundled binaries match the app's version; use the binaries from the version you need.</p>
+<h2 id="fix-3-run-pg_dump-from-docker-no-install">Fix 3: run pg_dump from Docker (no install)</h2>
+<p>The official image contains matching client tools:</p>
+<pre><code class="language-bash">docker run --rm postgres:16 \
+  pg_dump &quot;postgresql://user:password@db.example.com:5432/mydb&quot; &gt; mydb.sql
+</code></pre>
+<p>For a database on your own machine, use <code>--network host</code> (Linux) or <code>host.docker.internal</code> as host (Docker Desktop). For custom-format dumps, mount a directory: <code>-v "$PWD":/backup</code> and add <code>-Fc -f /backup/mydb.dump</code>.</p>
+<p>If the database itself runs in a container, exec into it; it always has the matching version:</p>
+<pre><code class="language-bash">docker exec -t my-postgres pg_dump -U postgres mydb &gt; mydb.sql
+</code></pre>
+<h2 id="fix-4-ci-pipelines">Fix 4: CI pipelines</h2>
+<p>In GitHub Actions or other CI, the runner image's client may lag behind. Install the matching <code>postgresql-client-&lt;N&gt;</code> as in Fix 1, or run the dump step in a <code>postgres:&lt;N&gt;</code> container.</p>
+<h2 id="restoring-the-same-rule-applies">Restoring: the same rule applies</h2>
+<p><code>pg_restore</code> must also be at least as new as the version of <code>pg_dump</code> that wrote a custom/directory-format archive, otherwise it fails with <code>unsupported version (1.15) in file header</code> or similar. Plain SQL dumps (<code>.sql</code>) can be loaded with <code>psql</code> of any version, though SQL from a newer server may use syntax an older server doesn't accept.</p>
+<p>Don't try to work around the check: dumping a newer server with an old <code>pg_dump</code> would produce an incomplete or broken dump.</p>
+<p class="upd">Last updated 2026-12-21.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-connection-refused/">psql: error: connection to server at &quot;localhost&quot; (127.0.0.1), port 5432 failed: Connection refused</a></li><li><a href="/database/db-postgres-database-does-not-exist/">FATAL: database &quot;myapp&quot; does not exist</a></li><li><a href="/database/db-postgres-password-authentication-failed/">FATAL: password authentication failed for user &quot;postgres&quot;</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

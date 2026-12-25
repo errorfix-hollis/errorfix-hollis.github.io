@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: Dynamic server usage: Route couldn&#x27;t be rendered statically because it used cookies (JavaScript) — how to fix</title>
+<meta name="description" content="During next build, Next.js tried to prerender an App Router route as static, but the code called a request-time API such as cookies(), headers(), searchParams or an uncached fetch. Usually the cause is a try/catch that swallowed Next&#x27;s internal signal, or a route that should be explicitly dynamic.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-nextjs-dynamic-server-usage/">
+<meta property="og:title" content="Error: Dynamic server usage: Route couldn&#x27;t be rendered statically because it used cookies (JavaScript) — how to fix"><meta property="og:description" content="During next build, Next.js tried to prerender an App Router route as static, but the code called a request-time API such as cookies(), headers(), searchParams or an uncached fetch. Usually the cause is a try/catch that swallowed Next&#x27;s internal signal, or a route that should be explicitly dynamic.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-nextjs-dynamic-server-usage/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: Dynamic server usage: Route couldn't be rendered statically because it used cookies (JavaScript) \u2014 how to fix", "description": "During next build, Next.js tried to prerender an App Router route as static, but the code called a request-time API such as cookies(), headers(), searchParams or an uncached fetch. Usually the cause is a try/catch that swallowed Next's internal signal, or a route that should be explicitly dynamic.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/javascript/js-nextjs-dynamic-server-usage/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "Error: Dynamic server usage: Route couldn't be rendered statically because it used cookies", "item": "https://errorfix-hollis.github.io/javascript/js-nextjs-dynamic-server-usage/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>Error: Dynamic server usage: Route couldn&#x27;t be rendered statically because it used cookies (JavaScript) — how to fix</h1>
+<pre class="err"><code>Error: Dynamic server usage: Route /dashboard couldn&#x27;t be rendered statically because it used `cookies`. See more info here: https://nextjs.org/docs/messages/dynamic-server-error
+    digest: &#x27;DYNAMIC_SERVER_USAGE&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Don't wrap <code>cookies()</code>/<code>headers()</code> calls in try/catch that swallows errors. If the route depends on the request, mark it dynamic: <code>export const dynamic = 'force-dynamic'</code> in the page/layout/route file. If it shouldn't be dynamic, move the cookie/header access out of that route or into a client component.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In the App Router, Next.js prerenders routes at build time when it can. Functions like <code>cookies()</code>, <code>headers()</code>, reading <code>searchParams</code>, <code>request.nextUrl.searchParams</code> in a route handler, or <code>fetch(url, { cache: 'no-store' })</code> only make sense per request. When Next sees one during prerendering, it throws an internal "dynamic usage" error, catches it itself, and switches the route to dynamic rendering.</p>
+<p>You see <code>Dynamic server usage</code> in your build output or logs when that internal error escapes or is handled in the wrong place. The message names the API: <code>because it used `cookies`</code>, <code>`headers`</code>, <code>`nextUrl.searchParams`</code>, <code>no-store fetch ...</code>.</p>
+<h2 id="cause-1-trycatch-around-cookies-or-headers">Cause 1: try/catch around cookies() or headers()</h2>
+<p>The most common cause. Your code catches Next's signal, so Next never learns the route is dynamic:</p>
+<pre><code class="language-ts">// Wrong: the catch swallows Next's dynamic-usage error
+async function getUser() {
+  try {
+    const token = (await cookies()).get('token')?.value;
+    return await verify(token);
+  } catch (e) {
+    console.error(e);      // logs &quot;Dynamic server usage...&quot;
+    return null;
+  }
+}
+</code></pre>
+<p>Call the request API outside the try, and only wrap your own code:</p>
+<pre><code class="language-ts">async function getUser() {
+  const token = (await cookies()).get('token')?.value;   // outside try
+  try {
+    return await verify(token);
+  } catch {
+    return null;
+  }
+}
+</code></pre>
+<p>If you must catch broadly, rethrow Next's internal errors. Next.js provides <code>unstable_rethrow</code> from <code>next/navigation</code> for this in recent versions:</p>
+<pre><code class="language-ts">import { unstable_rethrow } from 'next/navigation';
+try { ... } catch (e) { unstable_rethrow(e); /* your handling */ }
+</code></pre>
+<h2 id="cause-2-the-route-really-is-per-request">Cause 2: the route really is per-request</h2>
+<p>If the page shows user-specific data, declare it dynamic so Next doesn't attempt static generation:</p>
+<pre><code class="language-ts">// app/dashboard/page.tsx (or layout.tsx / route.ts)
+export const dynamic = 'force-dynamic';
+</code></pre>
+<p>Putting this in a layout affects all routes below it.</p>
+<h2 id="cause-3-a-shared-layout-reads-cookies">Cause 3: a shared layout reads cookies</h2>
+<p>A root <code>layout.tsx</code> or header component that calls <code>cookies()</code> (for theme, auth state, locale) makes every route dynamic. If you expected marketing pages to stay static, move that logic into a client component that reads the cookie in the browser, or into middleware, or into a nested layout that only wraps the authenticated section.</p>
+<h2 id="cause-4-uncached-fetch-in-a-page-you-want-static">Cause 4: uncached fetch in a page you want static</h2>
+<p><code>fetch(url, { cache: 'no-store' })</code> or <code>{ next: { revalidate: 0 } }</code> forces request-time rendering. If the data can be a few minutes old, use time-based revalidation instead:</p>
+<pre><code class="language-ts">const res = await fetch('https://api.example.com/posts', {
+  next: { revalidate: 300 },   // seconds
+});
+</code></pre>
+<h2 id="cause-5-route-handlers-reading-the-request">Cause 5: route handlers reading the request</h2>
+<p>In <code>app/api/.../route.ts</code>, accessing <code>request.nextUrl.searchParams</code> or <code>request.headers</code> makes the handler dynamic. That's expected; if you also set <code>export const dynamic = 'force-static'</code> (or <code>output: 'export'</code> in <code>next.config</code>), the two conflict. Remove <code>force-static</code>, or for static export move that logic to the client.</p>
+<h2 id="checking-the-result">Checking the result</h2>
+<p>After <code>next build</code>, the route table marks each route: static routes with <code>○</code>, dynamic (server-rendered on demand) with <code>ƒ</code>. Use that to confirm which routes ended up dynamic after your change.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-nextjs-params-should-be-awaited/">params should be awaited before using its properties</a></li><li><a href="/javascript/js-usesearchparams-should-be-wrapped-in-a-suspense-boundary/">useSearchParams() should be wrapped in a suspense boundary at page</a></li><li><a href="/javascript/js-youre-importing-a-component-that-needs-usestate/">You&#x27;re importing a component that needs useState. It only works in a Client Component but none of its parents are marked with &quot;use client&quot;</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

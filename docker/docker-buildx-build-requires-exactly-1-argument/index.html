@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: &quot;docker buildx build&quot; requires exactly 1 argument. — how to fix</title>
+<meta name="description" content="docker build needs exactly one positional argument, the build context (usually `.`). You either left it out, or the shell split something into extra arguments: an unquoted path with spaces, a broken line continuation, or a copy-pasted en dash instead of `-`.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-buildx-build-requires-exactly-1-argument/">
+<meta property="og:title" content="ERROR: &quot;docker buildx build&quot; requires exactly 1 argument. — how to fix"><meta property="og:description" content="docker build needs exactly one positional argument, the build context (usually `.`). You either left it out, or the shell split something into extra arguments: an unquoted path with spaces, a broken line continuation, or a copy-pasted en dash instead of `-`.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-buildx-build-requires-exactly-1-argument/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: \"docker buildx build\" requires exactly 1 argument. \u2014 how to fix", "description": "docker build needs exactly one positional argument, the build context (usually `.`). You either left it out, or the shell split something into extra arguments: an unquoted path with spaces, a broken line continuation, or a copy-pasted en dash instead of `-`.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/docker/docker-buildx-build-requires-exactly-1-argument/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: \"docker buildx build\" requires exactly 1 argument.", "item": "https://errorfix-hollis.github.io/docker/docker-buildx-build-requires-exactly-1-argument/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>ERROR: &quot;docker buildx build&quot; requires exactly 1 argument. — how to fix</h1>
+<pre class="err"><code>ERROR: &quot;docker buildx build&quot; requires exactly 1 argument.
+See &#x27;docker buildx build --help&#x27;.
+
+Usage:  docker buildx build [OPTIONS] PATH | URL | -
+
+Start a build
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add the build context at the end: <code>docker build -t myapp .</code>. Quote values containing spaces (<code>--build-arg "MSG=hello world"</code>, <code>"$PWD"</code>), make sure each <code>\</code> line continuation is the last character on its line, and retype any <code>-t</code>/<code>-f</code> flags pasted from a web page.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The usage line explains it: <code>docker build [OPTIONS] PATH | URL | -</code>. After the options, Docker expects one and only one <em>build context</em>. With BuildKit (the default builder), <code>docker build</code> is an alias for <code>docker buildx build</code>, so the message names <code>buildx</code> even if you typed <code>docker build</code>.</p>
+<p>"Exactly 1" fails in two directions: <strong>zero</strong> arguments (no context given) or <strong>two or more</strong> (the shell split your command differently than you think).</p>
+<h2 id="cause-1-forgot-the-build-context-the-dot">Cause 1: forgot the build context (the dot)</h2>
+<pre><code class="language-bash">docker build -t myapp              # error: no context
+docker build -t myapp .            # OK: current directory is the context
+docker build -t myapp -f docker/Dockerfile .   # Dockerfile elsewhere, context still &quot;.&quot;
+</code></pre>
+<p><code>-f</code> selects the Dockerfile, but it does not replace the context argument. The context is the directory whose files <code>COPY</code> and <code>ADD</code> can see.</p>
+<h2 id="cause-2-unquoted-spaces">Cause 2: unquoted spaces</h2>
+<p>Paths or values with spaces become several arguments:</p>
+<pre><code class="language-bash"># &quot;My Projects/app&quot; splits into two arguments
+docker build -t myapp /home/me/My Projects/app
+docker build -t myapp &quot;/home/me/My Projects/app&quot;      # OK
+
+# Build arg with a space: &quot;world&quot; becomes a second positional argument
+docker build --build-arg MSG=hello world -t myapp .
+docker build --build-arg &quot;MSG=hello world&quot; -t myapp .  # OK
+</code></pre>
+<p>The same happens with an unquoted variable that contains spaces, e.g. <code>$(pwd)</code> in a folder with spaces: use <code>"$(pwd)"</code>.</p>
+<h2 id="cause-3-broken-line-continuation">Cause 3: broken line continuation</h2>
+<p>In multi-line commands, the backslash must be the very last character on the line. A trailing space after <code>\</code> ends the command early or splits it:</p>
+<pre><code class="language-bash">docker build \
+  -t myapp \
+  --build-arg VERSION=1.2 \
+  .
+</code></pre>
+<p>Check for trailing whitespace with <code>cat -A script.sh</code> (lines should end in <code>\$</code>, not <code>\ $</code>). Shell scripts saved with Windows CRLF line endings break continuations the same way; see the <a href="/tools/line-ending-whitespace-inspector/">line ending inspector</a>.</p>
+<p>Shell-specific continuation characters:</p>
+<ul>
+<li>bash/zsh: <code>\</code></li>
+<li>PowerShell: backtick <code>`</code></li>
+<li>Windows cmd: <code>^</code></li>
+</ul>
+<p>Using <code>\</code> in PowerShell or cmd makes each line a separate command.</p>
+<h2 id="cause-4-dashes-copied-from-a-web-page">Cause 4: dashes copied from a web page</h2>
+<p>Docs and chat apps often turn <code>--tag</code> or <code>-t</code> into an en dash <code>–t</code> or em dash <code>—tag</code>. Docker doesn't see a flag; it sees an extra positional argument. Retype the dashes by hand.</p>
+<h2 id="cause-5-an-empty-variable-for-a-flag-value">Cause 5: an empty variable for a flag value</h2>
+<pre><code class="language-bash">TAG=
+docker build -t $TAG .       # becomes: docker build -t .  → &quot;.&quot; is used as the tag, no context left
+docker build -t &quot;myapp:${TAG:-latest}&quot; .   # safe default
+</code></pre>
+<p>In CI, check that variables like <code>$IMAGE</code> or <code>$CI_COMMIT_SHA</code> are actually set in that job.</p>
+<h2 id="debugging">Debugging</h2>
+<p>Print exactly what the shell passes to Docker:</p>
+<pre><code class="language-bash">set -x
+docker build -t myapp --build-arg &quot;MSG=$MSG&quot; .
+set +x
+</code></pre>
+<p>Each separate argument appears in the trace, so an extra or missing one is easy to spot.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-failed-to-read-dockerfile/">failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory</a></li><li><a href="/docker/docker-invalid-reference-format/">docker: invalid reference format</a></li><li><a href="/docker/docker-unknown-shorthand-flag-d-in-d/">unknown shorthand flag: &#x27;d&#x27; in -d</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

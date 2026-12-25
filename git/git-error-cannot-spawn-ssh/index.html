@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: cannot spawn ssh: No such file or directory (Git) — how to fix</title>
+<meta name="description" content="Git tried to start the SSH client for a `git@...` remote and couldn&#x27;t find the program. Either no SSH client is installed (common in minimal Docker images), or `GIT_SSH`/`core.sshCommand` points to a path that doesn&#x27;t exist.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-error-cannot-spawn-ssh/">
+<meta property="og:title" content="error: cannot spawn ssh: No such file or directory (Git) — how to fix"><meta property="og:description" content="Git tried to start the SSH client for a `git@...` remote and couldn&#x27;t find the program. Either no SSH client is installed (common in minimal Docker images), or `GIT_SSH`/`core.sshCommand` points to a path that doesn&#x27;t exist.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-error-cannot-spawn-ssh/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: cannot spawn ssh: No such file or directory (Git) \u2014 how to fix", "description": "Git tried to start the SSH client for a `git@...` remote and couldn't find the program. Either no SSH client is installed (common in minimal Docker images), or `GIT_SSH`/`core.sshCommand` points to a path that doesn't exist.", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/git/git-error-cannot-spawn-ssh/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: cannot spawn ssh: No such file or directory", "item": "https://errorfix-hollis.github.io/git/git-error-cannot-spawn-ssh/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: cannot spawn ssh: No such file or directory (Git) — how to fix</h1>
+<pre class="err"><code>error: cannot spawn ssh: No such file or directory
+fatal: unable to fork
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Install an SSH client (<code>apt-get install -y openssh-client</code> / <code>apk add openssh-client</code>), or fix the configured path: check <code>git config --show-origin --get core.sshCommand</code> and <code>echo $GIT_SSH</code>, then unset or correct them, e.g. <code>git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>For SSH remotes (<code>git@github.com:user/repo.git</code> or <code>ssh://...</code>), Git runs an external program to make the connection. It uses, in order: the <code>GIT_SSH_COMMAND</code> environment variable, <code>core.sshCommand</code> from git config, the <code>GIT_SSH</code> environment variable, and finally plain <code>ssh</code> from your <code>PATH</code>. "cannot spawn" means the chosen program couldn't be executed. The text after <code>spawn</code> shows which one it tried.</p>
+<p>Find out what's configured:</p>
+<pre><code class="language-bash">git config --show-origin --get core.sshCommand
+echo &quot;$GIT_SSH&quot; &quot;$GIT_SSH_COMMAND&quot;
+which ssh          # Windows cmd: where ssh
+</code></pre>
+<h2 id="cause-1-no-ssh-client-installed">Cause 1: no SSH client installed</h2>
+<p>Slim Docker images and CI runners often have <code>git</code> but not <code>ssh</code>.</p>
+<pre><code class="language-bash"># Debian/Ubuntu
+apt-get update &amp;&amp; apt-get install -y openssh-client
+# Alpine
+apk add --no-cache openssh-client
+# Fedora/RHEL
+dnf install -y openssh-clients
+</code></pre>
+<p>In a Dockerfile, install it in the same stage that runs <code>git clone</code>.</p>
+<p>If you don't need SSH, use the HTTPS URL instead:</p>
+<pre><code class="language-bash">git remote set-url origin https://github.com/user/repo.git
+</code></pre>
+<h2 id="cause-2-coresshcommand-or-git_ssh-points-to-a-missing-file-windows">Cause 2: <code>core.sshCommand</code> or <code>GIT_SSH</code> points to a missing file (Windows)</h2>
+<p>This is common after uninstalling PuTTY, moving Git, or copying a <code>.gitconfig</code> from another machine:</p>
+<pre><code>error: cannot spawn C:\Program Files\PuTTY\plink.exe: No such file or directory
+</code></pre>
+<p>Remove the setting to go back to Git's bundled ssh:</p>
+<pre><code class="language-bash">git config --global --unset core.sshCommand
+</code></pre>
+<p>and remove a stale <code>GIT_SSH</code> variable (System Properties -&gt; Environment Variables, or for the current PowerShell session <code>Remove-Item Env:GIT_SSH</code>).</p>
+<p>To use Windows' built-in OpenSSH (so Git shares keys with <code>ssh-agent</code> service), point to it with forward slashes:</p>
+<pre><code class="language-bash">git config --global core.sshCommand &quot;C:/Windows/System32/OpenSSH/ssh.exe&quot;
+</code></pre>
+<p>Backslashes in <code>.gitconfig</code> must be doubled, which is why forward slashes are simpler. If the path contains spaces, quote it inside the value.</p>
+<h2 id="cause-3-path-is-missing-ssh-in-a-non-interactive-context">Cause 3: PATH is missing ssh in a non-interactive context</h2>
+<p>IDEs, services and cron jobs may run Git with a reduced <code>PATH</code> where <code>ssh</code> isn't found even though it works in your terminal. Set an absolute path:</p>
+<pre><code class="language-bash">git config --global core.sshCommand /usr/bin/ssh
+</code></pre>
+<p>or set <code>GIT_SSH_COMMAND=/usr/bin/ssh</code> in the service's environment.</p>
+<h2 id="verify">Verify</h2>
+<pre><code class="language-bash">GIT_SSH_COMMAND=&quot;ssh -v&quot; git ls-remote git@github.com:user/repo.git
+</code></pre>
+<p>If ssh now starts but you get <code>Permission denied (publickey)</code>, the spawn problem is fixed and you have a key issue instead; see <a href="/git/git-permission-denied-publickey/">Permission denied (publickey)</a>.</p>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-could-not-read-from-remote-repository/">fatal: Could not read from remote repository.</a></li><li><a href="/git/git-permission-denied-publickey/">git@github.com: Permission denied (publickey).</a></li><li><a href="/git/git-remote-end-hung-up-unexpectedly/">fatal: the remote end hung up unexpectedly</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

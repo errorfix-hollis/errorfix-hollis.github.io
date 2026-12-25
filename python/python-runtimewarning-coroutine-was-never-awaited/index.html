@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RuntimeWarning: coroutine &#x27;main&#x27; was never awaited (Python) — how to fix</title>
+<meta name="description" content="You called an `async def` function without `await`ing it or scheduling it, so it created a coroutine object that was garbage-collected without ever running.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-runtimewarning-coroutine-was-never-awaited/">
+<meta property="og:title" content="RuntimeWarning: coroutine &#x27;main&#x27; was never awaited (Python) — how to fix"><meta property="og:description" content="You called an `async def` function without `await`ing it or scheduling it, so it created a coroutine object that was garbage-collected without ever running.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-runtimewarning-coroutine-was-never-awaited/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "RuntimeWarning: coroutine 'main' was never awaited (Python) \u2014 how to fix", "description": "You called an `async def` function without `await`ing it or scheduling it, so it created a coroutine object that was garbage-collected without ever running.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/python/python-runtimewarning-coroutine-was-never-awaited/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "RuntimeWarning: coroutine 'main' was never awaited", "item": "https://errorfix-hollis.github.io/python/python-runtimewarning-coroutine-was-never-awaited/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>RuntimeWarning: coroutine &#x27;main&#x27; was never awaited (Python) — how to fix</h1>
+<pre class="err"><code>app.py:10: RuntimeWarning: coroutine &#x27;main&#x27; was never awaited
+  main()
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add <code>await</code> in front of the call inside async code (<code>result = await fetch()</code>). From synchronous top-level code use <code>asyncio.run(main())</code>. To run it in the background use <code>task = asyncio.create_task(fetch())</code> and keep a reference to <code>task</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Calling an <code>async def</code> function does <strong>not</strong> run it. It returns a <em>coroutine object</em>. The body only executes when that object is awaited, passed to <code>asyncio.run()</code>, or wrapped in a task. If the coroutine is garbage-collected without any of that, Python emits this warning. Your code inside the function never ran.</p>
+<pre><code class="language-python">async def save(item):
+    ...
+
+save(item)          # RuntimeWarning: coroutine 'save' was never awaited
+</code></pre>
+<p>The second line, <code>Enable tracemalloc to get the object allocation traceback</code>, is just a hint: run with <code>python -X tracemalloc=5 app.py</code> to see where the coroutine was created.</p>
+<h2 id="fix-1-add-await">Fix 1: add <code>await</code></h2>
+<p>Inside another <code>async def</code>, await the call:</p>
+<pre><code class="language-python">async def handler(item):
+    await save(item)
+</code></pre>
+<p>Common places it gets forgotten: <code>await response.json()</code> (aiohttp), <code>await asyncio.sleep(1)</code>, <code>await session.commit()</code> (async SQLAlchemy), <code>await page.goto(url)</code> (Playwright async API).</p>
+<h2 id="fix-2-starting-from-synchronous-code">Fix 2: starting from synchronous code</h2>
+<p>At the top level of a script you can't use <code>await</code>. Start the event loop with <code>asyncio.run()</code>:</p>
+<pre><code class="language-python">import asyncio
+
+async def main():
+    await save(item)
+
+if __name__ == &quot;__main__&quot;:
+    asyncio.run(main())     # not just main()
+</code></pre>
+<p>In Jupyter/IPython a loop is already running, so use <code>await main()</code> directly in a cell.</p>
+<h2 id="fix-3-fire-and-forget-needs-a-task">Fix 3: fire-and-forget needs a task</h2>
+<p>If you want something to run concurrently without waiting for it right away, schedule it:</p>
+<pre><code class="language-python">task = asyncio.create_task(save(item))
+# ... do other work ...
+await task
+</code></pre>
+<p>Keep a reference to the task (in a variable or a set). The event loop only holds weak references, so an unreferenced task can be garbage-collected before it finishes.</p>
+<p>To run many at once:</p>
+<pre><code class="language-python">results = await asyncio.gather(*(save(i) for i in items))
+</code></pre>
+<h2 id="fix-4-async-function-passed-as-a-sync-callback">Fix 4: async function passed as a sync callback</h2>
+<p>Libraries that expect a normal function will call your coroutine function and throw the result away: <code>threading.Thread(target=main)</code>, <code>map(fetch, urls)</code>, <code>sorted(key=...)</code>, signal handlers, or a sync web framework route.</p>
+<pre><code class="language-python">threading.Thread(target=lambda: asyncio.run(main())).start()
+</code></pre>
+<p>Or make the callback a normal function, or use the library's async variant.</p>
+<h2 id="fix-5-mocks-in-tests">Fix 5: mocks in tests</h2>
+<p><code>unittest.mock.MagicMock</code> is not awaitable. When patching an async function use <code>AsyncMock</code> (Python 3.8+):</p>
+<pre><code class="language-python">from unittest.mock import AsyncMock, patch
+
+with patch(&quot;app.save&quot;, new_callable=AsyncMock) as m:
+    await handler(item)
+    m.assert_awaited_once()
+</code></pre>
+<p>With pytest, mark async tests (for example <code>@pytest.mark.asyncio</code> with pytest-asyncio) or the test function itself becomes a never-awaited coroutine.</p>
+<h2 id="make-it-an-error-while-debugging">Make it an error while debugging</h2>
+<pre><code class="language-bash">python -W error::RuntimeWarning -X tracemalloc=5 app.py
+</code></pre>
+<p>This turns the warning into an exception with a traceback that points to the missing <code>await</code>.</p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-runtimeerror-asyncio-run-cannot-be-called-from-a-running-event-loop/">RuntimeError: asyncio.run() cannot be called from a running event loop</a></li><li><a href="/python/python-runtimeerror-event-loop-is-closed/">RuntimeError: Event loop is closed</a></li><li><a href="/python/python-runtimeerror-this-event-loop-is-already-running/">RuntimeError: This event loop is already running</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

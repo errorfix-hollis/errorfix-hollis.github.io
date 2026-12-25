@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModuleNotFoundError: No module named &#x27;imp&#x27; (Python) — how to fix</title>
+<meta name="description" content="The `imp` module was deprecated for years and removed in Python 3.12. Code (yours or an old dependency) that still does `import imp` fails on 3.12 and newer.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-imp/">
+<meta property="og:title" content="ModuleNotFoundError: No module named &#x27;imp&#x27; (Python) — how to fix"><meta property="og:description" content="The `imp` module was deprecated for years and removed in Python 3.12. Code (yours or an old dependency) that still does `import imp` fails on 3.12 and newer.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-imp/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ModuleNotFoundError: No module named 'imp' (Python) \u2014 how to fix", "description": "The `imp` module was deprecated for years and removed in Python 3.12. Code (yours or an old dependency) that still does `import imp` fails on 3.12 and newer.", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-imp/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ModuleNotFoundError: No module named 'imp'", "item": "https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-imp/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ModuleNotFoundError: No module named &#x27;imp&#x27; (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;setup.py&quot;, line 3, in &lt;module&gt;
+    import imp
+ModuleNotFoundError: No module named &#x27;imp&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Upgrade the package that imports <code>imp</code> (<code>pip install -U &lt;package&gt;</code>); it has almost always been fixed upstream. In your own code replace <code>imp</code> with <code>importlib</code> (<code>imp.reload</code> -&gt; <code>importlib.reload</code>, <code>imp.load_source</code> -&gt; <code>importlib.util.spec_from_file_location</code>). If you can't change the code, run it on Python 3.11.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>imp</code> was the old API for finding and loading modules. It was deprecated in Python 3.4 in favour of <code>importlib</code> and removed completely in <strong>Python 3.12</strong> (along with <code>distutils</code>). There is no <code>pip install imp</code> that brings it back; installing a package with that name won't give you the standard-library module.</p>
+<p>Check your version:</p>
+<pre><code class="language-bash">python --version
+</code></pre>
+<p>Then look at the traceback to see <em>who</em> imports <code>imp</code>: your own file, or a file under <code>site-packages</code>.</p>
+<h2 id="cause-1-an-old-dependency">Cause 1: an old dependency</h2>
+<p>If the <code>import imp</code> line is inside <code>site-packages/&lt;package&gt;/</code>, the package is too old for Python 3.12. Upgrade it:</p>
+<pre><code class="language-bash">pip install -U &lt;package&gt;
+pip show &lt;package&gt;      # confirm the new version
+</code></pre>
+<p>If the project pins an old version in <code>requirements.txt</code>, raise the pin. If the package is abandoned and never fixed, look for a maintained fork or replacement.</p>
+<h2 id="cause-2-your-own-code-uses-imp">Cause 2: your own code uses <code>imp</code></h2>
+<p>Replace the calls with their <code>importlib</code> equivalents.</p>
+<p><code>imp.reload</code>:</p>
+<pre><code class="language-python"># before
+import imp
+imp.reload(mymodule)
+
+# after
+import importlib
+importlib.reload(mymodule)
+</code></pre>
+<p><code>imp.load_source</code> (load a module from a file path):</p>
+<pre><code class="language-python">import importlib.util
+import sys
+
+def load_source(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+config = load_source(&quot;config&quot;, &quot;/etc/myapp/config.py&quot;)
+</code></pre>
+<p><code>imp.find_module</code> (just check whether a module exists):</p>
+<pre><code class="language-python">import importlib.util
+if importlib.util.find_spec(&quot;numpy&quot;) is not None:
+    ...
+</code></pre>
+<h2 id="cause-3-you-need-to-run-old-code-unchanged">Cause 3: you need to run old code unchanged</h2>
+<p>Create a virtual environment with Python 3.11, which still ships <code>imp</code> (with a deprecation warning):</p>
+<pre><code class="language-bash">python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+</code></pre>
+<p>With pyenv: <code>pyenv install 3.11</code> then <code>pyenv local 3.11</code>. With Docker, use a <code>python:3.11</code> base image instead of <code>python:3</code> / <code>latest</code>.</p>
+<h2 id="related-removals-in-312">Related removals in 3.12</h2>
+<p>If you fix <code>imp</code> and then hit <code>No module named 'distutils'</code>, that's the same Python 3.12 cleanup: install <code>setuptools</code> (which provides a compatible <code>distutils</code>) or upgrade the package. See <a href="/python/python-no-module-named-distutils/">No module named 'distutils'</a>.</p>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-modulenotfounderror-no-module-named-pkg-resources/">ModuleNotFoundError: No module named &#x27;pkg_resources&#x27;</a></li><li><a href="/python/python-modulenotfounderror-no-module-named/">ModuleNotFoundError: No module named</a></li><li><a href="/python/python-no-module-named-distutils/">ModuleNotFoundError: No module named &#x27;distutils&#x27;</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

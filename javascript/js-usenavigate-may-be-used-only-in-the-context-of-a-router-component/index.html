@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>useNavigate() may be used only in the context of a &lt;Router&gt; component. (JavaScript) — how to fix</title>
+<meta name="description" content="A React Router hook (`useNavigate`, `useLocation`, `useParams`, `&lt;Link&gt;`) ran in a component that isn&#x27;t rendered inside a router. Usually the router is placed too low in the tree, a test renders without one, or two copies of react-router are installed.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-usenavigate-may-be-used-only-in-the-context-of-a-router-component/">
+<meta property="og:title" content="useNavigate() may be used only in the context of a &lt;Router&gt; component. (JavaScript) — how to fix"><meta property="og:description" content="A React Router hook (`useNavigate`, `useLocation`, `useParams`, `&lt;Link&gt;`) ran in a component that isn&#x27;t rendered inside a router. Usually the router is placed too low in the tree, a test renders without one, or two copies of react-router are installed.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-usenavigate-may-be-used-only-in-the-context-of-a-router-component/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "useNavigate() may be used only in the context of a <Router> component. (JavaScript) \u2014 how to fix", "description": "A React Router hook (`useNavigate`, `useLocation`, `useParams`, `<Link>`) ran in a component that isn't rendered inside a router. Usually the router is placed too low in the tree, a test renders without one, or two copies of react-router are installed.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/javascript/js-usenavigate-may-be-used-only-in-the-context-of-a-router-component/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "useNavigate() may be used only in the context of a <Router> component.", "item": "https://errorfix-hollis.github.io/javascript/js-usenavigate-may-be-used-only-in-the-context-of-a-router-component/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>useNavigate() may be used only in the context of a &lt;Router&gt; component. (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught Error: useNavigate() may be used only in the context of a &lt;Router&gt; component.
+    at invariant (react-router.js:...)
+    at useNavigateUnstable (react-router.js:...)
+    at useNavigate (react-router.js:...)
+    at App (App.jsx:6:20)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Wrap the component tree in the router at the top level, e.g. <code>&lt;BrowserRouter&gt;&lt;App /&gt;&lt;/BrowserRouter&gt;</code> in <code>main.jsx</code>, and don't call <code>useNavigate</code> in the same component that renders <code>&lt;BrowserRouter&gt;</code>. In tests wrap with <code>&lt;MemoryRouter&gt;</code>. Check <code>npm ls react-router</code> for duplicate versions.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>React Router's hooks read the router from React context. When a component calls <code>useNavigate()</code> and no <code>&lt;BrowserRouter&gt;</code>, <code>&lt;MemoryRouter&gt;</code>, <code>&lt;HashRouter&gt;</code> or <code>&lt;RouterProvider&gt;</code> is above it, there's no context and the hook throws. The same message appears for <code>useLocation()</code>, and <code>&lt;Link&gt;</code> outside a router fails similarly.</p>
+<h2 id="cause-1-the-router-is-inside-the-component-that-uses-the-hook">Cause 1: the router is inside the component that uses the hook</h2>
+<pre><code class="language-jsx">// App.jsx: wrong, App itself is not inside the router
+function App() {
+  const navigate = useNavigate();   // throws
+  return (
+    &lt;BrowserRouter&gt;
+      &lt;Routes&gt;...&lt;/Routes&gt;
+    &lt;/BrowserRouter&gt;
+  );
+}
+</code></pre>
+<p>A component's own JSX doesn't wrap that component. Move the router up to the entry file:</p>
+<pre><code class="language-jsx">// main.jsx
+import { BrowserRouter } from &quot;react-router-dom&quot;;
+
+ReactDOM.createRoot(document.getElementById(&quot;root&quot;)).render(
+  &lt;BrowserRouter&gt;
+    &lt;App /&gt;
+  &lt;/BrowserRouter&gt;
+);
+</code></pre>
+<p>Now every component under <code>App</code> can use the hooks.</p>
+<h2 id="cause-2-components-outside-routerprovider">Cause 2: components outside RouterProvider</h2>
+<p>With the data router (<code>createBrowserRouter</code> + <code>&lt;RouterProvider&gt;</code>), only components rendered through routes are inside the router. A navbar or provider rendered next to <code>&lt;RouterProvider&gt;</code> is not:</p>
+<pre><code class="language-jsx">// wrong: Navbar is a sibling of the router
+&lt;&gt;
+  &lt;Navbar /&gt;                       {/* uses useNavigate -&gt; throws */}
+  &lt;RouterProvider router={router} /&gt;
+&lt;/&gt;
+</code></pre>
+<p>Put shared UI in a layout route instead:</p>
+<pre><code class="language-jsx">const router = createBrowserRouter([
+  {
+    element: &lt;Layout /&gt;,           // renders &lt;Navbar /&gt; and &lt;Outlet /&gt;
+    children: [
+      { path: &quot;/&quot;, element: &lt;Home /&gt; },
+      { path: &quot;/about&quot;, element: &lt;About /&gt; },
+    ],
+  },
+]);
+</code></pre>
+<p>The same applies to context providers that call <code>useNavigate</code> (e.g. an auth provider): render them inside the layout route, not around <code>&lt;RouterProvider&gt;</code>.</p>
+<h2 id="cause-3-tests-render-without-a-router">Cause 3: tests render without a router</h2>
+<pre><code class="language-jsx">render(&lt;LoginForm /&gt;);   // throws in Jest/Vitest
+</code></pre>
+<p>Wrap it:</p>
+<pre><code class="language-jsx">import { MemoryRouter } from &quot;react-router-dom&quot;;
+
+render(
+  &lt;MemoryRouter initialEntries={[&quot;/login&quot;]}&gt;
+    &lt;LoginForm /&gt;
+  &lt;/MemoryRouter&gt;
+);
+</code></pre>
+<p>Storybook stories need a router decorator for the same reason.</p>
+<h2 id="cause-4-two-copies-of-react-router">Cause 4: two copies of React Router</h2>
+<p>If the router <em>is</em> at the top and it still fails, the hook and the router may come from different module instances, so they don't share context. Check:</p>
+<pre><code class="language-bash">npm ls react-router react-router-dom
+</code></pre>
+<p>Fix by aligning versions so only one <code>react-router</code> is installed. In React Router v7 the package is <code>react-router</code> (<code>react-router-dom</code> just re-exports it), so import everything from one package consistently. A component library that bundles its own copy of react-router causes the same problem: it should list react-router as a peer dependency.</p>
+<h2 id="cause-5-calling-the-hook-outside-a-component">Cause 5: calling the hook outside a component</h2>
+<p>Hooks only work while rendering a component. Calling <code>useNavigate()</code> in a plain utility module or an API interceptor at load time fails. Get <code>navigate</code> in a component and pass it in, or with the data router call <code>router.navigate("/login")</code> on the router object.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-invalid-hook-call/">Invalid hook call. Hooks can only be called inside of the body of a function component.</a></li><li><a href="/javascript/js-nextrouter-was-not-mounted/">Error: NextRouter was not mounted.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

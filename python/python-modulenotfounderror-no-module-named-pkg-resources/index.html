@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModuleNotFoundError: No module named &#x27;pkg_resources&#x27; (Python) — how to fix</title>
+<meta name="description" content="pkg_resources is part of setuptools, not the standard library. Fresh virtual environments on Python 3.12+ no longer include setuptools, and pkg_resources itself is deprecated, so old code and old packages that import it fail.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-pkg-resources/">
+<meta property="og:title" content="ModuleNotFoundError: No module named &#x27;pkg_resources&#x27; (Python) — how to fix"><meta property="og:description" content="pkg_resources is part of setuptools, not the standard library. Fresh virtual environments on Python 3.12+ no longer include setuptools, and pkg_resources itself is deprecated, so old code and old packages that import it fail.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-pkg-resources/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ModuleNotFoundError: No module named 'pkg_resources' (Python) \u2014 how to fix", "description": "pkg_resources is part of setuptools, not the standard library. Fresh virtual environments on Python 3.12+ no longer include setuptools, and pkg_resources itself is deprecated, so old code and old packages that import it fail.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-pkg-resources/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ModuleNotFoundError: No module named 'pkg_resources'", "item": "https://errorfix-hollis.github.io/python/python-modulenotfounderror-no-module-named-pkg-resources/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ModuleNotFoundError: No module named &#x27;pkg_resources&#x27; (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;/home/me/venv/bin/mytool&quot;, line 5, in &lt;module&gt;
+    from pkg_resources import load_entry_point
+ModuleNotFoundError: No module named &#x27;pkg_resources&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Install setuptools into the same interpreter: <code>python -m pip install setuptools</code>. In your own code replace pkg_resources with the standard library: <code>importlib.metadata.version("pkg")</code> for versions and <code>importlib.resources.files("pkg")</code> for data files. Upgrade packages that still import it.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>pkg_resources</code> is a module shipped inside the <strong>setuptools</strong> package. For years setuptools was preinstalled in every virtual environment, so <code>import pkg_resources</code> "just worked". That's no longer true:</p>
+<ul>
+<li>Since <strong>Python 3.12</strong>, <code>python -m venv</code> installs only pip, not setuptools.</li>
+<li>Tools like <code>uv</code> and modern build front-ends don't put setuptools in the runtime environment either.</li>
+<li>setuptools itself marks <code>pkg_resources</code> as deprecated and emits <code>UserWarning: pkg_resources is deprecated as an API</code> when it's imported.</li>
+</ul>
+<p>Check which interpreter and whether setuptools is there:</p>
+<pre><code class="language-bash">python -c &quot;import sys; print(sys.executable)&quot;
+python -m pip show setuptools
+</code></pre>
+<h2 id="fix-1-install-setuptools-in-the-right-environment">Fix 1: install setuptools in the right environment</h2>
+<pre><code class="language-bash">python -m pip install setuptools
+</code></pre>
+<p>Use <code>python -m pip</code> (not bare <code>pip</code>) so it installs into the interpreter that raised the error. In a venv, activate it first. With Docker, add it to the image build:</p>
+<pre><code class="language-dockerfile">RUN pip install --no-cache-dir setuptools
+</code></pre>
+<p>If the error comes from a dependency (the traceback shows a file in <code>site-packages</code>), add <code>setuptools</code> to your <code>requirements.txt</code> until that dependency is fixed, and then upgrade the dependency, since most maintained packages have already removed <code>pkg_resources</code>.</p>
+<h2 id="fix-2-replace-pkg_resources-in-your-own-code">Fix 2: replace pkg_resources in your own code</h2>
+<p>Everything commonly used from <code>pkg_resources</code> has a standard-library replacement (Python 3.8+ for metadata, 3.9+ for <code>files()</code>):</p>
+<pre><code class="language-python"># Before
+import pkg_resources
+version = pkg_resources.get_distribution(&quot;requests&quot;).version
+data = pkg_resources.resource_string(&quot;mypkg&quot;, &quot;data/config.json&quot;)
+
+# After
+from importlib.metadata import version
+from importlib.resources import files
+
+version = version(&quot;requests&quot;)
+data = files(&quot;mypkg&quot;).joinpath(&quot;data/config.json&quot;).read_bytes()
+</code></pre>
+<p>Entry points:</p>
+<pre><code class="language-python">from importlib.metadata import entry_points
+for ep in entry_points(group=&quot;console_scripts&quot;):
+    print(ep.name, ep.value)
+</code></pre>
+<p>Version parsing and comparison: use the <code>packaging</code> library:</p>
+<pre><code class="language-python">from packaging.version import Version
+assert Version(&quot;2.10&quot;) &gt; Version(&quot;2.9&quot;)
+</code></pre>
+<p>Namespace packages declared with <code>pkg_resources.declare_namespace(...)</code> can usually just be converted to implicit namespace packages (remove the <code>__init__.py</code> from the namespace directory).</p>
+<h2 id="fix-3-old-console-scripts-load_entry_point">Fix 3: old console scripts (load_entry_point)</h2>
+<p>A traceback like the one above, with <code>from pkg_resources import load_entry_point</code> inside <code>venv/bin/mytool</code>, means the launcher script was generated long ago by <code>easy_install</code> / <code>setup.py develop</code>. Reinstall the tool with pip so a modern launcher is written:</p>
+<pre><code class="language-bash">python -m pip install --force-reinstall mytool
+# or for your own project
+python -m pip install -e .
+</code></pre>
+<h2 id="fix-4-build-time-errors">Fix 4: build-time errors</h2>
+<p>If the error happens during <code>pip install</code> of a package that builds from source (inside <code>setup.py</code>), the package's build needs setuptools in its isolated build environment. The package should declare it in <code>pyproject.toml</code>:</p>
+<pre><code class="language-toml">[build-system]
+requires = [&quot;setuptools&gt;=61&quot;]
+build-backend = &quot;setuptools.build_meta&quot;
+</code></pre>
+<p>If it's not your package, upgrade to a version with wheels, or install with <code>--no-build-isolation</code> after installing setuptools yourself.</p>
+<h2 id="deprecation-warning-instead-of-an-error">Deprecation warning instead of an error</h2>
+<p>If you only see <code>UserWarning: pkg_resources is deprecated as an API</code>, things still work, but treat it as a to-do: the warning text itself recommends refraining from using the package or pinning setuptools. Migrate using Fix 2.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-modulenotfounderror-no-module-named-setuptools/">ModuleNotFoundError: No module named &#x27;setuptools&#x27;</a></li><li><a href="/python/python-modulenotfounderror-no-module-named/">ModuleNotFoundError: No module named</a></li><li><a href="/python/python-no-module-named-distutils/">ModuleNotFoundError: No module named &#x27;distutils&#x27;</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

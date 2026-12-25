@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError [ERR_INVALID_URL]: Invalid URL (Node.js) — how to fix</title>
+<meta name="description" content="new URL() (or fetch in Node) was given a string that isn&#x27;t an absolute URL: a relative path without a base, an undefined environment variable, a missing scheme, or a connection string with unescaped special characters.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-typeerror-err-invalid-url-invalid-url/">
+<meta property="og:title" content="TypeError [ERR_INVALID_URL]: Invalid URL (Node.js) — how to fix"><meta property="og:description" content="new URL() (or fetch in Node) was given a string that isn&#x27;t an absolute URL: a relative path without a base, an undefined environment variable, a missing scheme, or a connection string with unescaped special characters.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-typeerror-err-invalid-url-invalid-url/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError [ERR_INVALID_URL]: Invalid URL (Node.js) \u2014 how to fix", "description": "new URL() (or fetch in Node) was given a string that isn't an absolute URL: a relative path without a base, an undefined environment variable, a missing scheme, or a connection string with unescaped special characters.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/npm/node-typeerror-err-invalid-url-invalid-url/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "TypeError [ERR_INVALID_URL]: Invalid URL", "item": "https://errorfix-hollis.github.io/npm/node-typeerror-err-invalid-url-invalid-url/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>TypeError [ERR_INVALID_URL]: Invalid URL (Node.js) — how to fix</h1>
+<pre class="err"><code>TypeError: Invalid URL
+    at new URL (node:internal/url)
+  code: &#x27;ERR_INVALID_URL&#x27;,
+  input: &#x27;/api/users&#x27;
+TypeError: Failed to parse URL from /api/users
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the <code>input</code> field of the error. Pass an absolute URL with a scheme (<code>https://example.com/api/users</code>) or give a base: <code>new URL('/api/users', 'http://localhost:3000')</code>. If <code>input</code> is <code>'undefined'</code>, the env var isn't set. URL-encode passwords in connection strings with <code>encodeURIComponent()</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The WHATWG <code>URL</code> parser rejected the string. In Node the error object has an <code>input</code> property showing exactly what was passed — read it first, it usually reveals the problem at a glance:</p>
+<pre><code class="language-js">try {
+  new URL(value);
+} catch (e) {
+  console.log(e.code, JSON.stringify(e.input));
+}
+</code></pre>
+<p><code>fetch()</code> in Node uses the same parser, so a bad URL there shows up as <code>TypeError: Failed to parse URL from ...</code> with an <code>ERR_INVALID_URL</code> cause.</p>
+<h2 id="cause-1-relative-url-without-a-base">Cause 1: relative URL without a base</h2>
+<p>In the browser, <code>fetch('/api/users')</code> is resolved against the page's address. In Node (server code, scripts, tests, Next.js server components, SSR) there is no page, so a relative URL is invalid:</p>
+<pre><code class="language-js">fetch('/api/users');                          // TypeError in Node
+new URL('/api/users');                        // TypeError: Invalid URL
+</code></pre>
+<p>Give it an absolute URL or a base:</p>
+<pre><code class="language-js">const BASE = process.env.API_BASE_URL ?? 'http://localhost:3000';
+fetch(new URL('/api/users', BASE));
+</code></pre>
+<p>In server-side framework code, prefer calling your data function directly rather than fetching your own API over HTTP.</p>
+<h2 id="cause-2-input-undefined-missing-environment-variable">Cause 2: <code>input: 'undefined'</code> — missing environment variable</h2>
+<pre><code class="language-js">new URL(process.env.DATABASE_URL);   // input: 'undefined'
+</code></pre>
+<p>The variable isn't set in this environment (missing <code>.env</code>, not loaded, wrong name, or not configured on the hosting platform). Fail with a clear message:</p>
+<pre><code class="language-js">const raw = process.env.DATABASE_URL;
+if (!raw) throw new Error('DATABASE_URL is not set');
+const url = new URL(raw);
+</code></pre>
+<p>If you rely on a <code>.env</code> file, make sure it's loaded (<code>node --env-file=.env app.js</code> on newer Node versions, or <code>import 'dotenv/config'</code>).</p>
+<h2 id="cause-3-missing-scheme">Cause 3: missing scheme</h2>
+<p><code>example.com/api</code> and <code>www.example.com</code> are not absolute URLs. Add the scheme:</p>
+<pre><code class="language-js">new URL('https://example.com/api');
+</code></pre>
+<p>Note that <code>localhost:3000</code> does <em>not</em> throw — it's parsed as scheme <code>localhost:</code> — but it won't work as an HTTP URL either. Always write <code>http://localhost:3000</code>.</p>
+<h2 id="cause-4-special-characters-in-a-connection-string">Cause 4: special characters in a connection string</h2>
+<p>Database and Redis URLs embed credentials: <code>postgres://user:password@host:5432/db</code>. If the password contains <code>@</code>, <code>/</code>, <code>#</code>, <code>?</code> or <code>:</code> the parser can split the URL in the wrong place (e.g. treat part of the password as the port), producing <code>Invalid URL</code> or connecting to the wrong host. Percent-encode the user and password:</p>
+<pre><code class="language-js">const pass = encodeURIComponent(process.env.DB_PASSWORD);
+const url = `postgres://app:${pass}@db.internal:5432/shop`;
+</code></pre>
+<p>Use the <a href="/tools/url-encode-decode/">URL encoder</a> to encode a value by hand for a <code>.env</code> file.</p>
+<h2 id="cause-5-stray-whitespace-or-quotes">Cause 5: stray whitespace or quotes</h2>
+<p>Values copied into <code>.env</code> files or CI secrets sometimes include quotes, a space, or a trailing newline. <code>JSON.stringify(e.input)</code> makes them visible. Trim the value, and remove literal quotes from secrets stored in CI settings.</p>
+<h2 id="validating-user-input">Validating user input</h2>
+<p>When the URL comes from users, don't let the exception escape. On recent Node versions <code>URL.canParse(str)</code> returns a boolean; on any version, wrap <code>new URL(str)</code> in <code>try/catch</code> and return a 400 to the client.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-referenceerror-process-is-not-defined/">ReferenceError: process is not defined</a></li><li><a href="/npm/node-err-invalid-arg-type-path-must-be-of-type-string/">TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined</a></li><li><a href="/npm/node-typeerror-fetch-failed/">TypeError: fetch failed</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

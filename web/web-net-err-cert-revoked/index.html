@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NET::ERR_CERT_REVOKED — how to fix</title>
+<meta name="description" content="Chrome refuses the site because its TLS certificate was revoked by the CA, or (on macOS) because the certificate breaks Apple&#x27;s rules for trusted certificates. Site owners must reissue the certificate; here is how.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-net-err-cert-revoked/">
+<meta property="og:title" content="NET::ERR_CERT_REVOKED — how to fix"><meta property="og:description" content="Chrome refuses the site because its TLS certificate was revoked by the CA, or (on macOS) because the certificate breaks Apple&#x27;s rules for trusted certificates. Site owners must reissue the certificate; here is how.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-net-err-cert-revoked/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "NET::ERR_CERT_REVOKED \u2014 how to fix", "description": "Chrome refuses the site because its TLS certificate was revoked by the CA, or (on macOS) because the certificate breaks Apple's rules for trusted certificates. Site owners must reissue the certificate; here is how.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/web/web-net-err-cert-revoked/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "NET::ERR_CERT_REVOKED", "item": "https://errorfix-hollis.github.io/web/web-net-err-cert-revoked/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>NET::ERR_CERT_REVOKED — how to fix</h1>
+<pre class="err"><code>Your connection is not private
+Attackers might be trying to steal your information from example.com (for example, passwords, messages, or credit cards).
+NET::ERR_CERT_REVOKED
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Site owner: issue a new certificate and reload the server (<code>sudo certbot certonly --force-renewal -d example.com</code> then <code>sudo systemctl reload nginx</code>). On macOS with a self-made dev cert, regenerate it with a subjectAltName, <code>extendedKeyUsage = serverAuth</code> and validity of 825 days or less (or use mkcert). Visitors can't bypass this in Chrome.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The browser got a certificate it considers revoked. Chrome does not offer the "Proceed anyway" link for this error, so neither you nor your visitors can click through.</p>
+<p>There are two very different situations:</p>
+<ol>
+<li><strong>The CA really revoked the certificate.</strong> CAs revoke certificates when the private key may have leaked, when they find a mis-issuance, or when the owner asks for it.</li>
+<li><strong>Chrome on macOS with a self-signed or internal certificate.</strong> macOS enforces extra rules for TLS server certificates, and Chrome shows <code>NET::ERR_CERT_REVOKED</code> when a certificate fails them even though nobody revoked it.</li>
+</ol>
+<h2 id="check-what-the-certificate-is">Check what the certificate is</h2>
+<pre><code class="language-bash">echo | openssl s_client -connect example.com:443 -servername example.com 2&gt;/dev/null \
+  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
+</code></pre>
+<p>If the issuer is a public CA (Let's Encrypt, DigiCert, Sectigo...), it's case 1. If it's your own CA or self-signed and you're on a Mac, it's probably case 2.</p>
+<h2 id="fix-1-reissue-a-revoked-public-certificate-site-owner">Fix 1: reissue a revoked public certificate (site owner)</h2>
+<p>A revoked certificate can't be "un-revoked"; you need a new one. With Certbot:</p>
+<pre><code class="language-bash">sudo certbot certonly --force-renewal -d example.com -d www.example.com
+sudo systemctl reload nginx     # or apache2 / your server
+</code></pre>
+<p><code>--force-renewal</code> is needed because Certbot otherwise skips certificates that aren't close to expiry. If the revocation was due to a key compromise, generate a new private key too (Certbot creates a new key on renewal by default unless <code>--reuse-key</code> was set).</p>
+<p>For a commercial CA, request a reissue in their dashboard, then install the new certificate and full chain. Check the result:</p>
+<pre><code class="language-bash">echo | openssl s_client -connect example.com:443 -servername example.com 2&gt;/dev/null \
+  | openssl x509 -noout -serial -dates
+</code></pre>
+<p>The serial number should differ from the revoked one. Also make sure every server behind the load balancer / CDN got the new certificate.</p>
+<h2 id="fix-2-macos-and-self-made-development-certificates">Fix 2: macOS and self-made development certificates</h2>
+<p>Apple's requirements for TLS server certificates trusted on macOS include:</p>
+<ul>
+<li>the hostname must be in the <strong>subjectAltName</strong> (the Common Name alone is not accepted),</li>
+<li>an <strong>extendedKeyUsage</strong> containing <code>serverAuth</code>,</li>
+<li>a validity period of <strong>825 days or less</strong>,</li>
+<li>RSA keys of at least 2048 bits and a SHA-2 signature.</li>
+</ul>
+<p>Generate a compliant self-signed certificate:</p>
+<pre><code class="language-bash">openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes \
+  -keyout dev.key -out dev.crt -subj &quot;/CN=myapp.test&quot; \
+  -addext &quot;subjectAltName=DNS:myapp.test,DNS:localhost,IP:127.0.0.1&quot; \
+  -addext &quot;extendedKeyUsage=serverAuth&quot;
+</code></pre>
+<p>(<code>-addext</code> needs OpenSSL 1.1.1 or newer; the macOS system LibreSSL may differ, so use Homebrew OpenSSL if it complains.)</p>
+<p>Easier: use <a href="https://github.com/FiloSottile/mkcert">mkcert</a>, which creates a local CA and compliant certificates:</p>
+<pre><code class="language-bash">mkcert -install
+mkcert myapp.test localhost 127.0.0.1
+</code></pre>
+<h2 id="visitors-what-you-can-do">Visitors: what you can do</h2>
+<p>If a public site shows this, the owner must fix it. You can only wait, or contact them. Don't try to work around it by disabling certificate checks.</p>
+<p>One exception: TLS-inspecting antivirus or corporate proxies replace site certificates with their own. If many unrelated sites show certificate errors at once, check that software, and test from another network.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-cert-common-name-invalid/">NET::ERR_CERT_COMMON_NAME_INVALID</a></li><li><a href="/web/web-net-err-cert-authority-invalid/">NET::ERR_CERT_AUTHORITY_INVALID</a></li><li><a href="/web/web-net-err-cert-date-invalid/">NET::ERR_CERT_DATE_INVALID</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

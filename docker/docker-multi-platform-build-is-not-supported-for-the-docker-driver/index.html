@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: Multi-platform build is not supported for the docker driver — how to fix</title>
+<meta name="description" content="You ran `docker buildx build --platform linux/amd64,linux/arm64` with the default `docker` builder, which can only produce single-platform images in the classic image store. Use a `docker-container` builder, or enable the containerd image store.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-multi-platform-build-is-not-supported-for-the-docker-driver/">
+<meta property="og:title" content="ERROR: Multi-platform build is not supported for the docker driver — how to fix"><meta property="og:description" content="You ran `docker buildx build --platform linux/amd64,linux/arm64` with the default `docker` builder, which can only produce single-platform images in the classic image store. Use a `docker-container` builder, or enable the containerd image store.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-multi-platform-build-is-not-supported-for-the-docker-driver/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: Multi-platform build is not supported for the docker driver \u2014 how to fix", "description": "You ran `docker buildx build --platform linux/amd64,linux/arm64` with the default `docker` builder, which can only produce single-platform images in the classic image store. Use a `docker-container` builder, or enable the containerd image store.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/docker/docker-multi-platform-build-is-not-supported-for-the-docker-driver/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: Multi-platform build is not supported for the docker driver", "item": "https://errorfix-hollis.github.io/docker/docker-multi-platform-build-is-not-supported-for-the-docker-driver/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>ERROR: Multi-platform build is not supported for the docker driver — how to fix</h1>
+<pre class="err"><code>ERROR: Multi-platform build is not supported for the docker driver.
+Switch to a different driver, or turn on the containerd image store, and try again.
+Learn more at https://docs.docker.com/go/build-multi-platform/
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Create and select a container builder: <code>docker buildx create --name multi --driver docker-container --use --bootstrap</code>, then <code>docker buildx build --platform linux/amd64,linux/arm64 -t user/app:1.0 --push .</code> Or enable the containerd image store (Docker Desktop: Settings → General → Use containerd for pulling and storing images).</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>docker buildx</code> runs builds on a <em>builder</em>. The default builder uses the <code>docker</code> driver, which is BuildKit built into the Docker daemon and stores results in the daemon's image store. The classic image store holds one platform per image tag, so it can't hold a multi-platform image (a manifest list with an amd64 and an arm64 variant). Asking for more than one <code>--platform</code> with that builder fails with this error.</p>
+<p>See what you have:</p>
+<pre><code class="language-bash">docker buildx ls      # the * marks the active builder, with its driver
+</code></pre>
+<h2 id="fix-1-use-a-docker-container-builder">Fix 1: use a docker-container builder</h2>
+<pre><code class="language-bash">docker buildx create --name multi --driver docker-container --use --bootstrap
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t youruser/app:1.0 --push .
+</code></pre>
+<p>The <code>docker-container</code> driver runs BuildKit in its own container and can build manifest lists. Its output isn't in your local <code>docker images</code> automatically, so choose where it goes:</p>
+<ul>
+<li><code>--push</code> — push the multi-platform image to a registry (most common; log in first with <code>docker login</code>).</li>
+<li><code>--load</code> — load into the local image store. With the classic store this works only for a <strong>single</strong> platform.</li>
+<li><code>-o type=oci,dest=app.tar</code> — write an OCI archive file.</li>
+</ul>
+<p>Switch back to the default builder any time with <code>docker buildx use default</code>.</p>
+<h2 id="fix-2-turn-on-the-containerd-image-store">Fix 2: turn on the containerd image store</h2>
+<p>The containerd image store can hold multi-platform images, so the default builder can then build them and <code>--load</code> works for several platforms.</p>
+<ul>
+<li><strong>Docker Desktop:</strong> Settings → General → enable <em>Use containerd for pulling and storing images</em>, then Apply &amp; restart.</li>
+<li><strong>Docker Engine on Linux:</strong> add to <code>/etc/docker/daemon.json</code> and restart:</li>
+</ul>
+<pre><code class="language-json">{
+  &quot;features&quot;: {
+    &quot;containerd-snapshotter&quot;: true
+  }
+}
+</code></pre>
+<pre><code class="language-bash">sudo systemctl restart docker
+docker info | grep -i 'storage driver'
+</code></pre>
+<p>Switching image stores hides images and containers from the old store (they aren't deleted, but you'll need to pull or rebuild), so plan for that on machines with lots of local state.</p>
+<h2 id="building-for-other-cpus-needs-emulation-or-native-nodes">Building for other CPUs needs emulation (or native nodes)</h2>
+<p>Building <code>linux/arm64</code> on an amd64 machine (or the reverse) runs the <code>RUN</code> steps under QEMU. Docker Desktop includes it. On Linux, install the binfmt handlers if <code>docker buildx ls</code> doesn't list the platform you need:</p>
+<pre><code class="language-bash">docker run --privileged --rm tonistiigi/binfmt --install all
+</code></pre>
+<p>Emulated builds are slow. For heavy compile steps, consider cross-compiling in the Dockerfile using the <code>BUILDPLATFORM</code>/<code>TARGETPLATFORM</code> build args, or add a native arm64 node to the builder with <code>docker buildx create --append</code>.</p>
+<h2 id="in-ci-github-actions">In CI (GitHub Actions)</h2>
+<p>The usual setup is <code>docker/setup-qemu-action</code> followed by <code>docker/setup-buildx-action</code> (which creates a <code>docker-container</code> builder) before <code>docker/build-push-action</code> with <code>platforms: linux/amd64,linux/arm64</code> and <code>push: true</code>.</p>
+<h2 id="only-need-one-platform">Only need one platform?</h2>
+<p>If you just want an image for a different single architecture, pass one value, e.g. <code>--platform linux/amd64</code>. That works with the default <code>docker</code> driver and loads straight into <code>docker images</code>.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-exec-format-error/">exec format error</a></li><li><a href="/docker/docker-no-matching-manifest/">no matching manifest for linux/arm64/v8 in the manifest list entries</a></li><li><a href="/docker/docker-requested-image-platform-does-not-match-host-platform/">WARNING: The requested image&#x27;s platform (linux/amd64) does not match the detected host platform (linux/arm64/v8)</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

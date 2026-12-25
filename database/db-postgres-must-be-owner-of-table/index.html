@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: must be owner of table (PostgreSQL) — how to fix</title>
+<meta name="description" content="Only the owner of a table (or a superuser, or a member of the owning role) may ALTER, DROP or index it. GRANT ALL does not make you the owner.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-must-be-owner-of-table/">
+<meta property="og:title" content="ERROR: must be owner of table (PostgreSQL) — how to fix"><meta property="og:description" content="Only the owner of a table (or a superuser, or a member of the owning role) may ALTER, DROP or index it. GRANT ALL does not make you the owner.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-must-be-owner-of-table/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: must be owner of table (PostgreSQL) \u2014 how to fix", "description": "Only the owner of a table (or a superuser, or a member of the owning role) may ALTER, DROP or index it. GRANT ALL does not make you the owner.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/database/db-postgres-must-be-owner-of-table/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: must be owner of table", "item": "https://errorfix-hollis.github.io/database/db-postgres-must-be-owner-of-table/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: must be owner of table (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  must be owner of table users
+ERROR:  must be owner of relation users
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run the statement as the table owner, or have the owner/superuser transfer it: <code>ALTER TABLE users OWNER TO app_user;</code>. For a whole schema use <code>REASSIGN OWNED BY old_role TO app_user;</code>. Or grant the owning role to your user: <code>GRANT old_role TO app_user;</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In PostgreSQL every table, sequence, view and function has an <strong>owner</strong> role. Some operations are reserved for the owner and cannot be granted with <code>GRANT</code>, including:</p>
+<ul>
+<li><code>ALTER TABLE</code> (add/drop columns, add constraints, rename)</li>
+<li><code>DROP TABLE</code></li>
+<li><code>CREATE INDEX</code> on the table</li>
+<li><code>COMMENT ON TABLE</code>, <code>ALTER TABLE ... OWNER TO</code></li>
+</ul>
+<p>So even <code>GRANT ALL PRIVILEGES ON users TO app_user</code> is not enough to run a migration that alters <code>users</code>. This is the classic situation where tables were created by <code>postgres</code> (e.g. restored from a dump) and the app's migration user later tries to change them.</p>
+<p>Find the current owner:</p>
+<pre><code class="language-sql">SELECT tablename, tableowner FROM pg_tables WHERE tablename = 'users';
+</code></pre>
+<p>or <code>\dt users</code> in psql.</p>
+<h2 id="fix-1-transfer-ownership-to-the-role-that-runs-migrations">Fix 1: transfer ownership to the role that runs migrations</h2>
+<p>Connect as the current owner or a superuser:</p>
+<pre><code class="language-sql">ALTER TABLE users OWNER TO app_user;
+</code></pre>
+<p>Remember related objects: sequences (<code>ALTER SEQUENCE users_id_seq OWNER TO app_user;</code>), views and functions have their own owners. A sequence owned by a column (<code>serial</code>/identity) follows its table when the table's owner changes.</p>
+<h2 id="fix-2-transfer-everything-owned-by-a-role">Fix 2: transfer everything owned by a role</h2>
+<p>To move all objects that <code>postgres</code> (or an old role) owns in the <strong>current database</strong>:</p>
+<pre><code class="language-sql">REASSIGN OWNED BY old_owner TO app_user;
+</code></pre>
+<p>Run it in each database concerned. Be careful with <code>REASSIGN OWNED BY postgres</code>: it also reassigns other objects owned by <code>postgres</code> in that database, and it fails for objects required by the system. In that case, change owners per table with a loop:</p>
+<pre><code class="language-sql">DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('ALTER TABLE public.%I OWNER TO app_user', r.tablename);
+  END LOOP;
+END $$;
+</code></pre>
+<h2 id="fix-3-make-the-user-a-member-of-the-owning-role">Fix 3: make the user a member of the owning role</h2>
+<p>Members of the owning role can act as owner. Useful when several users should manage the same tables:</p>
+<pre><code class="language-sql">CREATE ROLE app_owner NOLOGIN;
+ALTER TABLE users OWNER TO app_owner;
+GRANT app_owner TO app_user, migrator;
+</code></pre>
+<p>If the role was created with <code>NOINHERIT</code>, the member must run <code>SET ROLE app_owner;</code> first.</p>
+<h2 id="fix-4-restore-dumps-without-the-original-owners">Fix 4: restore dumps without the original owners</h2>
+<p>When restoring a dump made on another server, skip ownership so all objects belong to the restoring user:</p>
+<pre><code class="language-bash">pg_restore --no-owner --role=app_user -d mydb dump.backup
+</code></pre>
+<p>For a plain SQL dump, create it with <code>pg_dump --no-owner</code> and run it as <code>app_user</code>.</p>
+<h2 id="fix-5-managed-databases-rds-cloud-sql-azure">Fix 5: managed databases (RDS, Cloud SQL, Azure)</h2>
+<p>The admin user on managed services is not a true superuser. It can still run <code>ALTER TABLE ... OWNER TO</code> if it is a member of both the current owner role and the new owner role, so grant those memberships first:</p>
+<pre><code class="language-sql">GRANT old_owner TO admin_user;
+GRANT app_user TO admin_user;
+ALTER TABLE users OWNER TO app_user;
+</code></pre>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-permission-denied-for-schema-public/">ERROR: permission denied for schema public</a></li><li><a href="/database/db-postgres-permission-denied-for-table/">ERROR: permission denied for table</a></li><li><a href="/database/db-postgres-role-does-not-exist/">FATAL: role &quot;username&quot; does not exist</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

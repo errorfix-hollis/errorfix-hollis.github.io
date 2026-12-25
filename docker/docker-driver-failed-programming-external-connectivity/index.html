@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>driver failed programming external connectivity on endpoint (Docker) — how to fix</title>
+<meta name="description" content="Docker could not set up the published port (-p) for the container. The tail of the message says why: the host port is in use, the firewall/iptables rules Docker manages are missing, or the userland proxy failed to bind.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-driver-failed-programming-external-connectivity/">
+<meta property="og:title" content="driver failed programming external connectivity on endpoint (Docker) — how to fix"><meta property="og:description" content="Docker could not set up the published port (-p) for the container. The tail of the message says why: the host port is in use, the firewall/iptables rules Docker manages are missing, or the userland proxy failed to bind.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-driver-failed-programming-external-connectivity/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "driver failed programming external connectivity on endpoint (Docker) \u2014 how to fix", "description": "Docker could not set up the published port (-p) for the container. The tail of the message says why: the host port is in use, the firewall/iptables rules Docker manages are missing, or the userland proxy failed to bind.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/docker/docker-driver-failed-programming-external-connectivity/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "driver failed programming external connectivity on endpoint", "item": "https://errorfix-hollis.github.io/docker/docker-driver-failed-programming-external-connectivity/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>driver failed programming external connectivity on endpoint (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: driver failed programming external connectivity on endpoint web (3f2a...): Bind for 0.0.0.0:80 failed: port is already allocated
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the end of the message. For <code>port is already allocated</code> / <code>address already in use</code>, find the holder with <code>sudo ss -ltnp 'sport = :80'</code> or <code>docker ps --filter publish=80</code> and stop it or use another host port (<code>-p 8080:80</code>). For iptables errors (<code>No chain/target/match by that name</code>), run <code>sudo systemctl restart docker</code> after any firewall reload.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When you publish a port (<code>docker run -p 80:80</code> or <code>ports:</code> in Compose), Docker's bridge driver adds NAT rules in iptables and usually starts a <code>docker-proxy</code> process bound to the host port. If any of that fails, the container is created but cannot start, and you get this message. The useful part is after the endpoint ID.</p>
+<h2 id="cause-1-the-host-port-is-already-in-use">Cause 1: the host port is already in use</h2>
+<pre><code class="language-text">... Bind for 0.0.0.0:80 failed: port is already allocated
+... listen tcp4 0.0.0.0:80: bind: address already in use
+</code></pre>
+<p>"Port is already allocated" means another <em>container</em> holds it; "address already in use" usually means a host process (nginx, Apache, another dev server) does.</p>
+<pre><code class="language-bash">docker ps --filter &quot;publish=80&quot;
+sudo ss -ltnp 'sport = :80'
+</code></pre>
+<p>Then stop the other container (<code>docker stop &lt;name&gt;</code>), stop the host service (<code>sudo systemctl stop nginx</code>), or map a different host port:</p>
+<pre><code class="language-bash">docker run -p 8080:80 nginx
+</code></pre>
+<p>In Compose, an old stack from another project directory can still hold the port. <code>docker compose ls</code> lists running projects; <code>docker compose -p &lt;project&gt; down</code> stops one. More detail on the <a href="/docker/docker-port-is-already-allocated/">port is already allocated</a> page.</p>
+<h2 id="cause-2-iptables-rules-were-flushed-firewall-reload">Cause 2: iptables rules were flushed (firewall reload)</h2>
+<pre><code class="language-text">... (iptables failed: iptables --wait -t nat -A DOCKER ... iptables: No chain/target/match by that name.
+</code></pre>
+<p>Docker creates its own chains (<code>DOCKER</code>, <code>DOCKER-USER</code>, ...) at daemon start. Reloading firewalld, restarting <code>ufw</code>, or running a script that flushes iptables deletes them, and new containers can't be wired up. Restart the daemon to recreate the chains:</p>
+<pre><code class="language-bash">sudo systemctl restart docker
+</code></pre>
+<p>Restarting Docker stops running containers unless they have a restart policy (<code>--restart unless-stopped</code>) or <code>live-restore</code> is enabled. If a firewall service keeps wiping the rules, make sure it starts <em>before</em> Docker, or configure it to leave Docker's chains alone.</p>
+<h2 id="cause-3-stale-state-after-a-crash-or-upgrade">Cause 3: stale state after a crash or upgrade</h2>
+<p>Sometimes Docker thinks a port is allocated by a container that no longer exists, often after an unclean shutdown. Remove stopped containers and unused networks, then restart the daemon:</p>
+<pre><code class="language-bash">docker container prune
+docker network prune
+sudo systemctl restart docker
+</code></pre>
+<p>On Docker Desktop (Windows/macOS), use Restart from the whale menu. On Windows, a port can also be reserved by the OS itself (Hyper-V/WinNAT excluded port ranges); check with:</p>
+<pre><code class="language-powershell">netsh interface ipv4 show excludedportrange protocol=tcp
+</code></pre>
+<p>If your port is inside one of the listed ranges, choose a port outside it.</p>
+<h2 id="cause-4-binding-to-an-ip-the-host-doesnt-have">Cause 4: binding to an IP the host doesn't have</h2>
+<pre><code class="language-text">... listen tcp4 192.168.1.10:80: bind: cannot assign requested address
+</code></pre>
+<p><code>-p 192.168.1.10:80:80</code> only works if the host has that address. Check <code>ip -4 addr</code>, use the right IP, or drop it to bind on all interfaces (<code>-p 80:80</code>) or localhost only (<code>-p 127.0.0.1:80:80</code>).</p>
+<h2 id="cause-5-privileged-port-with-rootless-docker">Cause 5: privileged port with rootless Docker</h2>
+<p>Rootless Docker cannot bind ports below 1024 by default (<code>permission denied</code>). Use a high port such as <code>-p 8080:80</code>, or lower the unprivileged port start on the host:</p>
+<pre><code class="language-bash">sudo sysctl net.ipv4.ip_unprivileged_port_start=80
+</code></pre>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-container-name-already-in-use/">Conflict. The container name is already in use by container</a></li><li><a href="/docker/docker-port-is-already-allocated/">Bind for 0.0.0.0:8080 failed: port is already allocated</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

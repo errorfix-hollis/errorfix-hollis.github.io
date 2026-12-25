@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: cannot drop the currently open database (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL won&#x27;t drop the database your own session is connected to. Connect to a different database (such as `postgres`) and run `DROP DATABASE` from there.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-cannot-drop-the-currently-open-database/">
+<meta property="og:title" content="ERROR: cannot drop the currently open database (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL won&#x27;t drop the database your own session is connected to. Connect to a different database (such as `postgres`) and run `DROP DATABASE` from there.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-cannot-drop-the-currently-open-database/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: cannot drop the currently open database (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL won't drop the database your own session is connected to. Connect to a different database (such as `postgres`) and run `DROP DATABASE` from there.", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/database/db-postgres-cannot-drop-the-currently-open-database/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: cannot drop the currently open database", "item": "https://errorfix-hollis.github.io/database/db-postgres-cannot-drop-the-currently-open-database/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: cannot drop the currently open database (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>mydb=# DROP DATABASE mydb;
+ERROR:  cannot drop the currently open database
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Switch databases first: in psql run <code>\c postgres</code> and then <code>DROP DATABASE mydb;</code>. Or from the shell: <code>dropdb mydb</code> (it connects to the <code>postgres</code> maintenance database). If other sessions are still connected, use <code>DROP DATABASE mydb WITH (FORCE);</code> on PostgreSQL 13+.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A PostgreSQL connection is always attached to exactly one database, and a database can't be removed while you're inside it. The prompt shows where you are: <code>mydb=#</code> means your session is connected to <code>mydb</code>.</p>
+<h2 id="fix-1-connect-to-another-database-in-psql">Fix 1: connect to another database in psql</h2>
+<pre><code class="language-sql">\c postgres
+DROP DATABASE mydb;
+</code></pre>
+<p>Any database other than the target works; <code>postgres</code> exists by default for exactly this kind of maintenance. <code>template1</code> also exists, but avoid leaving sessions in it, because it blocks <code>CREATE DATABASE</code> (which copies <code>template1</code>).</p>
+<h2 id="fix-2-use-dropdb-from-the-shell">Fix 2: use <code>dropdb</code> from the shell</h2>
+<pre><code class="language-bash">dropdb mydb
+dropdb -h localhost -U postgres mydb
+dropdb --if-exists mydb
+</code></pre>
+<p><code>dropdb</code> connects to the <code>postgres</code> database by default, so it never hits this error. Use <code>--maintenance-db=other</code> if <code>postgres</code> doesn't exist on your server.</p>
+<h2 id="fix-3-in-application-code-migration-tools">Fix 3: in application code / migration tools</h2>
+<p>If your app's connection string points to <code>mydb</code> and the code runs <code>DROP DATABASE mydb</code>, it fails the same way. Open a separate connection to <code>postgres</code> for the drop:</p>
+<pre><code class="language-python">import psycopg2
+
+conn = psycopg2.connect(dbname=&quot;postgres&quot;, user=&quot;postgres&quot;, host=&quot;localhost&quot;)
+conn.autocommit = True          # DROP DATABASE can't run inside a transaction
+with conn.cursor() as cur:
+    cur.execute(&quot;DROP DATABASE IF EXISTS mydb&quot;)
+conn.close()
+</code></pre>
+<p>Note the <code>autocommit</code>: without it you get <code>DROP DATABASE cannot run inside a transaction block</code>.</p>
+<p>GUI tools (pgAdmin, DBeaver) have the same rule: close query tabs connected to that database or run the drop from a connection to <code>postgres</code>.</p>
+<h2 id="next-error-other-sessions-are-connected">Next error: other sessions are connected</h2>
+<p>Once you're out of the database, you may see:</p>
+<pre><code>ERROR:  database &quot;mydb&quot; is being accessed by other users
+DETAIL:  There is 1 other session using the database.
+</code></pre>
+<p>On PostgreSQL 13 and later, force it (this terminates those connections):</p>
+<pre><code class="language-sql">DROP DATABASE mydb WITH (FORCE);
+</code></pre>
+<pre><code class="language-bash">dropdb --force mydb
+</code></pre>
+<p>On older versions, terminate the sessions first:</p>
+<pre><code class="language-sql">SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = 'mydb' AND pid &lt;&gt; pg_backend_pid();
+DROP DATABASE mydb;
+</code></pre>
+<p>See <a href="/database/db-postgres-database-is-being-accessed-by-other-users/">database is being accessed by other users</a> for preventing reconnects while you drop.</p>
+<h2 id="permissions">Permissions</h2>
+<p>Only the database owner or a superuser can drop it. If you get <code>must be owner of database mydb</code>, connect as that role (<code>psql -U postgres</code>) or have the owner run the command.</p>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-database-does-not-exist/">FATAL: database &quot;myapp&quot; does not exist</a></li><li><a href="/database/db-postgres-database-is-being-accessed-by-other-users/">ERROR: database is being accessed by other users</a></li><li><a href="/database/db-postgres-must-be-owner-of-table/">ERROR: must be owner of table</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

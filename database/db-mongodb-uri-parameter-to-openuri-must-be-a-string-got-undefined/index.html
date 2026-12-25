@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MongooseError: The `uri` parameter to `openUri()` must be a string, got &quot;undefined&quot; — how to fix</title>
+<meta name="description" content="mongoose.connect() received undefined instead of a connection string. Almost always process.env.MONGO_URI (or similar) isn&#x27;t set: dotenv wasn&#x27;t loaded, loaded too late, looked in the wrong folder, or the variable name doesn&#x27;t match.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-uri-parameter-to-openuri-must-be-a-string-got-undefined/">
+<meta property="og:title" content="MongooseError: The `uri` parameter to `openUri()` must be a string, got &quot;undefined&quot; — how to fix"><meta property="og:description" content="mongoose.connect() received undefined instead of a connection string. Almost always process.env.MONGO_URI (or similar) isn&#x27;t set: dotenv wasn&#x27;t loaded, loaded too late, looked in the wrong folder, or the variable name doesn&#x27;t match.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-uri-parameter-to-openuri-must-be-a-string-got-undefined/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MongooseError: The `uri` parameter to `openUri()` must be a string, got \"undefined\" \u2014 how to fix", "description": "mongoose.connect() received undefined instead of a connection string. Almost always process.env.MONGO_URI (or similar) isn't set: dotenv wasn't loaded, loaded too late, looked in the wrong folder, or the variable name doesn't match.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/database/db-mongodb-uri-parameter-to-openuri-must-be-a-string-got-undefined/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "MongooseError: The `uri` parameter to `openUri()` must be a string, got \"undefined\"", "item": "https://errorfix-hollis.github.io/database/db-mongodb-uri-parameter-to-openuri-must-be-a-string-got-undefined/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>MongooseError: The `uri` parameter to `openUri()` must be a string, got &quot;undefined&quot; — how to fix</h1>
+<pre class="err"><code>MongooseError: The `uri` parameter to `openUri()` must be a string, got &quot;undefined&quot;. Make sure the first parameter to `mongoose.connect()` or `mongoose.createConnection()` is a string.
+    at NativeConnection.createClient (/app/node_modules/mongoose/lib/drivers/node-mongodb-native/connection.js)
+    at Mongoose.connect (/app/node_modules/mongoose/lib/mongoose.js)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Load env vars before anything reads them: put <code>require('dotenv').config()</code> (or <code>import 'dotenv/config'</code>) at the very top of your entry file, keep <code>.env</code> in the directory you start node from, and make sure the name matches exactly, e.g. <code>MONGO_URI=mongodb://127.0.0.1:27017/app</code>. Debug with <code>console.log(process.env.MONGO_URI)</code>. On Node 20.6+ you can also run <code>node --env-file=.env server.js</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Your code calls something like:</p>
+<pre><code class="language-js">mongoose.connect(process.env.MONGO_URI);
+</code></pre>
+<p>and <code>process.env.MONGO_URI</code> is <code>undefined</code> at that moment. Mongoose checks the type before connecting and throws this error. The problem is not MongoDB itself; it's that the environment variable never reached your Node process.</p>
+<p>Debug it right before the call:</p>
+<pre><code class="language-js">console.log('MONGO_URI =', process.env.MONGO_URI);
+</code></pre>
+<h2 id="cause-1-dotenv-isnt-loaded-or-is-loaded-too-late">Cause 1: dotenv isn't loaded (or is loaded too late)</h2>
+<p>Node does <strong>not</strong> read <code>.env</code> files on its own (unless you use <code>--env-file</code>, see below). With the <code>dotenv</code> package:</p>
+<pre><code class="language-bash">npm install dotenv
+</code></pre>
+<pre><code class="language-js">// server.js: first lines
+require('dotenv').config();
+const mongoose = require('mongoose');
+
+mongoose.connect(process.env.MONGO_URI);
+</code></pre>
+<p>With ES modules, <code>import</code> statements are hoisted and evaluated before your code runs, so calling <code>dotenv.config()</code> in the body is too late if an imported module (e.g. <code>./db.js</code>) reads <code>process.env</code> at import time. Use the side-effect import as the first import:</p>
+<pre><code class="language-js">import 'dotenv/config';
+import { connectDB } from './db.js';
+</code></pre>
+<h2 id="cause-2-env-is-in-a-different-folder">Cause 2: .env is in a different folder</h2>
+<p><code>dotenv.config()</code> looks for <code>.env</code> in the <strong>current working directory</strong> (where you ran <code>node</code>), not next to the script. Running <code>node src/server.js</code> from the project root finds <code>./.env</code>; running from <code>src/</code> doesn't. Either start from the right folder or give an explicit path:</p>
+<pre><code class="language-js">const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+</code></pre>
+<p>Also check the file is really named <code>.env</code> and not <code>.env.txt</code> (Windows Explorer hides extensions) and that it's not inside <code>.gitignore</code>-excluded folders that never got copied to the server.</p>
+<h2 id="cause-3-the-variable-name-or-syntax-doesnt-match">Cause 3: the variable name or syntax doesn't match</h2>
+<p><code>MONGODB_URI</code> in <code>.env</code> but <code>MONGO_URI</code> in code is a very common mismatch. The <code>.env</code> line should look like:</p>
+<pre><code class="language-ini">MONGO_URI=mongodb://127.0.0.1:27017/myapp
+# or Atlas
+MONGO_URI=mongodb+srv://user:pass@cluster0.example.mongodb.net/myapp
+</code></pre>
+<p>No spaces around <code>=</code>, and no <code>export</code> or semicolons needed.</p>
+<h2 id="cause-4-deployment-has-no-env">Cause 4: deployment has no .env</h2>
+<p><code>.env</code> usually isn't committed, so on Render, Railway, Vercel, Heroku, Docker or CI the variable must be set in the platform's environment settings. For Docker:</p>
+<pre><code class="language-bash">docker run --env-file .env myapp
+</code></pre>
+<p>or <code>env_file: .env</code> in a Compose service. Redeploy/restart after adding variables.</p>
+<h2 id="option-nodes-built-in-env-file">Option: Node's built-in --env-file</h2>
+<p>Node.js 20.6 and newer can load the file without dotenv:</p>
+<pre><code class="language-bash">node --env-file=.env server.js
+</code></pre>
+<h2 id="fail-fast-with-a-clear-message">Fail fast with a clear message</h2>
+<pre><code class="language-js">const uri = process.env.MONGO_URI;
+if (!uri) throw new Error('MONGO_URI is not set');
+await mongoose.connect(uri);
+</code></pre>
+<p>If the URI is set but malformed, you'll get a different error such as <a href="/database/db-mongodb-mongoparseerror-invalid-scheme/">Invalid scheme</a> instead.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-mongoparseerror-invalid-scheme/">MongoParseError: Invalid scheme, expected connection string to start with &quot;mongodb://&quot; or &quot;mongodb+srv://&quot;</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li><li><a href="/database/db-mongodb-server-selection-timed-out/">MongoServerSelectionError: Server selection timed out after 30000 ms</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

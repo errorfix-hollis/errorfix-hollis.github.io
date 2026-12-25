@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>http: server gave HTTP response to HTTPS client (Docker) — how to fix</title>
+<meta name="description" content="Docker always talks HTTPS to registries, but your private registry only serves plain HTTP. Either enable TLS on the registry or list it under insecure-registries in daemon.json.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-http-server-gave-http-response-to-https-client/">
+<meta property="og:title" content="http: server gave HTTP response to HTTPS client (Docker) — how to fix"><meta property="og:description" content="Docker always talks HTTPS to registries, but your private registry only serves plain HTTP. Either enable TLS on the registry or list it under insecure-registries in daemon.json.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-http-server-gave-http-response-to-https-client/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "http: server gave HTTP response to HTTPS client (Docker) \u2014 how to fix", "description": "Docker always talks HTTPS to registries, but your private registry only serves plain HTTP. Either enable TLS on the registry or list it under insecure-registries in daemon.json.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/docker/docker-http-server-gave-http-response-to-https-client/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "http: server gave HTTP response to HTTPS client", "item": "https://errorfix-hollis.github.io/docker/docker-http-server-gave-http-response-to-https-client/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>http: server gave HTTP response to HTTPS client (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: Get &quot;https://192.168.1.50:5000/v2/&quot;: http: server gave HTTP response to HTTPS client
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Best: put TLS on the registry. Quick fix: add <code>{"insecure-registries": ["192.168.1.50:5000"]}</code> to <code>/etc/docker/daemon.json</code> (Docker Desktop: Settings &gt; Docker Engine), then <code>sudo systemctl restart docker</code>. Do this on every machine that pushes or pulls. containerd/Kubernetes nodes and buildx need their own config.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When you <code>docker push</code> or <code>docker pull</code> <code>host:port/image</code>, the Docker daemon connects to the registry with HTTPS. Your registry (often <code>registry:2</code> started with <code>docker run -p 5000:5000 registry:2</code>) answers in plain HTTP, so the Go HTTP client in the daemon reports this error.</p>
+<p>Registries on <code>localhost</code> / <code>127.0.0.0/8</code> are treated as insecure automatically, which is why pushing to <code>localhost:5000</code> works but <code>192.168.1.50:5000</code> or <code>myhost:5000</code> doesn't.</p>
+<h2 id="fix-1-recommended-serve-the-registry-over-tls">Fix 1 (recommended): serve the registry over TLS</h2>
+<p>Put a real certificate on the registry, either directly:</p>
+<pre><code class="language-bash">docker run -d -p 5000:5000 --name registry \
+  -v /certs:/certs \
+  -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/domain.crt \
+  -e REGISTRY_HTTP_TLS_KEY=/certs/domain.key \
+  registry:2
+</code></pre>
+<p>or behind a reverse proxy (nginx, Caddy, Traefik) that terminates TLS. If you use a self-signed or internal-CA certificate, trust it on each client by copying the CA cert to <code>/etc/docker/certs.d/&lt;host&gt;:&lt;port&gt;/ca.crt</code>. No restart is needed for that.</p>
+<h2 id="fix-2-mark-the-registry-as-insecure">Fix 2: mark the registry as insecure</h2>
+<p>On every machine that talks to the registry, edit <code>/etc/docker/daemon.json</code> (create it if missing; keep it valid JSON and merge with existing keys):</p>
+<pre><code class="language-json">{
+  &quot;insecure-registries&quot;: [&quot;192.168.1.50:5000&quot;]
+}
+</code></pre>
+<pre><code class="language-bash">sudo systemctl restart docker
+docker info | grep -A3 &quot;Insecure Registries&quot;
+</code></pre>
+<p>The entry must match exactly what you type in the image name, including the port. <code>myhost:5000</code> and <code>192.168.1.50:5000</code> are different entries.</p>
+<p><strong>Docker Desktop:</strong> Settings &gt; Docker Engine, add the same key to the JSON there, then Apply &amp; restart.</p>
+<p>Traffic, including registry credentials, is unencrypted. Only use this on trusted networks.</p>
+<h2 id="fix-3-kubernetes-nodes-using-containerd">Fix 3: Kubernetes nodes using containerd</h2>
+<p>Kubelet pulls go through containerd, which ignores Docker's <code>daemon.json</code>. With the <code>config_path</code> registry setup (<code>/etc/containerd/certs.d</code>), create <code>/etc/containerd/certs.d/192.168.1.50:5000/hosts.toml</code>:</p>
+<pre><code class="language-toml">server = &quot;http://192.168.1.50:5000&quot;
+
+[host.&quot;http://192.168.1.50:5000&quot;]
+  capabilities = [&quot;pull&quot;, &quot;resolve&quot;]
+</code></pre>
+<p>Make sure <code>/etc/containerd/config.toml</code> points <code>config_path</code> at <code>/etc/containerd/certs.d</code>, then <code>sudo systemctl restart containerd</code>. The exact config section differs between containerd versions, so check the docs for yours. k3s, kind and minikube have their own registry options.</p>
+<h2 id="fix-4-docker-buildx-with-the-docker-container-driver">Fix 4: docker buildx with the docker-container driver</h2>
+<p>A buildx builder runs BuildKit in its own container and doesn't read <code>daemon.json</code> either. Create a BuildKit config file <code>buildkitd.toml</code>:</p>
+<pre><code class="language-toml">[registry.&quot;192.168.1.50:5000&quot;]
+  http = true
+  insecure = true
+</code></pre>
+<pre><code class="language-bash">docker buildx create --name lan --config buildkitd.toml --use
+docker buildx build --push -t 192.168.1.50:5000/app:latest .
+</code></pre>
+<h2 id="check">Check</h2>
+<pre><code class="language-bash">curl -v http://192.168.1.50:5000/v2/_catalog
+</code></pre>
+<p>If plain HTTP answers and HTTPS fails, this error is expected until one of the fixes above is applied.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-context-deadline-exceeded/">Error response from daemon: Get &quot;https://registry-1.docker.io/v2/&quot;: context deadline exceeded</a></li><li><a href="/docker/docker-unauthorized-authentication-required/">unauthorized: authentication required</a></li><li><a href="/web/web-x509-certificate-signed-by-unknown-authority/">x509: certificate signed by unknown authority</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

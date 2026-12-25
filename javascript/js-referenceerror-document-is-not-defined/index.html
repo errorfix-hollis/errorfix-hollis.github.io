@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReferenceError: document is not defined (JavaScript) — how to fix</title>
+<meta name="description" content="Code that uses the browser DOM (`document`) ran in an environment without one: Node.js, server-side rendering in Next.js/Nuxt/SvelteKit, a Web Worker, or a test runner configured for the node environment.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-referenceerror-document-is-not-defined/">
+<meta property="og:title" content="ReferenceError: document is not defined (JavaScript) — how to fix"><meta property="og:description" content="Code that uses the browser DOM (`document`) ran in an environment without one: Node.js, server-side rendering in Next.js/Nuxt/SvelteKit, a Web Worker, or a test runner configured for the node environment.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-referenceerror-document-is-not-defined/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ReferenceError: document is not defined (JavaScript) \u2014 how to fix", "description": "Code that uses the browser DOM (`document`) ran in an environment without one: Node.js, server-side rendering in Next.js/Nuxt/SvelteKit, a Web Worker, or a test runner configured for the node environment.", "dateModified": "2026-12-21", "url": "https://errorfix-hollis.github.io/javascript/js-referenceerror-document-is-not-defined/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "ReferenceError: document is not defined", "item": "https://errorfix-hollis.github.io/javascript/js-referenceerror-document-is-not-defined/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>ReferenceError: document is not defined (JavaScript) — how to fix</h1>
+<pre class="err"><code>ReferenceError: document is not defined
+    at Object.&lt;anonymous&gt; (/app/index.js:1:15)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run DOM code only in the browser: move it into <code>useEffect</code>/<code>onMounted</code>/<code>onMount</code>, guard with <code>if (typeof document !== 'undefined')</code>, or load the component client-only (Next.js <code>dynamic(() =&gt; import('./X'), { ssr: false })</code> from a Client Component). For a plain Node script, don't use <code>document</code> (use jsdom or cheerio to parse HTML). In Jest set <code>testEnvironment: 'jsdom'</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>document</code> is a global that only browsers provide (on the main thread). Node.js has no DOM, so any reference to <code>document</code> there throws. This happens when:</p>
+<ul>
+<li>you run a front-end file directly with <code>node file.js</code>,</li>
+<li>a framework renders your component on the server first (SSR / static generation),</li>
+<li>a library touches <code>document</code> as soon as it is imported,</li>
+<li>tests run in Jest/Vitest's <code>node</code> environment,</li>
+<li>code runs inside a Web Worker or Service Worker.</li>
+</ul>
+<h2 id="cause-1-running-browser-code-with-node">Cause 1: running browser code with Node</h2>
+<p>If you wrote a script for a web page, open it in the browser via an HTML file:</p>
+<pre><code class="language-html">&lt;script src=&quot;index.js&quot; defer&gt;&lt;/script&gt;
+</code></pre>
+<p>If you need to process HTML in Node, use a DOM implementation instead of the global:</p>
+<pre><code class="language-js">import { JSDOM } from &quot;jsdom&quot;;
+const { document } = new JSDOM(&quot;&lt;p&gt;Hello&lt;/p&gt;&quot;).window;
+console.log(document.querySelector(&quot;p&quot;).textContent);
+</code></pre>
+<h2 id="cause-2-ssr-in-nextjs-nuxt-sveltekit-remix">Cause 2: SSR in Next.js, Nuxt, SvelteKit, Remix</h2>
+<p>Component bodies run on the server during rendering. Move DOM access to code that only runs in the browser.</p>
+<p>React (including Next.js Client Components):</p>
+<pre><code class="language-jsx">&quot;use client&quot;;
+import { useEffect } from &quot;react&quot;;
+
+export default function Title({ text }) {
+  useEffect(() =&gt; {
+    document.title = text;   // runs only in the browser, after mount
+  }, [text]);
+  return null;
+}
+</code></pre>
+<p>Note that <code>"use client"</code> alone is not enough: Client Components are still pre-rendered on the server. Only effects and event handlers are browser-only.</p>
+<p>Vue/Nuxt: put the code in <code>onMounted(() =&gt; { ... })</code> or wrap the component in <code>&lt;ClientOnly&gt;</code>. Svelte/SvelteKit: use <code>onMount</code>, or check <code>browser</code> from <code>$app/environment</code>.</p>
+<h2 id="cause-3-a-library-uses-document-on-import">Cause 3: a library uses <code>document</code> on import</h2>
+<p>Some chart, editor and map libraries touch the DOM at import time, so even importing them on the server fails. In Next.js load them client-only:</p>
+<pre><code class="language-jsx">&quot;use client&quot;;
+import dynamic from &quot;next/dynamic&quot;;
+
+const Editor = dynamic(() =&gt; import(&quot;./Editor&quot;), { ssr: false });
+</code></pre>
+<p>In the App Router, <code>ssr: false</code> is only allowed inside a Client Component. Alternatively import the library lazily inside <code>useEffect</code>:</p>
+<pre><code class="language-js">useEffect(() =&gt; {
+  import(&quot;some-lib&quot;).then(({ init }) =&gt; init(document.getElementById(&quot;x&quot;)));
+}, []);
+</code></pre>
+<h2 id="fix-4-guard-shared-code">Fix 4: guard shared code</h2>
+<p>For utilities used on both server and client:</p>
+<pre><code class="language-js">if (typeof document !== &quot;undefined&quot;) {
+  document.body.classList.add(&quot;ready&quot;);
+}
+</code></pre>
+<p>Use <code>typeof</code>: a bare <code>if (document)</code> throws the same ReferenceError.</p>
+<h2 id="cause-5-test-environment">Cause 5: test environment</h2>
+<p>Jest (since v27) and Vitest default to the <code>node</code> environment. For DOM tests:</p>
+<pre><code class="language-js">// jest.config.js  (requires: npm i -D jest-environment-jsdom)
+module.exports = { testEnvironment: &quot;jsdom&quot; };
+</code></pre>
+<pre><code class="language-js">// vitest.config.js  (requires: npm i -D jsdom)
+export default { test: { environment: &quot;jsdom&quot; } };
+</code></pre>
+<p>Or per file with a <code>/** @jest-environment jsdom */</code> docblock at the top.</p>
+<h2 id="cause-6-web-workers">Cause 6: Web Workers</h2>
+<p>Workers have no <code>document</code>. Do the computation in the worker, <code>postMessage</code> the result back, and update the DOM on the main thread.</p>
+<p class="upd">Last updated 2026-12-21.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-hydration-failed-initial-ui-does-not-match/">Hydration failed because the initial UI does not match what was rendered on the server</a></li><li><a href="/javascript/js-referenceerror-is-not-defined/">ReferenceError: x is not defined</a></li><li><a href="/javascript/js-referenceerror-window-is-not-defined/">ReferenceError: window is not defined</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

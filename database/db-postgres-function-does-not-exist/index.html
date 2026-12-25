@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: function does not exist (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL found no function with that name and those argument types. Usually an argument needs a cast (round(x::numeric, 2)), an extension isn&#x27;t installed, or the function is in another schema. Here is how to find which.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-function-does-not-exist/">
+<meta property="og:title" content="ERROR: function does not exist (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL found no function with that name and those argument types. Usually an argument needs a cast (round(x::numeric, 2)), an extension isn&#x27;t installed, or the function is in another schema. Here is how to find which.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-function-does-not-exist/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: function does not exist (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL found no function with that name and those argument types. Usually an argument needs a cast (round(x::numeric, 2)), an extension isn't installed, or the function is in another schema. Here is how to find which.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/database/db-postgres-function-does-not-exist/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: function does not exist", "item": "https://errorfix-hollis.github.io/database/db-postgres-function-does-not-exist/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: function does not exist (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  function round(double precision, integer) does not exist
+LINE 1: SELECT round(avg_price, 2) FROM products;
+               ^
+HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the types in the message, then cast to a type the function accepts, e.g. <code>round(avg_price::numeric, 2)</code> or <code>lower(id::text)</code>. List existing signatures with <code>\df round</code>. For <code>uuid_generate_v4()</code> run <code>CREATE EXTENSION IF NOT EXISTS "uuid-ossp";</code> or use built-in <code>gen_random_uuid()</code> (PostgreSQL 13+). For your own functions, check the schema and <code>search_path</code> or call it as <code>myschema.fn(...)</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>PostgreSQL supports function <strong>overloading</strong>: the same name can exist with different argument types. A function call is resolved by name <em>and</em> argument types, in the schemas on your <code>search_path</code>. The error shows the name with the types it was called with, for example <code>round(double precision, integer)</code>. If no function matches (even after implicit casts), you get this error.</p>
+<p>So the function might exist, but not for those types, or not where PostgreSQL is looking.</p>
+<p>Check what exists:</p>
+<pre><code class="language-sql">\df round                -- in psql
+\df *.my_function        -- in all schemas
+</code></pre>
+<p>or in any client:</p>
+<pre><code class="language-sql">SELECT n.nspname AS schema, p.proname, pg_get_function_identity_arguments(p.oid) AS args
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE p.proname = 'round';
+</code></pre>
+<h2 id="cause-1-the-argument-types-dont-match">Cause 1: the argument types don't match</h2>
+<p>The classic: <code>round(value, digits)</code> only exists for <code>numeric</code>, not for <code>double precision</code> (<code>float8</code>) or <code>real</code>:</p>
+<pre><code class="language-sql">SELECT round(avg_price, 2) FROM products;   -- avg_price is double precision
+</code></pre>
+<h3 id="fix-1">Fix 1</h3>
+<p>Cast to a type the function accepts:</p>
+<pre><code class="language-sql">SELECT round(avg_price::numeric, 2) FROM products;
+SELECT round(CAST(avg_price AS numeric), 2) FROM products;
+</code></pre>
+<p>Other common cases:</p>
+<pre><code class="language-sql">lower(id::text)        -- lower(integer) does not exist
+length(zip::text)      -- length(integer) does not exist
+</code></pre>
+<p>A parameter from an ORM or driver may arrive as <code>unknown</code> or <code>text</code>. Cast the placeholder: <code>WHERE created_at &gt; $1::timestamptz</code>.</p>
+<h2 id="cause-2-the-function-comes-from-an-extension">Cause 2: the function comes from an extension</h2>
+<pre><code>ERROR:  function uuid_generate_v4() does not exist
+ERROR:  function similarity(text, unknown) does not exist
+ERROR:  function crypt(unknown, text) does not exist
+</code></pre>
+<p>These come from <code>uuid-ossp</code>, <code>pg_trgm</code> and <code>pgcrypto</code>.</p>
+<h3 id="fix-2">Fix 2</h3>
+<p>Install the extension in the database you are connected to (it is per database, and per schema):</p>
+<pre><code class="language-sql">CREATE EXTENSION IF NOT EXISTS &quot;uuid-ossp&quot;;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+</code></pre>
+<p>For UUIDs on PostgreSQL 13 and later, the built-in <code>gen_random_uuid()</code> needs no extension:</p>
+<pre><code class="language-sql">ALTER TABLE users ALTER COLUMN id SET DEFAULT gen_random_uuid();
+</code></pre>
+<p>If the extension is already installed but in another schema (for example <code>extensions</code> on Supabase), call it schema-qualified: <code>extensions.uuid_generate_v4()</code>.</p>
+<h2 id="cause-3-wrong-schema-or-search_path">Cause 3: wrong schema or search_path</h2>
+<p>Your function was created in a schema that is not on the current <code>search_path</code>, or you are connected to a different database.</p>
+<h3 id="fix-3">Fix 3</h3>
+<pre><code class="language-sql">SHOW search_path;
+SELECT current_database();
+</code></pre>
+<p>Call it with the schema, <code>SELECT myschema.calc_total(42);</code>, or add the schema: <code>SET search_path TO myschema, public;</code> (use <code>ALTER ROLE ... SET search_path</code> to make it permanent).</p>
+<h2 id="cause-4-name-case-or-argument-count">Cause 4: name case or argument count</h2>
+<p>A function created with quotes, <code>CREATE FUNCTION "CalcTotal"(...)</code>, must be called with quotes: <code>"CalcTotal"(...)</code>. Unquoted names are folded to lowercase. Also check the number of arguments; a version with a default parameter or a different count may be the only one that exists.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-column-is-of-type-but-expression-is-of-type/">ERROR: column &quot;x&quot; is of type integer but expression is of type text</a></li><li><a href="/database/db-postgres-operator-does-not-exist-integer-text/">ERROR: operator does not exist: integer = text</a></li><li><a href="/database/db-postgres-relation-does-not-exist/">ERROR: relation does not exist</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

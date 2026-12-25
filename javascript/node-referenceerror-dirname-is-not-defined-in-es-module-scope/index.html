@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReferenceError: __dirname is not defined in ES module scope (JavaScript) — how to fix</title>
+<meta name="description" content="`__dirname` and `__filename` only exist in CommonJS modules. Your file is running as an ES module (because of `&quot;type&quot;: &quot;module&quot;` or a `.mjs` extension), where they are not defined.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/node-referenceerror-dirname-is-not-defined-in-es-module-scope/">
+<meta property="og:title" content="ReferenceError: __dirname is not defined in ES module scope (JavaScript) — how to fix"><meta property="og:description" content="`__dirname` and `__filename` only exist in CommonJS modules. Your file is running as an ES module (because of `&quot;type&quot;: &quot;module&quot;` or a `.mjs` extension), where they are not defined.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/node-referenceerror-dirname-is-not-defined-in-es-module-scope/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ReferenceError: __dirname is not defined in ES module scope (JavaScript) \u2014 how to fix", "description": "`__dirname` and `__filename` only exist in CommonJS modules. Your file is running as an ES module (because of `\"type\": \"module\"` or a `.mjs` extension), where they are not defined.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/javascript/node-referenceerror-dirname-is-not-defined-in-es-module-scope/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "ReferenceError: __dirname is not defined in ES module scope", "item": "https://errorfix-hollis.github.io/javascript/node-referenceerror-dirname-is-not-defined-in-es-module-scope/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>ReferenceError: __dirname is not defined in ES module scope (JavaScript) — how to fix</h1>
+<pre class="err"><code>file:///home/me/app/server.js:5
+const publicDir = path.join(__dirname, &#x27;public&#x27;);
+                            ^
+ReferenceError: __dirname is not defined in ES module scope
+This file is being treated as an ES module because it has a &#x27;.js&#x27; file extension and &#x27;/home/me/app/package.json&#x27; contains &quot;type&quot;: &quot;module&quot;. To treat it as a CommonJS script, rename it to use the &#x27;.cjs&#x27; file extension.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On Node 20.11+ use <code>import.meta.dirname</code> and <code>import.meta.filename</code>. On older Node, rebuild them: <code>import { fileURLToPath } from 'node:url'; import path from 'node:path'; const __filename = fileURLToPath(import.meta.url); const __dirname = path.dirname(__filename);</code>. Or rename the file to <code>.cjs</code> if it should stay CommonJS.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In CommonJS (the old <code>require()</code> system) Node wraps every file in a function that receives <code>exports</code>, <code>require</code>, <code>module</code>, <code>__filename</code> and <code>__dirname</code>. ES modules are not wrapped that way, so those names simply don't exist and any reference throws <code>ReferenceError</code>.</p>
+<p>Node treats a file as an ES module when:</p>
+<ul>
+<li>the nearest <code>package.json</code> has <code>"type": "module"</code> and the file ends in <code>.js</code>, or</li>
+<li>the file ends in <code>.mjs</code>, or</li>
+<li>it's loaded with <code>--input-type=module</code> / via <code>import()</code> of an ESM file.</li>
+</ul>
+<p>The same root cause produces <code>ReferenceError: require is not defined in ES module scope</code> and <code>exports is not defined in ES module scope</code>.</p>
+<h2 id="fix-1-use-importmetadirname-node-2011-212">Fix 1: use import.meta.dirname (Node 20.11+ / 21.2+)</h2>
+<p>Newer Node versions expose the values directly on <code>import.meta</code>:</p>
+<pre><code class="language-js">import path from 'node:path';
+
+const publicDir = path.join(import.meta.dirname, 'public');
+console.log(import.meta.filename);   // absolute path of this file
+</code></pre>
+<p>Check your version with <code>node -v</code>. These properties only exist for <code>file:</code> modules.</p>
+<h2 id="fix-2-rebuild-__dirname-from-importmetaurl-any-esm-node">Fix 2: rebuild __dirname from import.meta.url (any ESM Node)</h2>
+<p><code>import.meta.url</code> is a <code>file://</code> URL of the current module. Convert it to a path:</p>
+<pre><code class="language-js">import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+</code></pre>
+<p>Use <code>fileURLToPath</code> rather than <code>new URL(import.meta.url).pathname</code>: the latter leaves <code>%20</code> escapes in paths with spaces and produces <code>/C:/...</code> on Windows.</p>
+<p>If you only need to resolve a file next to the module, you can skip <code>__dirname</code> entirely:</p>
+<pre><code class="language-js">import { readFile } from 'node:fs/promises';
+const data = await readFile(new URL('./data.json', import.meta.url), 'utf8');
+</code></pre>
+<h2 id="fix-3-keep-the-file-as-commonjs">Fix 3: keep the file as CommonJS</h2>
+<p>If the code is written for CommonJS (uses <code>require</code>, <code>module.exports</code>, <code>__dirname</code>), don't run it as ESM:</p>
+<ul>
+<li>rename that one file to <code>.cjs</code>, or</li>
+<li>remove <code>"type": "module"</code> from <code>package.json</code> if the whole project is CommonJS.</li>
+</ul>
+<p>Mixing is fine: <code>.cjs</code> files can sit in a <code>"type": "module"</code> package.</p>
+<h2 id="cause-4-typescript-or-a-bundler-emitting-esm">Cause 4: TypeScript or a bundler emitting ESM</h2>
+<p>With <code>"module": "NodeNext"</code> (or <code>"ESNext"</code>) and <code>"type": "module"</code>, <code>tsc</code> outputs ES modules, so <code>__dirname</code> in your <code>.ts</code> source fails at runtime even though it type-checks (because <code>@types/node</code> declares it globally). Use <code>import.meta.dirname</code> or the <code>fileURLToPath</code> pattern in the source.</p>
+<p>Bundlers differ: some replace <code>__dirname</code> at build time, others leave it alone. If the error appears only in the built output, check your bundler's Node/ESM output settings.</p>
+<h2 id="cause-5-a-dependency-uses-__dirname">Cause 5: a dependency uses __dirname</h2>
+<p>If the stack trace points into <code>node_modules</code>, the package is CommonJS code being loaded as ESM, or it ships a broken ESM build. Update the package; if that doesn't help, import its CommonJS entry or report it upstream.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-require-is-not-defined/">ReferenceError: require is not defined</a></li><li><a href="/javascript/node-cannot-use-import-statement-outside-a-module/">SyntaxError: Cannot use import statement outside a module</a></li><li><a href="/npm/node-err-require-esm/">Error [ERR_REQUIRE_ESM]: require() of ES Module not supported</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

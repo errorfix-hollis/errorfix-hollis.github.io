@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1690 (22003): BIGINT UNSIGNED value is out of range (MySQL) — how to fix</title>
+<meta name="description" content="An arithmetic expression involving an UNSIGNED column produced a negative number (or overflowed). In MySQL, subtracting from an unsigned value gives an unsigned result, so `3 - 5` can&#x27;t be represented and the query fails.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1690-bigint-unsigned-value-is-out-of-range/">
+<meta property="og:title" content="ERROR 1690 (22003): BIGINT UNSIGNED value is out of range (MySQL) — how to fix"><meta property="og:description" content="An arithmetic expression involving an UNSIGNED column produced a negative number (or overflowed). In MySQL, subtracting from an unsigned value gives an unsigned result, so `3 - 5` can&#x27;t be represented and the query fails.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1690-bigint-unsigned-value-is-out-of-range/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1690 (22003): BIGINT UNSIGNED value is out of range (MySQL) \u2014 how to fix", "description": "An arithmetic expression involving an UNSIGNED column produced a negative number (or overflowed). In MySQL, subtracting from an unsigned value gives an unsigned result, so `3 - 5` can't be represented and the query fails.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1690-bigint-unsigned-value-is-out-of-range/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1690 (22003): BIGINT UNSIGNED value is out of range", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1690-bigint-unsigned-value-is-out-of-range/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1690 (22003): BIGINT UNSIGNED value is out of range (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1690 (22003): BIGINT UNSIGNED value is out of range in &#x27;(`shop`.`products`.`stock` - `shop`.`products`.`reserved`)&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Cast to signed before subtracting: <code>CAST(stock AS SIGNED) - CAST(reserved AS SIGNED)</code>. Or avoid negatives: <code>IF(stock &gt; reserved, stock - reserved, 0)</code> / <code>GREATEST(stock, reserved) - reserved</code>. If negative values are legitimate, change the column type to signed (<code>ALTER TABLE ... MODIFY ... INT</code>) or enable the <code>NO_UNSIGNED_SUBTRACTION</code> SQL mode.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When either operand of <code>-</code> is <code>UNSIGNED</code>, MySQL computes the result as <code>BIGINT UNSIGNED</code> by default. An unsigned type has no room for negative numbers, so whenever the result would be below zero, MySQL raises error 1690 instead of returning a value. The expression shown in the message tells you exactly which calculation failed.</p>
+<pre><code class="language-sql">SELECT CAST(3 AS UNSIGNED) - 5;
+-- ERROR 1690 (22003): BIGINT UNSIGNED value is out of range in '(cast(3 as unsigned) - 5)'
+</code></pre>
+<p>It typically appears in queries like <code>stock - reserved</code>, <code>end_id - start_id</code> or <code>a.count - b.count</code> where the columns are <code>INT UNSIGNED</code>, and only for rows where the second value is larger, so it may work for months before failing.</p>
+<h2 id="fix-1-cast-to-signed-in-the-query">Fix 1: cast to SIGNED in the query</h2>
+<pre><code class="language-sql">SELECT id, CAST(stock AS SIGNED) - CAST(reserved AS SIGNED) AS available
+FROM products;
+</code></pre>
+<p>Negative results now come back as negative numbers. Casting one operand is not always enough, since the other is still unsigned; cast both to be safe.</p>
+<h2 id="fix-2-clamp-the-result-to-zero">Fix 2: clamp the result to zero</h2>
+<p>If a negative value makes no sense (available stock can't be below 0), avoid computing it:</p>
+<pre><code class="language-sql">SELECT id,
+       IF(stock &gt; reserved, stock - reserved, 0) AS available
+FROM products;
+
+-- or
+SELECT id, GREATEST(stock, reserved) - reserved AS available FROM products;
+</code></pre>
+<p>In <code>WHERE</code> clauses, rewrite the comparison so no subtraction is needed:</p>
+<pre><code class="language-sql">-- fails for rows where reserved &gt; stock
+WHERE stock - reserved &gt; 0
+-- safe
+WHERE stock &gt; reserved
+</code></pre>
+<h2 id="fix-3-use-the-no_unsigned_subtraction-sql-mode">Fix 3: use the <code>NO_UNSIGNED_SUBTRACTION</code> SQL mode</h2>
+<p>With this mode, subtraction involving unsigned operands returns a <strong>signed</strong> result:</p>
+<pre><code class="language-sql">SET SESSION sql_mode = CONCAT(@@sql_mode, ',NO_UNSIGNED_SUBTRACTION');
+</code></pre>
+<p>To make it permanent, add it to <code>sql_mode</code> in <code>my.cnf</code> under <code>[mysqld]</code> (keep the modes already in use, check them with <code>SELECT @@GLOBAL.sql_mode;</code>). This changes behaviour for every query, so prefer the explicit <code>CAST</code> if only a few queries are affected.</p>
+<h2 id="fix-4-the-column-shouldnt-be-unsigned">Fix 4: the column shouldn't be unsigned</h2>
+<p>If the value can legitimately go negative (balances, deltas, adjustments), change the column:</p>
+<pre><code class="language-sql">ALTER TABLE products MODIFY reserved INT NOT NULL DEFAULT 0;
+</code></pre>
+<p>Check for values above the signed maximum first (<code>INT</code> max is 2147483647, while <code>INT UNSIGNED</code> goes to 4294967295), or use <code>BIGINT</code>.</p>
+<h2 id="the-signed-variant-bigint-value-is-out-of-range">The signed variant: <code>BIGINT value is out of range</code></h2>
+<p><code>ERROR 1690 ... BIGINT value is out of range</code> (without UNSIGNED) means a signed calculation overflowed, for example multiplying large IDs or summing very large counters. Use <code>DECIMAL</code> for the calculation:</p>
+<pre><code class="language-sql">SELECT CAST(big_a AS DECIMAL(30,0)) * big_b FROM t;
+</code></pre>
+<h2 id="orms">ORMs</h2>
+<p>The error surfaces in Laravel, Django, Prisma and others as <code>SQLSTATE[22003]: Numeric value out of range: 1690</code>. Apply the same fixes in raw expressions (e.g. <code>DB::raw('CAST(stock AS SIGNED) - CAST(reserved AS SIGNED)')</code>) or migrate the column type.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-mysql-error-1264-out-of-range-value-for-column/">ERROR 1264 (22003): Out of range value for column</a></li><li><a href="/database/db-mysql-error-1265-data-truncated-for-column/">ERROR 1265 (01000): Data truncated for column</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

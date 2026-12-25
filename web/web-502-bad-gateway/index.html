@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>502 Bad Gateway — how to fix</title>
+<meta name="description" content="A proxy, load balancer or CDN in front of your app got no valid response from the server behind it: the app is down, on a different port, crashed mid-request, or closed the connection. Here&#x27;s how to find which layer failed and fix it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-502-bad-gateway/">
+<meta property="og:title" content="502 Bad Gateway — how to fix"><meta property="og:description" content="A proxy, load balancer or CDN in front of your app got no valid response from the server behind it: the app is down, on a different port, crashed mid-request, or closed the connection. Here&#x27;s how to find which layer failed and fix it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-502-bad-gateway/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "502 Bad Gateway \u2014 how to fix", "description": "A proxy, load balancer or CDN in front of your app got no valid response from the server behind it: the app is down, on a different port, crashed mid-request, or closed the connection. Here's how to find which layer failed and fix it.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/web/web-502-bad-gateway/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "502 Bad Gateway", "item": "https://errorfix-hollis.github.io/web/web-502-bad-gateway/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>502 Bad Gateway — how to fix</h1>
+<pre class="err"><code>502 Bad Gateway
+Error 502 Ray ID: 8f1c2a3b4c5d6e7f - Bad gateway (Cloudflare)
+Proxy Error: The proxy server received an invalid response from an upstream server. (Apache)
+HTTP/1.1 502 Bad Gateway (AWS Application Load Balancer)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the app directly from the proxy host (<code>curl -v http://127.0.0.1:3000/</code>). If that fails, start/fix the app or correct the proxy's upstream address and port (and bind the app to 0.0.0.0 in containers). If it works, read the proxy's error log; for AWS ALB set the app's keep-alive timeout above the ALB idle timeout (Node: <code>server.keepAliveTimeout = 65000</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>502</code> is always sent by an <strong>intermediary</strong>: a reverse proxy (nginx, Apache, Caddy, Traefik), a load balancer (AWS ALB/ELB, GCP, Azure), or a CDN (Cloudflare). It means: "I forwarded your request to the upstream server, and what came back was not a valid HTTP response" (connection refused, reset, closed early, or garbage).</p>
+<p>Compare: <code>504</code> means the upstream answered too slowly; <code>503</code> usually means no healthy upstream at all. See the <a href="/tools/http-status-codes/">HTTP status codes reference</a>.</p>
+<p>If you only visit the site: reload after a minute, and if it persists the site owner must fix it. The rest is for whoever runs the server.</p>
+<h2 id="step-1-find-out-which-layer-returns-the-502">Step 1: find out which layer returns the 502</h2>
+<p>The error page tells you. A Cloudflare-branded page with a Ray ID means Cloudflare couldn't get a valid response from your origin. A plain <code>nginx</code> or <code>Apache</code> page means that proxy couldn't reach the app behind it. The <code>Server:</code> header helps:</p>
+<pre><code class="language-bash">curl -sI https://example.com | grep -i '^server'
+</code></pre>
+<h2 id="cause-1-the-app-isnt-running-or-listens-elsewhere">Cause 1: the app isn't running or listens elsewhere</h2>
+<p>From the proxy machine (or container), call the upstream directly, using exactly the address in the proxy config:</p>
+<pre><code class="language-bash">curl -v http://127.0.0.1:3000/
+ss -ltnp | grep 3000
+</code></pre>
+<p><code>Connection refused</code> means nothing listens there. Start the app or fix the port in the proxy config:</p>
+<ul>
+<li>Apache: <code>ProxyPass / http://127.0.0.1:3000/</code></li>
+<li>Caddy: <code>reverse_proxy 127.0.0.1:3000</code></li>
+<li>nginx: <code>proxy_pass http://127.0.0.1:3000;</code> (see the <a href="/web/web-nginx-502-bad-gateway/">nginx 502 page</a> for nginx specifics)</li>
+</ul>
+<p>Check why it stopped: <code>journalctl -u myapp -n 100</code>, <code>docker logs app</code>, <code>pm2 logs</code>.</p>
+<h2 id="cause-2-docker-networking">Cause 2: Docker networking</h2>
+<p>Inside a container, <code>127.0.0.1</code> is the container itself. Two classic mistakes:</p>
+<ol>
+<li>The app binds to <code>127.0.0.1</code> inside its container, so nothing outside can connect. Bind to all interfaces: <code>--host 0.0.0.0</code> (uvicorn, Vite), <code>-b 0.0.0.0:8000</code> (gunicorn), <code>app.listen(3000, "0.0.0.0")</code>.</li>
+<li>The proxy container uses <code>localhost:3000</code> to reach another container. Use the Compose service name instead: <code>http://app:3000</code>.</li>
+</ol>
+<h2 id="cause-3-the-app-crashes-or-is-killed-during-the-request">Cause 3: the app crashes or is killed during the request</h2>
+<p>If simple pages work but some requests return 502, the worker dies while handling them: an unhandled exception that kills the process, an out-of-memory kill (<code>dmesg | grep -i kill</code>), or a worker timeout (gunicorn logs <code>WORKER TIMEOUT</code> and kills the worker after 30 s by default). Fix the crash, add memory, or raise the worker timeout for slow endpoints.</p>
+<h2 id="cause-4-keep-alive-race-with-a-load-balancer-intermittent-502s">Cause 4: keep-alive race with a load balancer (intermittent 502s)</h2>
+<p>AWS ALB reuses connections to your targets. If your app closes an idle connection <em>before</em> the ALB does, the ALB sometimes sends a request on a connection that is just closing, and returns 502. Make the app's keep-alive timeout longer than the ALB idle timeout (60 s by default):</p>
+<pre><code class="language-js">// Node.js http server
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+</code></pre>
+<pre><code class="language-bash">gunicorn app:app --keep-alive 75
+</code></pre>
+<h2 id="cause-5-cloudflare-specific">Cause 5: Cloudflare-specific</h2>
+<p>The Cloudflare error page shows a diagram of Browser, Cloudflare and Host, with the failing part marked. If the <strong>Host</strong> is marked, the problem is your origin server: it is down, or a firewall blocks Cloudflare's IP ranges. Allow those ranges and test the origin directly (bypassing Cloudflare) with <code>curl -v --resolve example.com:443:ORIGIN_IP https://example.com/</code>.</p>
+<h2 id="cause-6-invalid-response-from-the-upstream">Cause 6: invalid response from the upstream</h2>
+<p>Huge response headers (many cookies), speaking HTTPS to an HTTP upstream (or the reverse), or a malformed response. The proxy's error log names the reason, e.g. Apache: <code>/var/log/apache2/error.log</code>, Caddy: <code>journalctl -u caddy</code>.</p>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li><li><a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a></li><li><a href="/web/web-nginx-502-bad-gateway/">502 Bad Gateway (nginx)</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

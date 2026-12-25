@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error response from daemon: cannot stop container: permission denied (Docker) — how to fix</title>
+<meta name="description" content="The Docker daemon tried to send a signal to the container&#x27;s process and the kernel refused. On Ubuntu this is almost always AppArmor: a profile mismatch (often after an AppArmor or Docker update, or with the snap version of Docker) blocks the signal.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-cannot-stop-container-permission-denied/">
+<meta property="og:title" content="Error response from daemon: cannot stop container: permission denied (Docker) — how to fix"><meta property="og:description" content="The Docker daemon tried to send a signal to the container&#x27;s process and the kernel refused. On Ubuntu this is almost always AppArmor: a profile mismatch (often after an AppArmor or Docker update, or with the snap version of Docker) blocks the signal.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-cannot-stop-container-permission-denied/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error response from daemon: cannot stop container: permission denied (Docker) \u2014 how to fix", "description": "The Docker daemon tried to send a signal to the container's process and the kernel refused. On Ubuntu this is almost always AppArmor: a profile mismatch (often after an AppArmor or Docker update, or with the snap version of Docker) blocks the signal.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/docker/docker-cannot-stop-container-permission-denied/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Error response from daemon: cannot stop container: permission denied", "item": "https://errorfix-hollis.github.io/docker/docker-cannot-stop-container-permission-denied/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Error response from daemon: cannot stop container: permission denied (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: cannot stop container: 4f2a9c1e7b3d: permission denied
+Error response from daemon: cannot kill container: 4f2a9c1e7b3d: permission denied
+Error response from daemon: Cannot restart container mycontainer: permission denied
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the kernel log: <code>sudo dmesg | grep -i apparmor | tail</code>. If you see <code>apparmor="DENIED" operation="signal"</code>, run <code>sudo aa-remove-unknown</code> and retry <code>docker stop</code>. If that doesn't help, restart the daemon (<code>sudo systemctl restart docker</code>) or reboot. Snap Docker users often fix it for good by switching to Docker's apt packages.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>docker stop</code> asks the daemon to send <code>SIGTERM</code> (then <code>SIGKILL</code>) to the container's main process. The message comes from the daemon, not from your client, so it is <strong>not</strong> the same as the <code>docker.sock</code> permission problem — adding yourself to the <code>docker</code> group or using <code>sudo</code> won't change it. Something at the kernel level is blocking the signal, and on Ubuntu/Debian that's usually an AppArmor rule.</p>
+<p>Confirm it:</p>
+<pre><code class="language-bash">sudo dmesg | grep -i apparmor | tail
+# or
+sudo journalctl -k | grep -i 'apparmor=&quot;DENIED&quot;' | tail
+</code></pre>
+<p>A line with <code>operation="signal"</code> and <code>profile="docker-default"</code> (or a snap profile name) confirms the cause.</p>
+<h2 id="fix-1-remove-stale-apparmor-profiles">Fix 1: remove stale AppArmor profiles</h2>
+<p>This commonly happens when AppArmor's loaded profiles no longer match what's on disk, for example after a package upgrade. <code>aa-remove-unknown</code> unloads profiles that aren't backed by a file in <code>/etc/apparmor.d</code>:</p>
+<pre><code class="language-bash">sudo aa-remove-unknown
+docker stop mycontainer
+</code></pre>
+<p><code>aa-remove-unknown</code> is part of the <code>apparmor-utils</code> package (<code>sudo apt install apparmor-utils</code> if the command is missing). It unloads <em>all</em> unknown profiles, including any you loaded manually from elsewhere; containers keep running, and Docker reloads its own profile when it needs it.</p>
+<h2 id="fix-2-restart-docker-or-reboot">Fix 2: restart Docker or reboot</h2>
+<pre><code class="language-bash">sudo systemctl restart docker
+</code></pre>
+<p>Restarting the daemon stops containers unless live-restore is enabled. If the container still can't be stopped, a reboot clears the mismatched state.</p>
+<h2 id="fix-3-docker-installed-as-a-snap">Fix 3: Docker installed as a snap</h2>
+<p>The snap package runs Docker under strict confinement with its own AppArmor profiles, and this error is reported often with it. Check:</p>
+<pre><code class="language-bash">snap list docker
+</code></pre>
+<p>If it's installed, consider switching to the packages from Docker's official apt repository (see Docker's "Install Docker Engine on Ubuntu" docs). Remove the snap first so two daemons don't fight over the socket:</p>
+<pre><code class="language-bash">sudo snap remove docker
+</code></pre>
+<p>Removing the snap deletes the images and containers stored inside it, so export anything you need first.</p>
+<h2 id="fix-4-the-container-runs-with-a-custom-profile">Fix 4: the container runs with a custom profile</h2>
+<p>If you started the container with <code>--security-opt apparmor=myprofile</code>, that profile may not allow receiving signals from the daemon. Fix the profile, or test without it. As a diagnostic only:</p>
+<pre><code class="language-bash">docker run --security-opt apparmor=unconfined ...
+</code></pre>
+<p>Don't leave production containers unconfined.</p>
+<h2 id="still-stuck-kill-the-process-directly">Still stuck: kill the process directly</h2>
+<p>As a one-off you can stop the process from the host:</p>
+<pre><code class="language-bash">docker inspect --format '{{.State.Pid}}' mycontainer
+sudo kill -9 &lt;PID&gt;
+</code></pre>
+<p>If even that is denied, the issue is kernel-side and a reboot is the reliable way out.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-container-name-already-in-use/">Conflict. The container name is already in use by container</a></li><li><a href="/docker/docker-oci-runtime-exec-failed/">OCI runtime exec failed: exec failed: unable to start container process: exec: &quot;bash&quot;: executable file not found in $PATH</a></li><li><a href="/docker/docker-permission-denied-docker-sock/">permission denied while trying to connect to the Docker daemon socket</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

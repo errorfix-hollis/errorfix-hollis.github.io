@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized (Kubernetes) — how to fix</title>
+<meta name="description" content="The node is NotReady because no working CNI (pod network) plugin is configured. On a fresh kubeadm cluster this simply means you haven&#x27;t installed a network add-on yet; on an existing node the CNI config or binaries are missing or the CNI pod is failing.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-network-plugin-not-ready-cni-config-uninitialized/">
+<meta property="og:title" content="container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized (Kubernetes) — how to fix"><meta property="og:description" content="The node is NotReady because no working CNI (pod network) plugin is configured. On a fresh kubeadm cluster this simply means you haven&#x27;t installed a network add-on yet; on an existing node the CNI config or binaries are missing or the CNI pod is failing.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-network-plugin-not-ready-cni-config-uninitialized/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized (Kubernetes) \u2014 how to fix", "description": "The node is NotReady because no working CNI (pod network) plugin is configured. On a fresh kubeadm cluster this simply means you haven't installed a network add-on yet; on an existing node the CNI config or binaries are missing or the CNI pod is failing.", "dateModified": "2026-12-11", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-network-plugin-not-ready-cni-config-uninitialized/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-network-plugin-not-ready-cni-config-uninitialized/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized (Kubernetes) — how to fix</h1>
+<pre class="err"><code>NAME     STATUS     ROLES           AGE   VERSION
+node-1   NotReady   control-plane   5m    v1.30.2
+
+Ready  False  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On a new cluster install a CNI add-on (Flannel, Calico, Cilium...) matching your <code>--pod-network-cidr</code>, e.g. <code>kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml</code>. Otherwise check <code>ls /etc/cni/net.d /opt/cni/bin</code> on the node, the CNI pods with <code>kubectl get pods -A -o wide</code>, then <code>sudo systemctl restart containerd kubelet</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The kubelet asks the container runtime (containerd or CRI-O) whether pod networking is ready. The runtime looks for a CNI configuration in <code>/etc/cni/net.d/</code> and plugin binaries in <code>/opt/cni/bin/</code>. If none is usable, it reports <code>NetworkReady=false</code>, and the kubelet marks the node <code>NotReady</code>. Older Docker-based clusters showed the same condition as <code>network plugin is not ready: cni config uninitialized</code>.</p>
+<p>Symptoms: <code>kubectl get nodes</code> shows <code>NotReady</code>, CoreDNS pods stay <code>Pending</code>, and the node has the taint <code>node.kubernetes.io/not-ready</code>.</p>
+<p>See the condition:</p>
+<pre><code class="language-bash">kubectl describe node node-1 | grep -A8 Conditions
+</code></pre>
+<h2 id="cause-1-no-cni-installed-yet-new-kubeadm-cluster">Cause 1: no CNI installed yet (new kubeadm cluster)</h2>
+<p><code>kubeadm init</code> deliberately does not install a pod network. Its output tells you to deploy one. Pick one add-on and use the CIDR you passed to <code>kubeadm init --pod-network-cidr</code>.</p>
+<p>Flannel (expects <code>10.244.0.0/16</code> by default):</p>
+<pre><code class="language-bash">kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
+</code></pre>
+<p>For Calico or Cilium, follow the install page of the version you choose (operator manifest or Helm chart), and set the pod CIDR to match. Use the <a href="/tools/subnet-calculator/">subnet calculator</a> to check that the pod CIDR doesn't overlap your node or service networks.</p>
+<p>Then watch the node turn Ready:</p>
+<pre><code class="language-bash">kubectl get pods -A -o wide | grep -Ei 'flannel|calico|cilium'
+kubectl get nodes -w
+</code></pre>
+<h2 id="cause-2-cni-pods-crash-on-this-node">Cause 2: CNI pods crash on this node</h2>
+<p>If the CNI is installed but this node stays NotReady, its CNI DaemonSet pod is probably failing:</p>
+<pre><code class="language-bash">kubectl get pods -A -o wide --field-selector spec.nodeName=node-1
+kubectl -n kube-flannel logs ds/kube-flannel-ds
+</code></pre>
+<p>Typical Flannel error: <code>Error registering network: failed to acquire lease: node "node-1" pod cidr not assigned</code>, which means the cluster was initialised without <code>--pod-network-cidr</code> (or a different one). Typical Calico errors relate to IP autodetection picking the wrong interface or BGP being blocked by a firewall.</p>
+<h2 id="cause-3-config-or-binaries-missing-on-the-node">Cause 3: config or binaries missing on the node</h2>
+<p>On the node itself:</p>
+<pre><code class="language-bash">ls -l /etc/cni/net.d/      # should contain e.g. 10-flannel.conflist or 10-calico.conflist
+ls /opt/cni/bin/           # should contain bridge, host-local, loopback, portmap...
+</code></pre>
+<ul>
+<li>Empty <code>/opt/cni/bin</code>: install the standard CNI plugins package (on many distros <code>containernetworking-plugins</code> or <code>kubernetes-cni</code>), or copy them from the CNI plugins release.</li>
+<li>containerd looking elsewhere: check <code>bin_dir</code> / <code>conf_dir</code> in the CNI section of <code>/etc/containerd/config.toml</code>.</li>
+<li>Leftover config from an old CNI (e.g. you switched from Calico to Flannel): remove the stale files from <code>/etc/cni/net.d/</code>.</li>
+</ul>
+<p>Restart the runtime and kubelet after fixing:</p>
+<pre><code class="language-bash">sudo systemctl restart containerd
+sudo systemctl restart kubelet
+</code></pre>
+<h2 id="cause-4-after-kubeadm-reset-reinstall">Cause 4: after kubeadm reset / reinstall</h2>
+<p><code>kubeadm reset</code> does not clean up CNI config. Old files in <code>/etc/cni/net.d/</code> and leftover interfaces (<code>cni0</code>, <code>flannel.1</code>) can break the new cluster. Remove them before re-running <code>kubeadm init</code>:</p>
+<pre><code class="language-bash">sudo rm -rf /etc/cni/net.d/*
+sudo ip link delete cni0 2&gt;/dev/null
+sudo ip link delete flannel.1 2&gt;/dev/null
+</code></pre>
+<h2 id="dont-just-remove-the-taint">Don't just remove the taint</h2>
+<p>Removing the <code>not-ready</code> taint lets pods schedule, but they will fail with <a href="/kubernetes/k8s-failedcreatepodsandbox/">FailedCreatePodSandbox</a> because there's still no network. Fix the CNI first.</p>
+<p class="upd">Last updated 2026-12-11.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li><li><a href="/kubernetes/k8s-failedcreatepodsandbox/">FailedCreatePodSandBox: Failed to create pod sandbox</a></li><li><a href="/kubernetes/k8s-nodes-had-untolerated-taint/">0/3 nodes are available: 3 node(s) had untolerated taint</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

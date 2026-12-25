@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error response from daemon: No such image (Docker) — how to fix</title>
+<meta name="description" content="The Docker daemon you&#x27;re talking to has no image with that exact name and tag. The tag is wrong, the image was built somewhere else (another builder, context or daemon), or it was removed.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-no-such-image/">
+<meta property="og:title" content="Error response from daemon: No such image (Docker) — how to fix"><meta property="og:description" content="The Docker daemon you&#x27;re talking to has no image with that exact name and tag. The tag is wrong, the image was built somewhere else (another builder, context or daemon), or it was removed.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-no-such-image/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error response from daemon: No such image (Docker) \u2014 how to fix", "description": "The Docker daemon you're talking to has no image with that exact name and tag. The tag is wrong, the image was built somewhere else (another builder, context or daemon), or it was removed.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/docker/docker-no-such-image/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Error response from daemon: No such image", "item": "https://errorfix-hollis.github.io/docker/docker-no-such-image/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Error response from daemon: No such image (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: No such image: myapp:latest
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> List what the daemon actually has: <code>docker images | grep myapp</code>. Use the exact <code>repository:tag</code> or the image ID. If you built with <code>docker buildx build</code>, add <code>--load</code> so the image lands in the local image store. Check <code>docker context ls</code> to make sure you're on the same daemon you built on.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Commands that work on local images (<code>docker rmi</code>, <code>docker tag</code>, <code>docker save</code>, <code>docker image inspect</code>, <code>docker history</code>, <code>docker push</code>) look the name up in the <strong>local image store</strong> of the current daemon. Nothing is pulled. If no image matches exactly, you get <code>No such image</code>.</p>
+<p>Start with what's actually there:</p>
+<pre><code class="language-bash">docker images
+docker images --digests | grep myapp
+docker context ls        # which daemon am I talking to?
+</code></pre>
+<h2 id="cause-1-wrong-tag-often-the-implicit-latest">Cause 1: wrong tag (often the implicit <code>:latest</code>)</h2>
+<p><code>myapp</code> means <code>myapp:latest</code>. If you built <code>docker build -t myapp:1.4 .</code>, then <code>docker tag myapp registry/myapp</code> fails because <code>myapp:latest</code> doesn't exist.</p>
+<pre><code class="language-bash">docker tag myapp:1.4 registry.example.com/myapp:1.4
+</code></pre>
+<p>You can always use the image ID from <code>docker images</code> instead of the name:</p>
+<pre><code class="language-bash">docker rmi 3f1c2a9e8b7d
+</code></pre>
+<p>Remember that names are lowercase and include the registry/namespace: <code>ghcr.io/me/app:dev</code> and <code>app:dev</code> are different images.</p>
+<h2 id="cause-2-built-with-buildx-but-not-loaded">Cause 2: built with buildx but not loaded</h2>
+<p>With a <code>docker-container</code> (or Kubernetes) builder, <code>docker buildx build</code> keeps the result in the builder's cache and only prints a warning that nothing was exported. Load it into Docker:</p>
+<pre><code class="language-bash">docker buildx build --load -t myapp:latest .
+# or push straight to a registry
+docker buildx build --push -t registry.example.com/myapp:latest .
+</code></pre>
+<p>Check which builder is active with <code>docker buildx ls</code> (the <code>*</code> marks the current one). Multi-platform builds (<code>--platform linux/amd64,linux/arm64</code>) may not be loadable into the classic image store; push them to a registry instead.</p>
+<h2 id="cause-3-different-daemon-or-context">Cause 3: different daemon or context</h2>
+<p>The image exists, just not on this daemon:</p>
+<ul>
+<li><code>docker context use default</code> vs a remote/Desktop context.</li>
+<li>Rootless Docker and the system daemon have separate image stores; <code>sudo docker images</code> and <code>docker images</code> can show different lists.</li>
+<li>Docker Desktop and a Docker Engine installed inside WSL are separate.</li>
+<li>Podman and Docker don't share images.</li>
+<li>Minikube/kind clusters have their own runtime; use <code>minikube image load myapp:latest</code> or <code>kind load docker-image myapp:latest</code>.</li>
+</ul>
+<h2 id="cause-4-the-image-was-removed">Cause 4: the image was removed</h2>
+<p><code>docker system prune -a</code> or <code>docker image prune -a</code> removes all images not used by a container. CI runners often start with an empty store. Rebuild or pull it:</p>
+<pre><code class="language-bash">docker pull registry.example.com/myapp:latest
+</code></pre>
+<h2 id="cause-5-docker-compose">Cause 5: Docker Compose</h2>
+<p><code>docker compose up</code> with <code>image: myapp:latest</code> and no <code>build:</code> section tries to <strong>pull</strong> it, which gives <code>pull access denied</code> rather than <code>No such image</code>. If you want Compose to build it, add a build section:</p>
+<pre><code class="language-yaml">services:
+  app:
+    build: .
+    image: myapp:latest
+</code></pre>
+<p>Then <code>docker compose build</code> (or <code>docker compose up --build</code>). Convert a long <code>docker run</code> command into a Compose service with the <a href="/tools/docker-run-to-compose/">docker run to Compose converter</a>.</p>
+<h2 id="cause-6-removing-an-image-that-isnt-there">Cause 6: removing an image that "isn't there"</h2>
+<p><code>docker rmi</code> on a name you already removed returns <code>No such image</code>. In scripts, ignore the error explicitly: <code>docker rmi myapp:old 2&gt;/dev/null || true</code>.</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-invalid-reference-format/">docker: invalid reference format</a></li><li><a href="/docker/docker-manifest-unknown/">manifest unknown</a></li><li><a href="/docker/docker-pull-access-denied-repository-does-not-exist/">pull access denied for X, repository does not exist or may require &#x27;docker login&#x27;</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

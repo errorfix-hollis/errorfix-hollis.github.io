@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fatal: invalid reference (Git) — how to fix</title>
+<meta name="description" content="Git was asked to use a branch, tag or commit as a starting point, but no such ref exists locally. Usually the remote branch hasn&#x27;t been fetched yet, the name has a typo, or the clone only tracks one branch.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-fatal-invalid-reference/">
+<meta property="og:title" content="fatal: invalid reference (Git) — how to fix"><meta property="og:description" content="Git was asked to use a branch, tag or commit as a starting point, but no such ref exists locally. Usually the remote branch hasn&#x27;t been fetched yet, the name has a typo, or the clone only tracks one branch.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-fatal-invalid-reference/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "fatal: invalid reference (Git) \u2014 how to fix", "description": "Git was asked to use a branch, tag or commit as a starting point, but no such ref exists locally. Usually the remote branch hasn't been fetched yet, the name has a typo, or the clone only tracks one branch.", "dateModified": "2026-12-05", "url": "https://errorfix-hollis.github.io/git/git-fatal-invalid-reference/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "fatal: invalid reference", "item": "https://errorfix-hollis.github.io/git/git-fatal-invalid-reference/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>fatal: invalid reference (Git) — how to fix</h1>
+<pre class="err"><code>fatal: invalid reference: feature/login
+fatal: invalid reference: origin/develop
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>git fetch origin</code> and look for the name with <code>git branch -a</code>. Then create the branch from the remote one: <code>git switch -c feature/login origin/feature/login</code>. For worktrees use <code>git worktree add -b new-branch ../dir origin/main</code>. In single-branch clones run <code>git remote set-branches origin '*'</code> first.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Commands that take a <strong>start point</strong> — <code>git checkout -b &lt;new&gt; &lt;start&gt;</code>, <code>git switch -c &lt;new&gt; &lt;start&gt;</code>, <code>git worktree add &lt;path&gt; &lt;branch&gt;</code>, <code>git branch &lt;new&gt; &lt;start&gt;</code> — resolve that start point to a commit. If no branch, tag or commit with that name exists in your local repository, Git stops with <code>fatal: invalid reference: &lt;name&gt;</code>.</p>
+<p>"Local" includes remote-tracking branches like <code>origin/develop</code>, but only after they've been fetched.</p>
+<h2 id="cause-1-the-remote-branch-isnt-fetched-yet">Cause 1: the remote branch isn't fetched yet</h2>
+<p>Someone pushed a branch after you cloned or last fetched:</p>
+<pre><code class="language-bash">git fetch origin
+git branch -r | grep login
+git switch -c feature/login origin/feature/login
+</code></pre>
+<p>On Git 2.23+ you can also let <code>git switch</code> create the tracking branch automatically when exactly one remote has that name:</p>
+<pre><code class="language-bash">git switch feature/login
+</code></pre>
+<h2 id="cause-2-typo-or-wrong-case">Cause 2: typo or wrong case</h2>
+<p>Branch names are case-sensitive (<code>Feature/Login</code> ≠ <code>feature/login</code>), and slashes matter. List everything Git knows:</p>
+<pre><code class="language-bash">git branch -a
+git tag -l
+git ls-remote --heads origin    # what the server actually has
+</code></pre>
+<p>If <code>git ls-remote</code> doesn't list it, the branch doesn't exist on the remote (deleted, merged, or never pushed).</p>
+<h2 id="cause-3-git-worktree-add">Cause 3: git worktree add</h2>
+<pre><code class="language-bash">git worktree add ../hotfix hotfix-123
+# fatal: invalid reference: hotfix-123
+</code></pre>
+<p>The last argument must be an <strong>existing</strong> branch or commit. To create a new branch for the worktree, use <code>-b</code> and give a start point:</p>
+<pre><code class="language-bash">git worktree add -b hotfix-123 ../hotfix origin/main
+</code></pre>
+<p>To check out an existing remote branch in a worktree, fetch first, then:</p>
+<pre><code class="language-bash">git worktree add ../login feature/login
+</code></pre>
+<p>A branch can be checked out in only one worktree at a time; that gives a different error, explained in <a href="/git/git-fatal-branch-is-already-checked-out-at-worktree/">branch is already checked out at worktree</a>.</p>
+<h2 id="cause-4-single-branch-or-shallow-clone">Cause 4: single-branch or shallow clone</h2>
+<p><code>git clone --single-branch</code> and <code>git clone --depth 1</code> (which implies single-branch) configure the remote to fetch only one branch, so <code>git fetch</code> never brings the others. Check:</p>
+<pre><code class="language-bash">git config --get-all remote.origin.fetch
+# +refs/heads/main:refs/remotes/origin/main
+</code></pre>
+<p>Widen it and fetch:</p>
+<pre><code class="language-bash">git remote set-branches origin '*'
+git fetch origin
+</code></pre>
+<p>CI systems often make such clones. In GitHub Actions, <code>actions/checkout</code> with <code>fetch-depth: 0</code> fetches all branches and tags.</p>
+<h2 id="cause-5-the-remote-has-a-different-name">Cause 5: the remote has a different name</h2>
+<p>Your remote might be <code>upstream</code> rather than <code>origin</code>:</p>
+<pre><code class="language-bash">git remote -v
+git switch -c feature/login upstream/feature/login
+</code></pre>
+<h2 id="cause-6-a-commit-hash-or-tag-that-isnt-local">Cause 6: a commit hash or tag that isn't local</h2>
+<p>A SHA from a PR or another clone exists only after fetching it. Tags need fetching too:</p>
+<pre><code class="language-bash">git fetch origin --tags
+git fetch origin &lt;full-sha&gt;     # works on servers that allow fetching by SHA, e.g. GitHub
+git switch -c test &lt;sha&gt;
+</code></pre>
+<p class="upd">Last updated 2026-12-05.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-fatal-couldnt-find-remote-ref/">fatal: couldn&#x27;t find remote ref main</a></li><li><a href="/git/git-fatal-not-a-valid-object-name/">fatal: not a valid object name: &#x27;main&#x27;</a></li><li><a href="/git/git-pathspec-did-not-match/">error: pathspec &#x27;x&#x27; did not match any file(s) known to git</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

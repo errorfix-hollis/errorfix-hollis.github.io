@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sqlite3.OperationalError: near &quot;X&quot;: syntax error — how to fix</title>
+<meta name="description" content="SQLite&#x27;s parser stopped at the word shown in quotes. Usually it&#x27;s a reserved word used as a name, a placeholder used for a table or column name, a MySQL-only feature, or syntax your SQLite version is too old for. Here&#x27;s how to spot which.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-sqlite-near-syntax-error/">
+<meta property="og:title" content="sqlite3.OperationalError: near &quot;X&quot;: syntax error — how to fix"><meta property="og:description" content="SQLite&#x27;s parser stopped at the word shown in quotes. Usually it&#x27;s a reserved word used as a name, a placeholder used for a table or column name, a MySQL-only feature, or syntax your SQLite version is too old for. Here&#x27;s how to spot which.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-sqlite-near-syntax-error/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "sqlite3.OperationalError: near \"X\": syntax error \u2014 how to fix", "description": "SQLite's parser stopped at the word shown in quotes. Usually it's a reserved word used as a name, a placeholder used for a table or column name, a MySQL-only feature, or syntax your SQLite version is too old for. Here's how to spot which.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/database/db-sqlite-near-syntax-error/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "sqlite3.OperationalError: near \"X\": syntax error", "item": "https://errorfix-hollis.github.io/database/db-sqlite-near-syntax-error/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>sqlite3.OperationalError: near &quot;X&quot;: syntax error — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;app.py&quot;, line 9, in &lt;module&gt;
+    cur.execute(&quot;CREATE TABLE order (id INTEGER PRIMARY KEY, total REAL)&quot;)
+sqlite3.OperationalError: near &quot;order&quot;: syntax error
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Look at the token in <code>near "..."</code>: quote reserved words as identifiers (<code>"order"</code>), never use <code>?</code> for table/column names, replace MySQL syntax (<code>AUTO_INCREMENT</code> becomes <code>INTEGER PRIMARY KEY AUTOINCREMENT</code>, <code>ON DUPLICATE KEY UPDATE</code> becomes <code>ON CONFLICT ... DO UPDATE</code>), and check <code>sqlite3.sqlite_version</code> for newer features like <code>RETURNING</code> or <code>DROP COLUMN</code> (3.35+).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>SQLite reads the statement left to right and reports the first token it can't fit into its grammar. The text after <code>near</code> is that token, or <code>near ")"</code> / <code>incomplete input</code> when something is missing just before it. The mistake is at or just before that word.</p>
+<p>Print the exact SQL that runs (string formatting often produces something different than you think):</p>
+<pre><code class="language-python">print(repr(sql))
+</code></pre>
+<p>Paste it into the <a href="/tools/sql-formatter/">SQL formatter</a> to see the structure.</p>
+<h2 id="cause-1-a-reserved-word-used-as-a-table-or-column-name">Cause 1: a reserved word used as a table or column name</h2>
+<p><code>order</code>, <code>group</code>, <code>select</code>, <code>where</code>, <code>index</code>, <code>table</code>, <code>values</code>, <code>key</code>... are keywords:</p>
+<pre><code class="language-sql">CREATE TABLE order (id INTEGER PRIMARY KEY);     -- near &quot;order&quot;: syntax error
+SELECT id, group FROM users;                    -- near &quot;group&quot;: syntax error
+</code></pre>
+<p><strong>Fix:</strong> rename (best: <code>orders</code>, <code>user_group</code>) or quote with double quotes:</p>
+<pre><code class="language-sql">CREATE TABLE &quot;order&quot; (id INTEGER PRIMARY KEY);
+SELECT id, &quot;group&quot; FROM users;
+</code></pre>
+<h2 id="cause-2-placeholders-for-table-or-column-names">Cause 2: placeholders for table or column names</h2>
+<p>Parameters (<code>?</code>, <code>:name</code>) can only stand for <strong>values</strong>:</p>
+<pre><code class="language-python">cur.execute(&quot;SELECT * FROM ? WHERE id = ?&quot;, (table, 1))   # near &quot;?&quot;: syntax error
+</code></pre>
+<p><strong>Fix:</strong> check the name against an allow-list, then insert it into the string:</p>
+<pre><code class="language-python">allowed = {&quot;users&quot;, &quot;orders&quot;}
+if table not in allowed:
+    raise ValueError(table)
+cur.execute(f'SELECT * FROM &quot;{table}&quot; WHERE id = ?', (1,))
+</code></pre>
+<h2 id="cause-3-mysql-or-postgres-syntax">Cause 3: MySQL or Postgres syntax</h2>
+<table>
+<thead>
+<tr>
+<th>Other database</th>
+<th>SQLite</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id INT AUTO_INCREMENT PRIMARY KEY</code></td>
+<td><code>id INTEGER PRIMARY KEY AUTOINCREMENT</code> (or just <code>INTEGER PRIMARY KEY</code>)</td>
+</tr>
+<tr>
+<td><code>INSERT ... ON DUPLICATE KEY UPDATE x = 1</code></td>
+<td><code>INSERT ... ON CONFLICT(id) DO UPDATE SET x = excluded.x</code></td>
+</tr>
+<tr>
+<td><code>`backticks`</code></td>
+<td><code>"double quotes"</code> (backticks are accepted, but standard quotes are safer)</td>
+</tr>
+<tr>
+<td><code>SHOW TABLES</code></td>
+<td><code>SELECT name FROM sqlite_master WHERE type='table'</code> (or <code>.tables</code> in the CLI)</td>
+</tr>
+<tr>
+<td><code>DESCRIBE users</code></td>
+<td><code>PRAGMA table_info(users)</code></td>
+</tr>
+<tr>
+<td><code>ALTER TABLE t MODIFY col ...</code></td>
+<td>not supported: recreate the table</td>
+</tr>
+</tbody>
+</table>
+<p><code>SHOW</code>, <code>DESCRIBE</code> and <code>MODIFY</code> all produce <code>near "...": syntax error</code>.</p>
+<h2 id="cause-4-your-sqlite-library-is-older-than-the-feature">Cause 4: your SQLite library is older than the feature</h2>
+<p>Python, Android and many tools bundle their own SQLite. Check its version:</p>
+<pre><code class="language-python">import sqlite3
+print(sqlite3.sqlite_version)     # the SQLite library, not the Python module
+</code></pre>
+<pre><code class="language-bash">sqlite3 --version
+</code></pre>
+<p>Minimum versions for commonly hit features:</p>
+<ul>
+<li><code>ON CONFLICT ... DO UPDATE</code> (upsert): 3.24.0</li>
+<li><code>ALTER TABLE ... RENAME COLUMN</code>: 3.25.0</li>
+<li>Window functions (<code>OVER (...)</code>): 3.25.0</li>
+<li><code>ALTER TABLE ... DROP COLUMN</code>: 3.35.0</li>
+<li><code>RETURNING</code>: 3.35.0</li>
+<li><code>RIGHT JOIN</code> / <code>FULL OUTER JOIN</code>: 3.39.0</li>
+</ul>
+<p>On older versions these fail with <code>near "...": syntax error</code>. Upgrade the SQLite library (newer OS/Python build, or <code>pysqlite3-binary</code> in Python) or rewrite the query.</p>
+<h2 id="cause-5-string-built-sql-with-quotes-in-the-data">Cause 5: string-built SQL with quotes in the data</h2>
+<pre><code class="language-python">name = &quot;O'Brien&quot;
+cur.execute(f&quot;INSERT INTO users(name) VALUES ('{name}')&quot;)   # near &quot;Brien&quot;: syntax error
+</code></pre>
+<p><strong>Fix:</strong> use parameters for every value. This also prevents SQL injection:</p>
+<pre><code class="language-python">cur.execute(&quot;INSERT INTO users(name) VALUES (?)&quot;, (name,))
+</code></pre>
+<h2 id="cause-6-plain-typos">Cause 6: plain typos</h2>
+<p>Missing comma between columns, trailing comma before <code>)</code>, <code>WHERE</code> before <code>JOIN</code>, an unclosed quote or parenthesis (<code>incomplete input</code>). The token after <code>near</code> points straight at these.</p>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/database/db-sqlite-no-such-table/">sqlite3.OperationalError: no such table</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.sql.SQLException: No suitable driver found for jdbc — how to fix</title>
+<meta name="description" content="DriverManager asked every loaded JDBC driver whether it accepts your URL and none did: the driver JAR isn&#x27;t on the runtime classpath, or the JDBC URL is malformed. Fixes for Maven, Gradle, fat JARs, Tomcat and URL typos.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-sqlexception-no-suitable-driver-found/">
+<meta property="og:title" content="java.sql.SQLException: No suitable driver found for jdbc — how to fix"><meta property="og:description" content="DriverManager asked every loaded JDBC driver whether it accepts your URL and none did: the driver JAR isn&#x27;t on the runtime classpath, or the JDBC URL is malformed. Fixes for Maven, Gradle, fat JARs, Tomcat and URL typos.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-sqlexception-no-suitable-driver-found/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.sql.SQLException: No suitable driver found for jdbc \u2014 how to fix", "description": "DriverManager asked every loaded JDBC driver whether it accepts your URL and none did: the driver JAR isn't on the runtime classpath, or the JDBC URL is malformed. Fixes for Maven, Gradle, fat JARs, Tomcat and URL typos.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/java/java-sqlexception-no-suitable-driver-found/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.sql.SQLException: No suitable driver found for jdbc", "item": "https://errorfix-hollis.github.io/java/java-sqlexception-no-suitable-driver-found/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.sql.SQLException: No suitable driver found for jdbc — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.sql.SQLException: No suitable driver found for jdbc:mysql://localhost:3306/shop
+	at java.sql/java.sql.DriverManager.getConnection(DriverManager.java:708)
+	at java.sql/java.sql.DriverManager.getConnection(DriverManager.java:230)
+	at Main.main(Main.java:8)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add the driver as a runtime dependency (MySQL <code>com.mysql:mysql-connector-j</code>, PostgreSQL <code>org.postgresql:postgresql</code>) and check it is really on the classpath when the app runs. Check the URL format exactly: <code>jdbc:mysql://host:3306/db</code>, <code>jdbc:postgresql://host:5432/db</code>. With maven-shade, add the <code>ServicesResourceTransformer</code>. In Tomcat, put the driver JAR in <code>$CATALINA_HOME/lib</code> for container-managed DataSources.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>DriverManager.getConnection(url)</code> goes through every registered JDBC driver and asks it whether it handles <code>url</code>. Drivers register themselves automatically through the <code>META-INF/services/java.sql.Driver</code> file in their JAR (JDBC 4+), so <code>Class.forName(...)</code> is normally not needed.</p>
+<p><code>No suitable driver</code> therefore means one of two things:</p>
+<ol>
+<li><strong>No driver for that database is loaded</strong>, or</li>
+<li><strong>The URL doesn't match</strong> the prefix the driver accepts, so it refuses it.</li>
+</ol>
+<p>The URL in the message is exactly what your code passed; read it carefully first.</p>
+<h2 id="cause-1-the-url-is-malformed">Cause 1: the URL is malformed</h2>
+<p>Each driver only accepts its own prefix. Typical mistakes:</p>
+<pre><code>jdbc:mysql//localhost:3306/shop      # missing ':' after mysql
+mysql://localhost:3306/shop          # missing 'jdbc:'
+jdbc:postgres://localhost/shop       # must be 'postgresql'
+&quot; jdbc:mysql://localhost:3306/shop &quot;  # spaces copied into a config value
+</code></pre>
+<h3 id="fix-1">Fix 1</h3>
+<p>Correct formats:</p>
+<pre><code>jdbc:mysql://localhost:3306/shop
+jdbc:mariadb://localhost:3306/shop
+jdbc:postgresql://localhost:5432/shop
+jdbc:sqlserver://localhost:1433;databaseName=shop
+jdbc:sqlite:/path/to/app.db
+</code></pre>
+<p>Trim values read from properties or environment variables: <code>url.trim()</code>.</p>
+<h2 id="cause-2-the-driver-jar-is-not-on-the-runtime-classpath">Cause 2: the driver JAR is not on the runtime classpath</h2>
+<p>Compiling works because your code only uses <code>java.sql</code> interfaces; the driver is needed at runtime.</p>
+<h3 id="fix-2-maven">Fix 2: Maven</h3>
+<pre><code class="language-xml">&lt;dependency&gt;
+  &lt;groupId&gt;com.mysql&lt;/groupId&gt;
+  &lt;artifactId&gt;mysql-connector-j&lt;/artifactId&gt;
+  &lt;version&gt;REPLACE_WITH_CURRENT&lt;/version&gt;
+  &lt;scope&gt;runtime&lt;/scope&gt;
+&lt;/dependency&gt;
+</code></pre>
+<p>For PostgreSQL use <code>org.postgresql:postgresql</code>. Don't use <code>provided</code> or <code>test</code> scope unless the server supplies the driver.</p>
+<h3 id="fix-2-gradle">Fix 2: Gradle</h3>
+<pre><code class="language-groovy">dependencies {
+    runtimeOnly 'com.mysql:mysql-connector-j:REPLACE_WITH_CURRENT'
+}
+</code></pre>
+<h3 id="fix-2-plain-java-command">Fix 2: plain <code>java</code> command</h3>
+<pre><code class="language-bash">java -cp &quot;app.jar:lib/mysql-connector-j.jar&quot; com.example.Main      # Windows: use ; instead of :
+</code></pre>
+<p>Note that <code>java -jar app.jar</code> <strong>ignores</strong> <code>-cp</code>; the classpath must come from the JAR manifest's <code>Class-Path</code> or be bundled in a fat JAR.</p>
+<h2 id="cause-3-fat-jar-lost-the-service-file">Cause 3: fat JAR lost the service file</h2>
+<p>When several JARs are merged into one with the Maven Shade plugin, each driver's <code>META-INF/services/java.sql.Driver</code> file can overwrite the others, so drivers stop registering.</p>
+<h3 id="fix-3">Fix 3</h3>
+<p>Merge the service files:</p>
+<pre><code class="language-xml">&lt;configuration&gt;
+  &lt;transformers&gt;
+    &lt;transformer implementation=&quot;org.apache.maven.plugins.shade.resource.ServicesResourceTransformer&quot;/&gt;
+  &lt;/transformers&gt;
+&lt;/configuration&gt;
+</code></pre>
+<p>For the Gradle Shadow plugin, add <code>mergeServiceFiles()</code> to the <code>shadowJar</code> task. As a quick workaround you can also load the driver class explicitly before connecting:</p>
+<pre><code class="language-java">Class.forName(&quot;com.mysql.cj.jdbc.Driver&quot;);
+</code></pre>
+<h2 id="cause-4-tomcat-or-another-application-server">Cause 4: Tomcat or another application server</h2>
+<p>Tomcat's <code>DriverManager</code> is loaded by the server's class loader, and drivers in your app's <code>WEB-INF/lib</code> are not always visible to it, especially for DataSources defined in <code>context.xml</code>.</p>
+<h3 id="fix-4">Fix 4</h3>
+<p>Copy the driver JAR to <code>$CATALINA_HOME/lib</code> and restart Tomcat. For connections you open from your own code, calling <code>Class.forName(...)</code> with the driver class from the webapp also works.</p>
+<h2 id="cause-5-spring-boot">Cause 5: Spring Boot</h2>
+<p>Spring Boot reports a missing driver differently (<code>Failed to determine a suitable driver class</code>). If you see <code>No suitable driver</code> in a Spring app, the <code>spring.datasource.url</code> value is usually malformed; check it for typos and spaces.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-classnotfoundexception-com-mysql-cj-jdbc-driver/">java.lang.ClassNotFoundException: com.mysql.cj.jdbc.Driver</a></li><li><a href="/java/java-noclassdeffounderror/">java.lang.NoClassDefFoundError</a></li><li><a href="/java/java-spring-failed-to-configure-a-datasource/">Failed to configure a DataSource: &#x27;url&#x27; attribute is not specified and no embedded datasource could be configured.</a></li><li><a href="/java/java-arithmeticexception-by-zero/">java.lang.ArithmeticException: / by zero</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

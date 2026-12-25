@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relying upon circular references is discouraged and they are prohibited by default. (Java) — how to fix</title>
+<meta name="description" content="Two or more Spring beans depend on each other (A needs B, B needs A). Spring Boot 2.6 and later refuse to start with such a cycle instead of silently resolving it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-spring-relying-upon-circular-references-is-discouraged/">
+<meta property="og:title" content="Relying upon circular references is discouraged and they are prohibited by default. (Java) — how to fix"><meta property="og:description" content="Two or more Spring beans depend on each other (A needs B, B needs A). Spring Boot 2.6 and later refuse to start with such a cycle instead of silently resolving it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-spring-relying-upon-circular-references-is-discouraged/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Relying upon circular references is discouraged and they are prohibited by default. (Java) \u2014 how to fix", "description": "Two or more Spring beans depend on each other (A needs B, B needs A). Spring Boot 2.6 and later refuse to start with such a cycle instead of silently resolving it.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/java/java-spring-relying-upon-circular-references-is-discouraged/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "Relying upon circular references is discouraged and they are prohibited by default.", "item": "https://errorfix-hollis.github.io/java/java-spring-relying-upon-circular-references-is-discouraged/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>Relying upon circular references is discouraged and they are prohibited by default. (Java) — how to fix</h1>
+<pre class="err"><code>***************************
+APPLICATION FAILED TO START
+***************************
+
+Description:
+
+The dependencies of some of the beans in the application context form a cycle:
+
+┌─────┐
+|  orderService defined in file [.../OrderService.class]
+↑     ↓
+|  customerService defined in file [.../CustomerService.class]
+└─────┘
+
+Action:
+
+Relying upon circular references is discouraged and they are prohibited by default. Update your application to remove the dependency cycle between beans. As a last resort, it may be possible to break the cycle automatically by setting spring.main.allow-circular-references to true.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Break the cycle: move the shared logic into a third bean, or replace one direct dependency with an event or a method parameter. As a quick workaround inject one side lazily with <code>@Lazy</code> on the constructor parameter. Only as a last resort set <code>spring.main.allow-circular-references=true</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The box in the error shows the cycle: each bean listed needs the next one, and the last needs the first. Since Spring Boot 2.6, circular references between beans are prohibited by default, so the application context fails to start. With constructor injection a cycle could never be resolved anyway (you'd get <code>BeanCurrentlyInCreationException</code>); with field/setter injection older versions worked around it, which is why upgrading often surfaces this error in code that "used to work".</p>
+<p>A cycle is usually a design smell: two services that each know too much about the other.</p>
+<h2 id="fix-1-extract-the-shared-part-into-a-new-bean-best">Fix 1: extract the shared part into a new bean (best)</h2>
+<p>Typical shape:</p>
+<pre><code class="language-java">@Service
+class OrderService {
+    OrderService(CustomerService customers) { ... }   // needs customers
+}
+
+@Service
+class CustomerService {
+    CustomerService(OrderService orders) { ... }      // needs orders, only for countOrders()
+}
+</code></pre>
+<p>Move what both need into a third component that depends on neither:</p>
+<pre><code class="language-java">@Service
+class OrderQueries {
+    private final OrderRepository repo;
+    OrderQueries(OrderRepository repo) { this.repo = repo; }
+    long countOrders(long customerId) { return repo.countByCustomerId(customerId); }
+}
+
+@Service
+class CustomerService {
+    CustomerService(OrderQueries orderQueries) { ... }   // no longer needs OrderService
+}
+</code></pre>
+<p>Now the graph is <code>OrderService → CustomerService → OrderQueries</code>, with no loop.</p>
+<h2 id="fix-2-pass-data-instead-of-the-bean">Fix 2: pass data instead of the bean</h2>
+<p>If one service only needs a value from the other for a single call, make it a method argument rather than an injected dependency.</p>
+<h2 id="fix-3-decouple-with-application-events">Fix 3: decouple with application events</h2>
+<p>When A only needs to <em>notify</em> B:</p>
+<pre><code class="language-java">@Service
+class OrderService {
+    private final ApplicationEventPublisher events;
+    OrderService(ApplicationEventPublisher events) { this.events = events; }
+
+    void place(Order o) {
+        // ...
+        events.publishEvent(new OrderPlaced(o.getCustomerId()));
+    }
+}
+
+@Component
+class CustomerStats {
+    @EventListener
+    void on(OrderPlaced e) { /* update customer */ }
+}
+</code></pre>
+<h2 id="fix-4-lazy-on-one-injection-point-workaround">Fix 4: <code>@Lazy</code> on one injection point (workaround)</h2>
+<p><code>@Lazy</code> injects a proxy, so the real bean is only looked up on first use:</p>
+<pre><code class="language-java">@Service
+class CustomerService {
+    private final OrderService orders;
+    CustomerService(@Lazy OrderService orders) { this.orders = orders; }
+}
+</code></pre>
+<p>The cycle still exists, but startup succeeds. Use it to unblock an upgrade, then refactor.</p>
+<h2 id="fix-5-allow-circular-references-last-resort">Fix 5: allow circular references (last resort)</h2>
+<pre><code class="language-properties"># application.properties
+spring.main.allow-circular-references=true
+</code></pre>
+<p>This restores the old behaviour for field/setter injection. It does not help when every bean in the cycle uses constructor injection.</p>
+<h2 id="cycles-you-didnt-write">Cycles you didn't write</h2>
+<p>The cycle can go through configuration classes, e.g. a <code>@Configuration</code> class that defines a <code>PasswordEncoder</code> bean and also injects a service that needs that encoder (common in Spring Security setups). Move the <code>@Bean</code> method into its own small configuration class, or make it <code>static</code>.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-failed-to-load-applicationcontext/">java.lang.IllegalStateException: Failed to load ApplicationContext</a></li><li><a href="/java/java-spring-field-required-a-bean-of-type-that-could-not-be-found/">Field required a bean of type that could not be found.</a></li><li><a href="/java/java-stackoverflowerror/">Exception in thread &quot;main&quot; java.lang.StackOverflowError</a></li><li><a href="/java/java-arithmeticexception-by-zero/">java.lang.ArithmeticException: / by zero</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

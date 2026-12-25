@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MongoServerError: not authorized on db to execute command — how to fix</title>
+<meta name="description" content="MongoDB accepted the connection but the logged-in user has no role that allows this command on this database (error code 13, Unauthorized). Check which user you are, then grant the right role or fix authSource in the connection string.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-not-authorized-on-to-execute-command/">
+<meta property="og:title" content="MongoServerError: not authorized on db to execute command — how to fix"><meta property="og:description" content="MongoDB accepted the connection but the logged-in user has no role that allows this command on this database (error code 13, Unauthorized). Check which user you are, then grant the right role or fix authSource in the connection string.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-not-authorized-on-to-execute-command/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MongoServerError: not authorized on db to execute command \u2014 how to fix", "description": "MongoDB accepted the connection but the logged-in user has no role that allows this command on this database (error code 13, Unauthorized). Check which user you are, then grant the right role or fix authSource in the connection string.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/database/db-mongodb-not-authorized-on-to-execute-command/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "MongoServerError: not authorized on db to execute command", "item": "https://errorfix-hollis.github.io/database/db-mongodb-not-authorized-on-to-execute-command/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>MongoServerError: not authorized on db to execute command — how to fix</h1>
+<pre class="err"><code>MongoServerError: not authorized on mydb to execute command { find: &quot;users&quot;, filter: {}, lsid: { id: UUID(&quot;...&quot;) }, $db: &quot;mydb&quot; }
+pymongo.errors.OperationFailure: not authorized on mydb to execute command { insert: &quot;orders&quot;, ... }, full error: {&#x27;ok&#x27;: 0.0, &#x27;errmsg&#x27;: &#x27;not authorized on mydb to execute command ...&#x27;, &#x27;code&#x27;: 13, &#x27;codeName&#x27;: &#x27;Unauthorized&#x27;}
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check who you are with <code>db.runCommand({connectionStatus: 1})</code>. If the user lacks rights, run (as an admin) <code>db.getSiblingDB('admin').grantRolesToUser('app', [{ role: 'readWrite', db: 'mydb' }])</code>. If you are not authenticated at all, add credentials and the right <code>authSource</code> to the URI, e.g. <code>mongodb://app:pass@host:27017/mydb?authSource=admin</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The server has access control enabled. Your client connected and either did not authenticate, or authenticated as a user whose roles do not include this action (<code>find</code>, <code>insert</code>, <code>createIndexes</code>, <code>listDatabases</code>, ...) on the database named in the message (<code>not authorized on mydb</code>). The error code is <code>13</code> (<code>Unauthorized</code>).</p>
+<p>A related message, <code>command find requires authentication</code>, means no user is logged in on that connection at all.</p>
+<p>If the password is wrong you would get <a href="/database/db-mongodb-bad-auth-authentication-failed/">bad auth / Authentication failed</a> instead, so the credentials themselves were accepted (or not sent).</p>
+<h2 id="step-1-see-who-you-are">Step 1: see who you are</h2>
+<p>In <code>mongosh</code> connected the same way your app connects:</p>
+<pre><code class="language-js">db.runCommand({ connectionStatus: 1 })
+</code></pre>
+<p><code>authenticatedUsers</code> empty means you are not logged in. Otherwise check <code>authenticatedUserRoles</code>.</p>
+<p>As an admin, inspect the user:</p>
+<pre><code class="language-js">db.getSiblingDB(&quot;admin&quot;).getUser(&quot;app&quot;)      // if the user was created in admin
+db.getSiblingDB(&quot;mydb&quot;).getUser(&quot;app&quot;)       // if created in mydb
+</code></pre>
+<h2 id="cause-1-the-user-has-no-role-on-this-database">Cause 1: the user has no role on this database</h2>
+<p>A user with <code>readWrite</code> on <code>test</code> cannot write to <code>mydb</code>. Grant the role on the right database (run as a user with <code>userAdmin</code>/<code>root</code>):</p>
+<pre><code class="language-js">db.getSiblingDB(&quot;admin&quot;).grantRolesToUser(&quot;app&quot;, [
+  { role: &quot;readWrite&quot;, db: &quot;mydb&quot; }
+])
+</code></pre>
+<p>Common built-in roles: <code>read</code>, <code>readWrite</code>, <code>dbAdmin</code> (indexes, stats), <code>readAnyDatabase</code>, <code>readWriteAnyDatabase</code>, <code>clusterMonitor</code>. <code>listDatabases</code> across the server needs a cluster-wide role such as <code>readAnyDatabase</code>, or the client should only list databases it has privileges on.</p>
+<p>Run <code>grantRolesToUser</code> against the database where the user was <strong>created</strong>, which is not necessarily the one it accesses.</p>
+<h2 id="cause-2-not-authenticated-missing-credentials-or-wrong-authsource">Cause 2: not authenticated (missing credentials or wrong authSource)</h2>
+<p>The driver authenticates against <code>authSource</code>, which defaults to the database in the URI path. If the user was created in <code>admin</code> but the URI says <code>/mydb</code>, add <code>authSource</code>:</p>
+<pre><code>mongodb://app:S3cret@db.example.com:27017/mydb?authSource=admin
+</code></pre>
+<p>Mongoose:</p>
+<pre><code class="language-js">await mongoose.connect(process.env.MONGODB_URI);  // URI includes credentials + authSource
+</code></pre>
+<p>Special characters in the password (<code>@</code>, <code>:</code>, <code>/</code>, <code>%</code>) must be percent-encoded in the URI; the <a href="/tools/url-encode-decode/">URL encoder</a> does that.</p>
+<h2 id="cause-3-read-only-or-restricted-user-in-mongodb-atlas">Cause 3: read-only or restricted user in MongoDB Atlas</h2>
+<p>In Atlas, database users are managed in the UI under <em>Database Access</em>, not with <code>createUser</code> in the shell. Edit the user and give it <em>Read and write to any database</em> or a custom role on the specific database. Shared tiers do not allow some admin commands at all regardless of role.</p>
+<h2 id="cause-4-the-command-needs-more-than-readwrite">Cause 4: the command needs more than readWrite</h2>
+<p>Admin operations fail even for <code>readWrite</code> users: creating users (<code>userAdmin</code>), <code>serverStatus</code>/<code>currentOp</code> (<code>clusterMonitor</code>), <code>enableSharding</code>, or running against the <code>admin</code>/<code>config</code> databases. Grant the specific role or run those tasks with an admin account.</p>
+<h2 id="cause-5-auth-was-just-enabled">Cause 5: auth was just enabled</h2>
+<p>After turning on <code>security.authorization: enabled</code> in <code>mongod.conf</code>, every client that connected without credentials starts failing with this error. Create users first, then enable auth, then update every connection string.</p>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-mongoparseerror-invalid-scheme/">MongoParseError: Invalid scheme, expected connection string to start with &quot;mongodb://&quot; or &quot;mongodb+srv://&quot;</a></li><li><a href="/database/db-mongodb-server-selection-timed-out/">MongoServerSelectionError: Server selection timed out after 30000 ms</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

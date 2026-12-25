@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>no crontab for user (Linux) — how to fix</title>
+<meta name="description" content="&quot;no crontab for user&quot; just means that user has no personal crontab yet; it is not a failure. Here is how to create one, where root and system cron jobs live, and how to add jobs from a script.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-no-crontab-for-user/">
+<meta property="og:title" content="no crontab for user (Linux) — how to fix"><meta property="og:description" content="&quot;no crontab for user&quot; just means that user has no personal crontab yet; it is not a failure. Here is how to create one, where root and system cron jobs live, and how to add jobs from a script.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-no-crontab-for-user/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "no crontab for user (Linux) \u2014 how to fix", "description": "\"no crontab for user\" just means that user has no personal crontab yet; it is not a failure. Here is how to create one, where root and system cron jobs live, and how to add jobs from a script.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/linux/linux-no-crontab-for-user/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "no crontab for user", "item": "https://errorfix-hollis.github.io/linux/linux-no-crontab-for-user/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>no crontab for user (Linux) — how to fix</h1>
+<pre class="err"><code>$ crontab -l
+no crontab for alice
+$ crontab -e
+no crontab for alice - using an empty one
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Create the crontab with <code>crontab -e</code> (pick an editor, add a line such as <code>*/5 * * * * /home/alice/job.sh</code>, save). <code>sudo crontab -l</code> shows root's crontab, not yours. System jobs in <code>/etc/crontab</code> and <code>/etc/cron.d/</code> never appear in <code>crontab -l</code>. To add a job from a script: <code>(crontab -l 2&gt;/dev/null; echo "0 3 * * * /path/backup.sh") | crontab -</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Each user can have one personal crontab, stored by cron in a spool directory (<code>/var/spool/cron/crontabs/&lt;user&gt;</code> on Debian/Ubuntu, <code>/var/spool/cron/&lt;user&gt;</code> on RHEL/Fedora). <code>crontab -l</code> prints it. If the file doesn't exist yet, it prints <code>no crontab for &lt;user&gt;</code> and exits with status 1.</p>
+<p>So the message is informational. It matters only when you expected jobs to be there.</p>
+<h2 id="cause-1-you-never-created-one">Cause 1: you never created one</h2>
+<h3 id="fix-1">Fix 1</h3>
+<pre><code class="language-bash">crontab -e
+</code></pre>
+<p>The first run on Ubuntu asks you to choose an editor (<code>select-editor</code> changes it later, or run <code>EDITOR=nano crontab -e</code>). <code>no crontab for alice - using an empty one</code> is normal here. Add a job and save:</p>
+<pre><code># m h dom mon dow command
+*/5 * * * * /home/alice/bin/job.sh &gt;&gt; /home/alice/job.log 2&gt;&amp;1
+</code></pre>
+<p>Check it was installed with <code>crontab -l</code>. Not sure about the schedule fields? Paste the line into the <a href="/tools/cron-expression-explainer/">cron expression explainer</a>.</p>
+<h2 id="cause-2-you-are-looking-at-the-wrong-user">Cause 2: you are looking at the wrong user</h2>
+<p><code>sudo crontab -l</code> lists <strong>root's</strong> crontab. Jobs you added with plain <code>crontab -e</code> belong to your own user, and vice versa.</p>
+<h3 id="fix-2">Fix 2</h3>
+<pre><code class="language-bash">crontab -l                 # your user
+sudo crontab -l            # root
+sudo crontab -l -u www-data   # another user
+</code></pre>
+<h2 id="cause-3-the-jobs-are-system-cron-files">Cause 3: the jobs are system cron files</h2>
+<p>These are not per-user crontabs and are never shown by <code>crontab -l</code>:</p>
+<ul>
+<li><code>/etc/crontab</code></li>
+<li><code>/etc/cron.d/*</code></li>
+<li><code>/etc/cron.hourly/</code>, <code>/etc/cron.daily/</code>, <code>/etc/cron.weekly/</code>, <code>/etc/cron.monthly/</code></li>
+</ul>
+<p>Look there directly:</p>
+<pre><code class="language-bash">cat /etc/crontab
+ls -l /etc/cron.d/
+</code></pre>
+<p>Lines in <code>/etc/crontab</code> and <code>/etc/cron.d/</code> have an extra user field: <code>0 3 * * * root /usr/local/bin/backup.sh</code>.</p>
+<p>On many modern systems, scheduled tasks are systemd timers instead: <code>systemctl list-timers</code>.</p>
+<h2 id="cause-4-scripts-that-fail-because-of-the-exit-code">Cause 4: scripts that fail because of the exit code</h2>
+<p>Scripts that run <code>crontab -l | ...</code> under <code>set -e</code> or <code>pipefail</code> can stop, because <code>crontab -l</code> exits non-zero when there is no crontab.</p>
+<h3 id="fix-4">Fix 4</h3>
+<p>Ignore the error and merge in the new line:</p>
+<pre><code class="language-bash">(crontab -l 2&gt;/dev/null; echo &quot;0 3 * * * /usr/local/bin/backup.sh&quot;) | crontab -
+</code></pre>
+<p>To avoid duplicates when the script runs again:</p>
+<pre><code class="language-bash">job=&quot;0 3 * * * /usr/local/bin/backup.sh&quot;
+(crontab -l 2&gt;/dev/null | grep -vF &quot;$job&quot;; echo &quot;$job&quot;) | crontab -
+</code></pre>
+<h2 id="related-not-allowed-to-use-crontab">Related: not allowed to use crontab</h2>
+<p><code>You (alice) are not allowed to use this program (crontab)</code> is different: access is restricted by <code>/etc/cron.allow</code> or <code>/etc/cron.deny</code>. If <code>cron.allow</code> exists, only users listed in it can use <code>crontab</code>; add the user there (as root).</p>
+<h2 id="job-still-doesnt-run">Job still doesn't run?</h2>
+<p>Make sure the cron service is running (<code>systemctl status cron</code> on Debian/Ubuntu, <code>systemctl status crond</code> on RHEL), use absolute paths (cron has a minimal <code>PATH</code>), and make the script executable with <code>chmod +x</code>.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-command-not-found/">command not found</a></li><li><a href="/linux/linux-permission-denied-running-script/">bash: ./script.sh: Permission denied</a></li><li><a href="/linux/linux-sudo-a-terminal-is-required-to-read-the-password/">sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

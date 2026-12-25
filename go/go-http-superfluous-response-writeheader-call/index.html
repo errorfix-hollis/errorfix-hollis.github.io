@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>http: superfluous response.WriteHeader call (Go) — how to fix</title>
+<meta name="description" content="Your handler set the HTTP status after the response headers were already sent. The first `Write()` (or an earlier `WriteHeader`) commits a status, so the later `WriteHeader` call is ignored and Go logs this warning.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-http-superfluous-response-writeheader-call/">
+<meta property="og:title" content="http: superfluous response.WriteHeader call (Go) — how to fix"><meta property="og:description" content="Your handler set the HTTP status after the response headers were already sent. The first `Write()` (or an earlier `WriteHeader`) commits a status, so the later `WriteHeader` call is ignored and Go logs this warning.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-http-superfluous-response-writeheader-call/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "http: superfluous response.WriteHeader call (Go) \u2014 how to fix", "description": "Your handler set the HTTP status after the response headers were already sent. The first `Write()` (or an earlier `WriteHeader`) commits a status, so the later `WriteHeader` call is ignored and Go logs this warning.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/go/go-http-superfluous-response-writeheader-call/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "http: superfluous response.WriteHeader call", "item": "https://errorfix-hollis.github.io/go/go-http-superfluous-response-writeheader-call/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>http: superfluous response.WriteHeader call (Go) — how to fix</h1>
+<pre class="err"><code>2026/12/18 10:42:07 http: superfluous response.WriteHeader call from main.handler (main.go:31)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Order every response as: set headers with <code>w.Header().Set(...)</code>, then call <code>w.WriteHeader(code)</code> once, then write the body. Add <code>return</code> after <code>http.Error(...)</code>. Encode JSON into a buffer first if encoding can fail. The log names the function and line of the extra call.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In <code>net/http</code> the status line and headers go out once. They are sent when you call <code>w.WriteHeader(code)</code>, or implicitly with status 200 on the first <code>w.Write(...)</code>. Any later <code>WriteHeader</code> call can't change anything, so the server logs <code>superfluous response.WriteHeader call</code> and the client gets the first status.</p>
+<p>It's a warning, not a crash, but it usually means clients get a wrong status (often a <code>200</code> with an error message in the body). The log tells you where the ignored call happened, e.g. <code>from main.handler (main.go:31)</code>.</p>
+<p>It's the Go equivalent of Node's <a href="/javascript/node-err-http-headers-sent-cannot-set-headers-after-they-are-sent/">Cannot set headers after they are sent</a>.</p>
+<h2 id="cause-1-writing-the-body-before-the-status">Cause 1: writing the body before the status</h2>
+<pre><code class="language-go">func handler(w http.ResponseWriter, r *http.Request) {
+    json.NewEncoder(w).Encode(resp)   // sends 200 + body
+    w.WriteHeader(http.StatusCreated) // superfluous
+}
+</code></pre>
+<p>Status first, body after:</p>
+<pre><code class="language-go">func handler(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set(&quot;Content-Type&quot;, &quot;application/json&quot;)
+    w.WriteHeader(http.StatusCreated)
+    json.NewEncoder(w).Encode(resp)
+}
+</code></pre>
+<p>Headers set with <code>w.Header().Set</code> after <code>WriteHeader</code> or <code>Write</code> are also silently ignored, so set them first too.</p>
+<h2 id="cause-2-missing-return-after-an-error-response">Cause 2: missing return after an error response</h2>
+<pre><code class="language-go">if err != nil {
+    http.Error(w, &quot;bad request&quot;, http.StatusBadRequest)
+    // no return: execution continues
+}
+w.WriteHeader(http.StatusOK)          // superfluous
+</code></pre>
+<p><code>http.Error</code> writes headers and body; it doesn't stop your function. Add <code>return</code>:</p>
+<pre><code class="language-go">if err != nil {
+    http.Error(w, &quot;bad request&quot;, http.StatusBadRequest)
+    return
+}
+</code></pre>
+<h2 id="cause-3-encoding-failed-halfway">Cause 3: encoding failed halfway</h2>
+<pre><code class="language-go">if err := json.NewEncoder(w).Encode(data); err != nil {
+    http.Error(w, err.Error(), 500)   // too late, 200 already sent
+}
+</code></pre>
+<p>If encoding can fail, encode into a buffer first:</p>
+<pre><code class="language-go">var buf bytes.Buffer
+if err := json.NewEncoder(&amp;buf).Encode(data); err != nil {
+    http.Error(w, &quot;internal error&quot;, http.StatusInternalServerError)
+    return
+}
+w.Header().Set(&quot;Content-Type&quot;, &quot;application/json&quot;)
+w.WriteHeader(http.StatusOK)
+w.Write(buf.Bytes())
+</code></pre>
+<h2 id="cause-4-a-helper-and-its-caller-both-write">Cause 4: a helper and its caller both write</h2>
+<p>A <code>writeJSON(w, code, v)</code> helper writes the status, then the handler (or a defer) writes another one. Or a recovery middleware calls <code>WriteHeader(500)</code> after the handler already wrote part of the body. Make sure exactly one place owns the response for each code path.</p>
+<h2 id="cause-5-a-middleware-wrapper">Cause 5: a middleware wrapper</h2>
+<p>Logging or metrics middleware often wraps <code>http.ResponseWriter</code> to capture the status code. If the wrapper calls the underlying <code>WriteHeader</code> from both its own <code>WriteHeader</code> and <code>Write</code> methods without tracking whether it already did, every response triggers the warning, and the log points into the middleware. Track a <code>wroteHeader</code> flag:</p>
+<pre><code class="language-go">type statusRecorder struct {
+    http.ResponseWriter
+    status      int
+    wroteHeader bool
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+    if r.wroteHeader {
+        return
+    }
+    r.status = code
+    r.wroteHeader = true
+    r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+    if !r.wroteHeader {
+        r.WriteHeader(http.StatusOK)
+    }
+    return r.ResponseWriter.Write(b)
+}
+</code></pre>
+<p>Frameworks such as Gin print their own variant (<code>[WARNING] Headers were already written</code>) for the same mistake: setting a status after <code>c.JSON(...)</code> or calling two response methods in one handler.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-invalid-memory-address-or-nil-pointer-dereference/">panic: runtime error: invalid memory address or nil pointer dereference</a></li><li><a href="/javascript/node-err-http-headers-sent-cannot-set-headers-after-they-are-sent/">Error [ERR_HTTP_HEADERS_SENT]: Cannot set headers after they are sent to the client</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

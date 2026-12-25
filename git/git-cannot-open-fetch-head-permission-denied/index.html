@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: cannot open .git/FETCH_HEAD: Permission denied — how to fix</title>
+<meta name="description" content="Files inside .git are owned by another user, usually root after an earlier `sudo git pull`. Give the files back to your user and stop running git with sudo.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-cannot-open-fetch-head-permission-denied/">
+<meta property="og:title" content="error: cannot open .git/FETCH_HEAD: Permission denied — how to fix"><meta property="og:description" content="Files inside .git are owned by another user, usually root after an earlier `sudo git pull`. Give the files back to your user and stop running git with sudo.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-cannot-open-fetch-head-permission-denied/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: cannot open .git/FETCH_HEAD: Permission denied \u2014 how to fix", "description": "Files inside .git are owned by another user, usually root after an earlier `sudo git pull`. Give the files back to your user and stop running git with sudo.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/git/git-cannot-open-fetch-head-permission-denied/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: cannot open .git/FETCH_HEAD: Permission denied", "item": "https://errorfix-hollis.github.io/git/git-cannot-open-fetch-head-permission-denied/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: cannot open .git/FETCH_HEAD: Permission denied — how to fix</h1>
+<pre class="err"><code>error: cannot open .git/FETCH_HEAD: Permission denied
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check ownership with <code>ls -l .git/FETCH_HEAD</code> and <code>find .git ! -user "$(id -un)" | head</code>. Fix it with <code>sudo chown -R "$(id -un)": .git</code> (or the whole repo) run from the repo root, then run <code>git pull</code> without sudo.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>git fetch</code> (and <code>git pull</code>, which runs fetch first) writes the fetched refs to <code>.git/FETCH_HEAD</code>. Your user can't write that file, so Git stops.</p>
+<p>The usual story: someone ran <code>sudo git pull</code> or <code>sudo git fetch</code> once. Git ran as root, created or rewrote <code>.git/FETCH_HEAD</code> (and often objects and refs), and those files are now owned by root.</p>
+<p>Confirm:</p>
+<pre><code class="language-bash">ls -l .git/FETCH_HEAD
+find .git ! -user &quot;$(id -un)&quot; | head
+</code></pre>
+<h2 id="fix-1-give-the-repository-back-to-your-user">Fix 1: give the repository back to your user</h2>
+<p>From the repo root:</p>
+<pre><code class="language-bash">sudo chown -R &quot;$(id -un)&quot;: .git
+</code></pre>
+<p>If the working tree files were also touched by root (a sudo checkout or build), fix the whole repo:</p>
+<pre><code class="language-bash">sudo chown -R &quot;$(id -un)&quot;: .
+</code></pre>
+<p>Then fetch normally:</p>
+<pre><code class="language-bash">git pull
+</code></pre>
+<p>Don't use <code>sudo git ...</code> again in this repo. If you need root for a deploy step after pulling, run only that step with sudo.</p>
+<h2 id="fix-2-the-repo-belongs-to-a-service-account">Fix 2: the repo belongs to a service account</h2>
+<p>On servers the checkout is often owned by a deploy user like <code>www-data</code> or <code>deploy</code>. Run Git as that user instead of chowning to yourself:</p>
+<pre><code class="language-bash">sudo -u www-data git -C /var/www/app pull
+</code></pre>
+<p>If you also get <code>detected dubious ownership in repository</code>, that's Git's ownership safety check, which also expects you to run as the owner.</p>
+<h2 id="fix-3-shared-repository-for-a-group">Fix 3: shared repository for a group</h2>
+<p>When several users must pull into the same checkout, put them in one group and make the repo group-writable:</p>
+<pre><code class="language-bash">sudo chgrp -R devs /srv/app
+sudo chmod -R g+rwX /srv/app
+sudo find /srv/app -type d -exec chmod g+s {} +
+git -C /srv/app config core.sharedRepository group
+</code></pre>
+<p><code>core.sharedRepository group</code> makes Git create new files group-writable, so the problem doesn't come back.</p>
+<h2 id="fix-4-its-not-ownership">Fix 4: it's not ownership</h2>
+<p>If ownership looks right:</p>
+<ul>
+<li><strong>Read-only file system or mount:</strong> <code>touch .git/test</code> fails too. Remount or work on a writable copy.</li>
+<li><strong>Windows / WSL:</strong> another program (an IDE, antivirus, a running git GUI) may hold the file locked, or the repo is on a Windows drive under <code>/mnt/c</code> with mismatched permissions. Close other Git tools and retry; prefer keeping WSL repos in the Linux filesystem.</li>
+<li><strong>Immutable flag:</strong> <code>lsattr .git/FETCH_HEAD</code> shows <code>i</code>. Remove it with <code>sudo chattr -i .git/FETCH_HEAD</code>.</li>
+</ul>
+<p>Deleting <code>.git/FETCH_HEAD</code> is harmless (Git recreates it on the next fetch), but on its own it won't help if the <code>.git</code> directory itself isn't writable by you.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-dubious-ownership/">fatal: detected dubious ownership in repository</a></li><li><a href="/git/git-index-lock-file-exists/">fatal: Unable to create &#x27;.git/index.lock&#x27;: File exists.</a></li><li><a href="/git/git-insufficient-permission-for-adding-an-object-to-repository-database/">error: insufficient permission for adding an object to repository database .git/objects</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

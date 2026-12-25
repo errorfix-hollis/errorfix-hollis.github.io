@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>rm: cannot remove &#x27;dir&#x27;: Directory not empty (Linux) — how to fix</title>
+<meta name="description" content="`rmdir` only deletes empty folders, and `rm -rf` reports this when new files appear while it runs or when NFS keeps hidden `.nfsXXXX` files for files still open. Find what is writing or holding files, stop it, then delete again.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-rm-cannot-remove-directory-not-empty/">
+<meta property="og:title" content="rm: cannot remove &#x27;dir&#x27;: Directory not empty (Linux) — how to fix"><meta property="og:description" content="`rmdir` only deletes empty folders, and `rm -rf` reports this when new files appear while it runs or when NFS keeps hidden `.nfsXXXX` files for files still open. Find what is writing or holding files, stop it, then delete again.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-rm-cannot-remove-directory-not-empty/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "rm: cannot remove 'dir': Directory not empty (Linux) \u2014 how to fix", "description": "`rmdir` only deletes empty folders, and `rm -rf` reports this when new files appear while it runs or when NFS keeps hidden `.nfsXXXX` files for files still open. Find what is writing or holding files, stop it, then delete again.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/linux/linux-rm-cannot-remove-directory-not-empty/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "rm: cannot remove 'dir': Directory not empty", "item": "https://errorfix-hollis.github.io/linux/linux-rm-cannot-remove-directory-not-empty/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>rm: cannot remove &#x27;dir&#x27;: Directory not empty (Linux) — how to fix</h1>
+<pre class="err"><code>$ rm -rf build/
+rm: cannot remove &#x27;build/cache&#x27;: Directory not empty
+$ rmdir logs
+rmdir: failed to remove &#x27;logs&#x27;: Directory not empty
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> For <code>rmdir</code>, use <code>rm -r dir</code> instead. If <code>rm -rf</code> itself says it, a process is creating or holding files: find it with <code>lsof +D dir</code> (or <code>fuser -vm dir</code>), stop it, then rerun <code>rm -rf dir</code>. On NFS, <code>.nfs*</code> files vanish once the process that has them open closes them.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The kernel's <code>rmdir()</code> call only removes <strong>empty</strong> directories. <code>rm -r</code> first deletes everything inside, then calls <code>rmdir()</code> on the folder. If the folder is not empty at that moment, you get <code>Directory not empty</code> (<code>ENOTEMPTY</code>).</p>
+<h2 id="cause-1-you-used-rmdir-or-rm-d-on-a-folder-with-contents">Cause 1: you used rmdir (or rm -d) on a folder with contents</h2>
+<pre><code class="language-bash">rmdir logs           # fails if logs/ has files, including hidden ones
+ls -la logs          # dotfiles like .gitkeep count too
+</code></pre>
+<p><strong>Fix:</strong> delete recursively:</p>
+<pre><code class="language-bash">rm -r logs           # add -f to skip prompts for write-protected files
+</code></pre>
+<h2 id="cause-2-something-keeps-writing-into-the-folder">Cause 2: something keeps writing into the folder</h2>
+<p>A running build, dev server, log writer, or IDE indexer creates new files after <code>rm -rf</code> has emptied a subfolder but before it removes it. Typical with <code>node_modules/.cache</code>, <code>build/</code>, <code>target/</code>, <code>__pycache__</code>.</p>
+<p><strong>Fix:</strong> find and stop the process, then delete:</p>
+<pre><code class="language-bash">lsof +D build/ 2&gt;/dev/null      # processes with files open under build/
+fuser -v build/                 # processes using it as cwd/open files
+</code></pre>
+<p>Stop the watcher (<code>Ctrl+C</code> the dev server, <code>docker compose down</code>, <code>systemctl stop app</code>) and run <code>rm -rf build/</code> again.</p>
+<h2 id="cause-3-nfs-nfsxxxx-files">Cause 3: NFS ".nfsXXXX" files</h2>
+<p>On an NFS mount, deleting a file that another process still has open renames it to a hidden <code>.nfs000000...</code> file instead of deleting it. The directory is then not empty:</p>
+<pre><code class="language-bash">ls -la dir/
+# .nfs0000000001a2b3c400000042
+lsof dir/.nfs*        # shows which process has it open (run on the same client)
+</code></pre>
+<p><strong>Fix:</strong> stop that process (or close the file in it). The <code>.nfs*</code> file disappears on its own, then <code>rm -rf dir</code> works. Deleting the <code>.nfs*</code> file directly just creates a new one.</p>
+<h2 id="cause-4-a-mount-point-or-bind-mount-is-inside">Cause 4: a mount point or bind mount is inside</h2>
+<p>If a filesystem is mounted on a subfolder, the mount point can't be removed while mounted (<code>Device or resource busy</code>), so its parent stays non-empty. Careful: GNU <code>rm -r</code> descends into the mounted filesystem and deletes its contents too, unless you pass <code>--one-file-system</code>. Check for mounts before deleting:</p>
+<pre><code class="language-bash">findmnt -R /path/to/dir
+sudo umount /path/to/dir/sub
+</code></pre>
+<p>Docker: a bind-mounted or volume path used by a running container. Stop the container first.</p>
+<h2 id="cause-5-files-you-cant-see-or-delete">Cause 5: files you can't see or delete</h2>
+<ul>
+<li>Permission: <code>rm</code> couldn't delete something inside (it prints <code>Permission denied</code> for those first), so the parent stays non-empty. Fix with <code>sudo rm -rf dir</code> if appropriate, or fix ownership.</li>
+<li>Immutable flag: <code>lsattr -R dir</code> shows <code>i</code>; remove it with <code>sudo chattr -i file</code>.</li>
+<li>Windows/WSL paths under <code>/mnt/c</code>: a Windows program (Explorer, antivirus, editor) has the files open. Close it and retry.</li>
+</ul>
+<h2 id="safety-check-before-rm-rf">Safety check before rm -rf</h2>
+<p>Print the path first, especially in scripts with variables:</p>
+<pre><code class="language-bash">echo &quot;deleting: ${DIR:?DIR is empty}&quot;
+rm -rf -- &quot;${DIR:?}&quot;
+</code></pre>
+<p><code>${DIR:?}</code> stops the script if <code>DIR</code> is empty, so you never run <code>rm -rf /</code>.</p>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-chmod-changing-permissions-operation-not-permitted/">chmod: changing permissions of &#x27;...&#x27;: Operation not permitted</a></li><li><a href="/linux/linux-device-or-resource-busy/">umount: target is busy / Device or resource busy</a></li><li><a href="/linux/linux-text-file-busy/">Text file busy</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

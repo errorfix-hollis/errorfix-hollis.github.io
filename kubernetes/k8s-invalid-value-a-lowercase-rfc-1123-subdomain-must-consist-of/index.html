@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invalid value: a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, &#x27;-&#x27; or &#x27;.&#x27; (Kubernetes) — how to fix</title>
+<meta name="description" content="A Kubernetes object name (or another field validated the same way) contains characters Kubernetes doesn&#x27;t allow, such as uppercase letters, underscores or spaces, or it starts or ends with &#x27;-&#x27; or &#x27;.&#x27;.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-invalid-value-a-lowercase-rfc-1123-subdomain-must-consist-of/">
+<meta property="og:title" content="Invalid value: a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, &#x27;-&#x27; or &#x27;.&#x27; (Kubernetes) — how to fix"><meta property="og:description" content="A Kubernetes object name (or another field validated the same way) contains characters Kubernetes doesn&#x27;t allow, such as uppercase letters, underscores or spaces, or it starts or ends with &#x27;-&#x27; or &#x27;.&#x27;.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-invalid-value-a-lowercase-rfc-1123-subdomain-must-consist-of/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Invalid value: a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.' (Kubernetes) \u2014 how to fix", "description": "A Kubernetes object name (or another field validated the same way) contains characters Kubernetes doesn't allow, such as uppercase letters, underscores or spaces, or it starts or ends with '-' or '.'.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-invalid-value-a-lowercase-rfc-1123-subdomain-must-consist-of/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Invalid value: a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.'", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-invalid-value-a-lowercase-rfc-1123-subdomain-must-consist-of/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Invalid value: a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, &#x27;-&#x27; or &#x27;.&#x27; (Kubernetes) — how to fix</h1>
+<pre class="err"><code>The Deployment &quot;My_App&quot; is invalid: metadata.name: Invalid value: &quot;My_App&quot;: a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, &#x27;-&#x27; or &#x27;.&#x27;, and must start and end with an alphanumeric character (e.g. &#x27;example.com&#x27;, regex used for validation is &#x27;[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*&#x27;)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Rename it to lowercase letters, digits and '-' only, starting and ending with a letter or digit: <code>My_App</code> -&gt; <code>my-app</code>. Keep names at most 63 characters to be safe (required for Services, Namespaces, labels and container names). If the name comes from Helm, a branch name or CI variable, sanitize it, e.g. <code>| lower | replace "_" "-" | trunc 63 | trimSuffix "-"</code> in a Helm template.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Kubernetes names often become DNS names, so the API server validates them against DNS rules. The error tells you which field and which value failed: here <code>metadata.name</code> = <code>"My_App"</code>.</p>
+<p>There are three rule sets, and the message says which one applies:</p>
+<table>
+<thead>
+<tr>
+<th>Rule in the message</th>
+<th>Allowed</th>
+<th>Max length</th>
+<th>Used for (examples)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>RFC 1123 subdomain</strong></td>
+<td><code>a-z</code>, <code>0-9</code>, <code>-</code>, <code>.</code></td>
+<td>253</td>
+<td>Deployments, Pods, ConfigMaps, Secrets</td>
+</tr>
+<tr>
+<td><strong>RFC 1123 label</strong></td>
+<td><code>a-z</code>, <code>0-9</code>, <code>-</code> (no dots)</td>
+<td>63</td>
+<td>Namespaces, container names, port names</td>
+</tr>
+<tr>
+<td><strong>RFC 1035 label</strong> (<code>a DNS-1035 label</code>)</td>
+<td><code>a-z</code>, <code>0-9</code>, <code>-</code>, must <strong>start with a letter</strong></td>
+<td>63</td>
+<td>Services</td>
+</tr>
+</tbody>
+</table>
+<p>All of them: lowercase only, and must start and end with an alphanumeric character. No underscores, spaces or uppercase.</p>
+<p>Bad vs good:</p>
+<pre><code>My_App        -&gt; my-app
+api_server    -&gt; api-server
+-frontend     -&gt; frontend
+web.          -&gt; web
+1api (Service) -&gt; api1 or svc-1api
+</code></pre>
+<h2 id="cause-1-the-name-in-your-manifest">Cause 1: the name in your manifest</h2>
+<p>Fix <code>metadata.name</code> (and anything that references it, such as <code>serviceName</code>, <code>configMapRef.name</code>, <code>secretName</code>):</p>
+<pre><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-app          # was My_App
+</code></pre>
+<p>Container names under <code>spec.containers[].name</code> follow the label rule too: <code>name: my_container</code> fails.</p>
+<p>Labels are different: label <strong>values</strong> may contain uppercase, <code>_</code> and <code>.</code>, so don't confuse a label error (<code>a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.'</code>) with this one.</p>
+<h2 id="cause-2-generated-names-ci-branches-helm">Cause 2: generated names (CI, branches, Helm)</h2>
+<p>Names built from a Git branch (<code>feature/ABC_123</code>), a username or a project title break validation. Sanitize them in the pipeline:</p>
+<pre><code class="language-bash">NAME=$(echo &quot;$BRANCH&quot; | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//' | cut -c1-63 | sed -E 's/-+$//')
+kubectl create namespace &quot;preview-$NAME&quot;
+</code></pre>
+<p>(Note the prefix also counts toward the 63-character limit.)</p>
+<p>In a Helm chart, normalize values before using them as names:</p>
+<pre><code class="language-yaml">metadata:
+  name: {{ .Values.appName | lower | replace &quot;_&quot; &quot;-&quot; | trunc 63 | trimSuffix &quot;-&quot; }}
+</code></pre>
+<p>Helm's default <code>fullname</code> helper already does <code>trunc 63 | trimSuffix "-"</code>, but it does not lowercase. A release name with capitals fails earlier, at <code>helm install</code> itself.</p>
+<h2 id="cause-3-the-name-is-too-long">Cause 3: the name is too long</h2>
+<p>The same validation fails with <code>must be no more than 63 characters</code> for label-type names. Long names often come from concatenating release, chart and component names. Shorten the release name, or use <code>fullnameOverride</code> in Helm values.</p>
+<h2 id="validate-before-applying">Validate before applying</h2>
+<pre><code class="language-bash">kubectl apply --dry-run=server -f deploy.yaml
+</code></pre>
+<p>A server-side dry run runs the same validation without creating anything. Use the <a href="/tools/yaml-validator/">YAML validator</a> first if you suspect indentation problems.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-error-converting-yaml-to-json-did-not-find-expected-key/">error converting YAML to JSON: yaml: line N: did not find expected key</a></li><li><a href="/kubernetes/k8s-error-validating-data-unknown-field/">error validating data: ValidationError(Deployment.spec): unknown field &quot;containers&quot; in io.k8s.api.apps.v1.DeploymentSpec</a></li><li><a href="/kubernetes/k8s-field-is-immutable/">spec.selector: Invalid value: field is immutable</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

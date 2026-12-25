@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Authentication plugin &#x27;caching_sha2_password&#x27; cannot be loaded (MySQL) — how to fix</title>
+<meta name="description" content="The MySQL server (8.0+) asks the client to log in with the `caching_sha2_password` plugin, but your client or driver is too old to support it. The fix is to upgrade the client, or switch that one account to an auth plugin the old client understands.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-authentication-plugin-caching-sha2-password-cannot-be-loaded/">
+<meta property="og:title" content="Authentication plugin &#x27;caching_sha2_password&#x27; cannot be loaded (MySQL) — how to fix"><meta property="og:description" content="The MySQL server (8.0+) asks the client to log in with the `caching_sha2_password` plugin, but your client or driver is too old to support it. The fix is to upgrade the client, or switch that one account to an auth plugin the old client understands.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-authentication-plugin-caching-sha2-password-cannot-be-loaded/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Authentication plugin 'caching_sha2_password' cannot be loaded (MySQL) \u2014 how to fix", "description": "The MySQL server (8.0+) asks the client to log in with the `caching_sha2_password` plugin, but your client or driver is too old to support it. The fix is to upgrade the client, or switch that one account to an auth plugin the old client understands.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/database/db-mysql-authentication-plugin-caching-sha2-password-cannot-be-loaded/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "Authentication plugin 'caching_sha2_password' cannot be loaded", "item": "https://errorfix-hollis.github.io/database/db-mysql-authentication-plugin-caching-sha2-password-cannot-be-loaded/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>Authentication plugin &#x27;caching_sha2_password&#x27; cannot be loaded (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 2059 (HY000): Authentication plugin &#x27;caching_sha2_password&#x27; cannot be loaded: /usr/lib/mysql/plugin/caching_sha2_password.so: cannot open shared object file: No such file or directory
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Upgrade the client/driver (MySQL 8 client, current MySQL Workbench/DBeaver, <code>mysql2</code> instead of <code>mysql</code> in Node, recent PHP/mysqlnd, Connector/J 8+). If you can't, change the user on the server: <code>ALTER USER 'app'@'%' IDENTIFIED WITH mysql_native_password BY 'password';</code> (works on 8.0; disabled by default in 8.4 and removed in 9.x).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>MySQL 8.0 changed the default authentication plugin for new users from <code>mysql_native_password</code> to <code>caching_sha2_password</code>. When you connect, the server tells the client which plugin to use. A client library built before MySQL 8 (MySQL 5.7 clients, old MariaDB client libraries, old GUI tools, old language drivers) doesn't have that plugin and tries to load it from disk as a shared library — which isn't there, hence the <code>cannot open shared object file</code> part.</p>
+<p>Related symptoms of the same mismatch:</p>
+<ul>
+<li>Node.js <code>mysql</code> package: <code>ER_NOT_SUPPORTED_AUTH_MODE: Client does not support authentication protocol requested by server; consider upgrading MySQL client</code></li>
+<li>PHP: <code>The server requested authentication method unknown to the client [caching_sha2_password]</code></li>
+</ul>
+<p>Check which plugin the account uses:</p>
+<pre><code class="language-sql">SELECT user, host, plugin FROM mysql.user WHERE user = 'app';
+</code></pre>
+<h2 id="fix-1-upgrade-the-client-or-driver-preferred">Fix 1: upgrade the client or driver (preferred)</h2>
+<p><code>caching_sha2_password</code> is the current default and the more secure option, so the long-term fix is a client that supports it:</p>
+<ul>
+<li><strong>Command line:</strong> install the MySQL 8 client (<code>mysql --version</code> should show 8.x). Some MariaDB-based <code>mysql</code> clients can't do it; use the Oracle MySQL client.</li>
+<li><strong>Node.js:</strong> replace <code>mysql</code> with <code>mysql2</code> (<code>npm i mysql2</code>). Its API is largely compatible: <code>require('mysql2')</code> or <code>require('mysql2/promise')</code>.</li>
+<li><strong>PHP:</strong> use a current PHP with mysqlnd; very old PHP 7.x releases lack support.</li>
+<li><strong>Java:</strong> use MySQL Connector/J 8.x or newer (<code>com.mysql:mysql-connector-j</code>).</li>
+<li><strong>Python:</strong> <code>mysql-connector-python</code> and <code>PyMySQL</code> support it in current versions; PyMySQL needs the <code>cryptography</code> package for the full handshake without TLS.</li>
+<li><strong>GUI tools:</strong> update MySQL Workbench, DBeaver, Navicat, HeidiSQL to a current release.</li>
+</ul>
+<h2 id="fix-2-switch-the-account-to-mysql_native_password">Fix 2: switch the account to <code>mysql_native_password</code></h2>
+<p>If you're stuck with an old client, change only the affected account on MySQL 8.0:</p>
+<pre><code class="language-sql">ALTER USER 'app'@'%' IDENTIFIED WITH mysql_native_password BY 'a-strong-password';
+FLUSH PRIVILEGES;
+</code></pre>
+<p>Match <code>user@host</code> exactly as listed in <code>mysql.user</code> (<code>'root'@'localhost'</code> is different from <code>'root'@'%'</code>).</p>
+<p>Be aware: <code>mysql_native_password</code> is deprecated. In MySQL 8.4 it is disabled by default and in 9.x it was removed, so this is a stopgap, not a fix. On those versions, upgrade the client.</p>
+<h2 id="fix-3-docker-images">Fix 3: Docker images</h2>
+<p>The <code>mysql:latest</code> tag now points to 9.x, where the native-password workaround is gone. If a legacy app needs it, pin an 8.0 image (<code>mysql:8.0</code>) while you upgrade the client side — and don't rely on <code>latest</code> for databases at all.</p>
+<h2 id="afterwards-public-key-retrieval-is-not-allowed">Afterwards: "Public Key Retrieval is not allowed"</h2>
+<p>With <code>caching_sha2_password</code> and SSL disabled, some drivers (notably Connector/J) then fail with <em>Public Key Retrieval is not allowed</em>. That's the next step of the same handshake; see the related page.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-error-2003-cant-connect-to-mysql-server/">ERROR 2003 (HY000): Can&#x27;t connect to MySQL server on &#x27;host&#x27; (111)</a></li><li><a href="/database/db-mysql-public-key-retrieval-is-not-allowed/">Public Key Retrieval is not allowed</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: Metrics API not available (Kubernetes) — how to fix</title>
+<meta name="description" content="`kubectl top` reads CPU and memory from the Metrics API (`metrics.k8s.io`), which is served by metrics-server. It isn&#x27;t installed, isn&#x27;t running, or its APIService is unavailable.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-error-metrics-api-not-available/">
+<meta property="og:title" content="error: Metrics API not available (Kubernetes) — how to fix"><meta property="og:description" content="`kubectl top` reads CPU and memory from the Metrics API (`metrics.k8s.io`), which is served by metrics-server. It isn&#x27;t installed, isn&#x27;t running, or its APIService is unavailable.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-error-metrics-api-not-available/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: Metrics API not available (Kubernetes) \u2014 how to fix", "description": "`kubectl top` reads CPU and memory from the Metrics API (`metrics.k8s.io`), which is served by metrics-server. It isn't installed, isn't running, or its APIService is unavailable.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-error-metrics-api-not-available/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: Metrics API not available", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-error-metrics-api-not-available/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: Metrics API not available (Kubernetes) — how to fix</h1>
+<pre class="err"><code>$ kubectl top pods
+error: Metrics API not available
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Install metrics-server: <code>kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml</code> (on minikube: <code>minikube addons enable metrics-server</code>). Then check <code>kubectl get apiservice v1beta1.metrics.k8s.io</code> shows <code>True</code>. On kind/local clusters with self-signed kubelet certs add <code>--kubelet-insecure-tls</code> to its args.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>kubectl top nodes</code> / <code>kubectl top pods</code> and the HorizontalPodAutoscaler don't measure anything themselves. They query the <code>metrics.k8s.io</code> API, which Kubernetes doesn't provide out of the box. An add-on, usually <strong>metrics-server</strong>, registers that API and collects resource usage from each kubelet.</p>
+<p>Related messages:</p>
+<ul>
+<li><code>error: Metrics API not available</code> – the API isn't registered or not reachable.</li>
+<li><code>error: metrics not available yet</code> – the API is there but has no data yet (just installed, or scraping is failing).</li>
+<li>HPA events like <code>failed to get cpu utilization: unable to get metrics for resource cpu</code>.</li>
+</ul>
+<h2 id="fix-1-install-metrics-server">Fix 1: install metrics-server</h2>
+<p>Check whether it's there:</p>
+<pre><code class="language-bash">kubectl get deployment metrics-server -n kube-system
+kubectl get apiservice v1beta1.metrics.k8s.io
+</code></pre>
+<p>Install the official manifest:</p>
+<pre><code class="language-bash">kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl -n kube-system rollout status deployment/metrics-server
+</code></pre>
+<p>Managed and local distributions often have their own switch:</p>
+<pre><code class="language-bash">minikube addons enable metrics-server
+</code></pre>
+<p>Many managed clusters (e.g. GKE, AKS) ship metrics-server already; on EKS it may need to be added. Docker Desktop's Kubernetes and kind don't include it.</p>
+<p>After it's running, wait a minute or so for the first scrape, then retry <code>kubectl top nodes</code>.</p>
+<h2 id="fix-2-the-apiservice-is-not-available">Fix 2: the APIService is not Available</h2>
+<pre><code class="language-bash">kubectl get apiservice v1beta1.metrics.k8s.io
+# NAME                     SERVICE                      AVAILABLE                  AGE
+# v1beta1.metrics.k8s.io   kube-system/metrics-server   False (MissingEndpoints)   5m
+</code></pre>
+<p><code>MissingEndpoints</code> means the metrics-server pod isn't Ready. <code>FailedDiscoveryCheck</code> means the API server can't reach it (network policy, firewall between control plane and nodes, or a private cluster that blocks the port). Look at the pod:</p>
+<pre><code class="language-bash">kubectl -n kube-system get pods -l k8s-app=metrics-server
+kubectl -n kube-system logs deploy/metrics-server
+kubectl describe apiservice v1beta1.metrics.k8s.io
+</code></pre>
+<h2 id="fix-3-kubelet-certificate-errors-kind-kubeadm-labs-k3s-variants">Fix 3: kubelet certificate errors (kind, kubeadm labs, k3s variants)</h2>
+<p>A very common log line:</p>
+<pre><code>x509: cannot validate certificate for 172.18.0.2 because it doesn't contain any IP SANs
+</code></pre>
+<p>metrics-server verifies kubelet serving certificates, and local clusters often use self-signed ones. For test clusters, add the flag to the container args:</p>
+<pre><code class="language-bash">kubectl -n kube-system patch deployment metrics-server --type=json \
+  -p='[{&quot;op&quot;:&quot;add&quot;,&quot;path&quot;:&quot;/spec/template/spec/containers/0/args/-&quot;,&quot;value&quot;:&quot;--kubelet-insecure-tls&quot;}]'
+</code></pre>
+<p>This disables TLS verification of kubelets, so for production prefer issuing proper kubelet serving certificates instead.</p>
+<h2 id="fix-4-metrics-not-available-yet-for-a-specific-pod">Fix 4: "metrics not available yet" for a specific pod</h2>
+<p>If nodes show metrics but one pod doesn't, it may have just started, or it may have exited. <code>kubectl top</code> only reports running containers. Also check you're in the right namespace: <code>kubectl top pods -n &lt;namespace&gt;</code> or <code>-A</code>.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-oomkilled/">OOMKilled (exit code 137)</a></li><li><a href="/kubernetes/k8s-the-server-doesnt-have-a-resource-type/">error: the server doesn&#x27;t have a resource type</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

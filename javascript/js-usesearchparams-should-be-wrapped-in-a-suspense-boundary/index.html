@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>useSearchParams() should be wrapped in a suspense boundary at page (JavaScript) — how to fix</title>
+<meta name="description" content="During `next build`, Next.js tried to prerender a static page that uses `useSearchParams()`. Search params are only known at request time, so the component must sit inside a `&lt;Suspense&gt;` boundary (or the page must be dynamic).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-usesearchparams-should-be-wrapped-in-a-suspense-boundary/">
+<meta property="og:title" content="useSearchParams() should be wrapped in a suspense boundary at page (JavaScript) — how to fix"><meta property="og:description" content="During `next build`, Next.js tried to prerender a static page that uses `useSearchParams()`. Search params are only known at request time, so the component must sit inside a `&lt;Suspense&gt;` boundary (or the page must be dynamic).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-usesearchparams-should-be-wrapped-in-a-suspense-boundary/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "useSearchParams() should be wrapped in a suspense boundary at page (JavaScript) \u2014 how to fix", "description": "During `next build`, Next.js tried to prerender a static page that uses `useSearchParams()`. Search params are only known at request time, so the component must sit inside a `<Suspense>` boundary (or the page must be dynamic).", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/javascript/js-usesearchparams-should-be-wrapped-in-a-suspense-boundary/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "useSearchParams() should be wrapped in a suspense boundary at page", "item": "https://errorfix-hollis.github.io/javascript/js-usesearchparams-should-be-wrapped-in-a-suspense-boundary/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>useSearchParams() should be wrapped in a suspense boundary at page (JavaScript) — how to fix</h1>
+<pre class="err"><code>⨯ useSearchParams() should be wrapped in a suspense boundary at page &quot;/search&quot;. Read more: https://nextjs.org/docs/messages/missing-suspense-with-csr-bailout
+Error occurred prerendering page &quot;/search&quot;.
+Export encountered an error on /search/page: /search, exiting the build.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Move the code that calls <code>useSearchParams()</code> into its own client component and render it inside <code>&lt;Suspense fallback={...}&gt;</code> in the page. Alternatively read <code>searchParams</code> in the server page component and pass values down as props.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In the App Router, pages without dynamic data are prerendered to static HTML at build time. <code>useSearchParams()</code> reads <code>?query=...</code>, which doesn't exist at build time. Next.js handles this by rendering that part of the tree on the client only, up to the nearest <code>&lt;Suspense&gt;</code> boundary. If there is no boundary, the whole page would fall back to client rendering, so <code>next build</code> fails with this error instead.</p>
+<p>It typically shows up only in <code>next build</code>, not in <code>next dev</code>.</p>
+<h2 id="fix-1-wrap-the-component-in-suspense">Fix 1: wrap the component in <code>&lt;Suspense&gt;</code></h2>
+<p>Put the hook in a small client component:</p>
+<pre><code class="language-tsx">// app/search/SearchResults.tsx
+'use client';
+import { useSearchParams } from 'next/navigation';
+
+export default function SearchResults() {
+  const searchParams = useSearchParams();
+  const q = searchParams.get('q') ?? '';
+  return &lt;p&gt;Results for: {q}&lt;/p&gt;;
+}
+</code></pre>
+<p>Render it inside <code>Suspense</code> from the page:</p>
+<pre><code class="language-tsx">// app/search/page.tsx
+import { Suspense } from 'react';
+import SearchResults from './SearchResults';
+
+export default function SearchPage() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Search&lt;/h1&gt;
+      &lt;Suspense fallback={&lt;p&gt;Loading...&lt;/p&gt;}&gt;
+        &lt;SearchResults /&gt;
+      &lt;/Suspense&gt;
+    &lt;/main&gt;
+  );
+}
+</code></pre>
+<p>The static shell (heading, layout) is still prerendered; only the part inside the boundary renders in the browser.</p>
+<p>Wrapping the whole page body works too, but keep the boundary as close to the hook as you can so less of the page waits for the client.</p>
+<h2 id="fix-2-the-hook-is-used-in-a-shared-component-navbar-layout">Fix 2: the hook is used in a shared component (navbar, layout)</h2>
+<p>If a component used on every page (a search box in the header, analytics tracking in the root layout) calls <code>useSearchParams()</code>, every static page fails. Wrap that component where it is used:</p>
+<pre><code class="language-tsx">// app/layout.tsx
+&lt;Suspense fallback={null}&gt;
+  &lt;Analytics /&gt;
+&lt;/Suspense&gt;
+</code></pre>
+<p>The build output names the page that failed, but the hook may be in a child component; search the codebase for <code>useSearchParams</code>.</p>
+<h2 id="fix-3-read-searchparams-on-the-server-instead">Fix 3: read <code>searchParams</code> on the server instead</h2>
+<p>Page components receive <code>searchParams</code> as a prop. Reading it makes the page dynamically rendered (per request), and you can pass values to client components as props:</p>
+<pre><code class="language-tsx">// app/search/page.tsx (Next.js 15+: searchParams is a Promise)
+export default async function SearchPage({
+  searchParams,
+}: {
+  searchParams: Promise&lt;{ q?: string }&gt;;
+}) {
+  const { q = '' } = await searchParams;
+  return &lt;SearchResults q={q} /&gt;;
+}
+</code></pre>
+<p>In Next.js 14, <code>searchParams</code> is a plain object, so skip the <code>await</code>.</p>
+<h2 id="fix-4-make-the-route-dynamic">Fix 4: make the route dynamic</h2>
+<p>If the page should never be static, opt out of prerendering:</p>
+<pre><code class="language-tsx">export const dynamic = 'force-dynamic';
+</code></pre>
+<p>With dynamic rendering, <code>useSearchParams()</code> is available during the server render, so the error goes away. You lose static caching for that route, so prefer Fix 1 when the rest of the page is static.</p>
+<h2 id="related-usepathname-and-other-client-hooks">Related: <code>usePathname</code> and other client hooks</h2>
+<p><code>usePathname()</code> and <code>useParams()</code> don't need a boundary for this reason, but they still require <code>'use client'</code>. If you are migrating from <code>next/router</code>, see <a href="/javascript/js-nextrouter-was-not-mounted/">NextRouter was not mounted</a>.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-hydration-failed-initial-ui-does-not-match/">Hydration failed because the initial UI does not match what was rendered on the server</a></li><li><a href="/javascript/js-nextrouter-was-not-mounted/">Error: NextRouter was not mounted.</a></li><li><a href="/javascript/js-youre-importing-a-component-that-needs-usestate/">You&#x27;re importing a component that needs useState. It only works in a Client Component but none of its parents are marked with &quot;use client&quot;</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: unable to upgrade connection: Forbidden (Kubernetes) — how to fix</title>
+<meta name="description" content="kubectl exec, attach, port-forward or logs failed because the kubelet refused the API server&#x27;s request (or RBAC refused yours). Usually the API server&#x27;s kubelet-client identity lacks permission on the node. Grant it the kubelet-api-admin role or fix your own pods/exec RBAC.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-forbidden/">
+<meta property="og:title" content="error: unable to upgrade connection: Forbidden (Kubernetes) — how to fix"><meta property="og:description" content="kubectl exec, attach, port-forward or logs failed because the kubelet refused the API server&#x27;s request (or RBAC refused yours). Usually the API server&#x27;s kubelet-client identity lacks permission on the node. Grant it the kubelet-api-admin role or fix your own pods/exec RBAC.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-forbidden/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: unable to upgrade connection: Forbidden (Kubernetes) \u2014 how to fix", "description": "kubectl exec, attach, port-forward or logs failed because the kubelet refused the API server's request (or RBAC refused yours). Usually the API server's kubelet-client identity lacks permission on the node. Grant it the kubelet-api-admin role or fix your own pods/exec RBAC.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-forbidden/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: unable to upgrade connection: Forbidden", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-forbidden/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: unable to upgrade connection: Forbidden (Kubernetes) — how to fix</h1>
+<pre class="err"><code>$ kubectl exec -it web-6d4b7c9f8-abcde -- sh
+error: unable to upgrade connection: Forbidden (user=kube-apiserver-kubelet-client, verb=create, resource=nodes, subresource=proxy)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> If the message says <code>user=kube-apiserver-kubelet-client</code>, bind that user to the built-in role: <code>kubectl create clusterrolebinding apiserver-kubelet-admin --clusterrole=system:kubelet-api-admin --user=kube-apiserver-kubelet-client</code>. If it names your own user or the error is <code>cannot create resource "pods/exec"</code>, grant <code>create</code> on <code>pods/exec</code> in a Role. Check with <code>kubectl auth can-i create pods/exec</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>kubectl exec</code>, <code>attach</code>, <code>port-forward</code> and <code>logs</code> go through two hops:</p>
+<ol>
+<li><strong>kubectl to API server</strong>: checked by RBAC (<code>pods/exec</code>, <code>pods/portforward</code>, <code>pods/log</code>).</li>
+<li><strong>API server to the kubelet</strong> on the pod's node: the API server authenticates with a client certificate, and the kubelet asks the API server whether that identity may access <code>nodes/proxy</code> (and related subresources).</li>
+</ol>
+<p>"unable to upgrade connection" means the second hop (the streaming connection) was refused. The text in parentheses tells you whose permission is missing.</p>
+<h2 id="cause-1-the-api-servers-kubelet-client-has-no-permission-most-common">Cause 1: the API server's kubelet client has no permission (most common)</h2>
+<pre><code class="language-text">Forbidden (user=kube-apiserver-kubelet-client, verb=create, resource=nodes, subresource=proxy)
+</code></pre>
+<p>The kubelet runs with webhook authorization, and the identity the API server uses (<code>kube-apiserver-kubelet-client</code> on kubeadm clusters) isn't bound to a role that allows <code>nodes/proxy</code>. This happens on hand-built clusters, after restoring a cluster, or after someone deleted the binding.</p>
+<p><strong>Fix:</strong> bind it to the built-in role made for this:</p>
+<pre><code class="language-bash">kubectl create clusterrolebinding apiserver-kubelet-admin \
+  --clusterrole=system:kubelet-api-admin \
+  --user=kube-apiserver-kubelet-client
+</code></pre>
+<p>Use the user name exactly as printed in your error; on other distributions the client certificate may have a different common name. Verify:</p>
+<pre><code class="language-bash">kubectl auth can-i create nodes/proxy --as=kube-apiserver-kubelet-client
+</code></pre>
+<p>No restart is needed; retry <code>kubectl exec</code>.</p>
+<h2 id="cause-2-your-own-user-lacks-exec-permission">Cause 2: your own user lacks exec permission</h2>
+<p>The error then names your user or service account, or RBAC rejects it before the upgrade:</p>
+<pre><code class="language-text">Error from server (Forbidden): pods &quot;web-...&quot; is forbidden: User &quot;dev@example.com&quot; cannot create resource &quot;pods/exec&quot; in API group &quot;&quot; in the namespace &quot;prod&quot;
+</code></pre>
+<p>Check:</p>
+<pre><code class="language-bash">kubectl auth can-i create pods/exec -n prod
+kubectl auth can-i create pods/portforward -n prod
+</code></pre>
+<p><strong>Fix:</strong> grant it with a Role and RoleBinding (namespace-scoped):</p>
+<pre><code class="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-exec
+  namespace: prod
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;pods&quot;]
+    verbs: [&quot;get&quot;, &quot;list&quot;]
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;pods/exec&quot;, &quot;pods/attach&quot;, &quot;pods/portforward&quot;]
+    verbs: [&quot;create&quot;, &quot;get&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pod-exec
+  namespace: prod
+subjects:
+  - kind: User
+    name: dev@example.com
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: pod-exec
+  apiGroup: rbac.authorization.k8s.io
+</code></pre>
+<pre><code class="language-bash">kubectl apply -f pod-exec.yaml
+</code></pre>
+<p>The built-in <code>edit</code> and <code>admin</code> ClusterRoles already include exec; <code>view</code> does not.</p>
+<h2 id="cause-3-a-policy-engine-or-managed-platform-blocks-exec">Cause 3: a policy engine or managed platform blocks exec</h2>
+<p>Admission/policy tools (OPA Gatekeeper, Kyverno) and some managed platforms can deny exec on certain namespaces even when RBAC allows it. The denial message usually names the policy. Ask the cluster admin or check the policy resources (<code>kubectl get constraints</code>, <code>kubectl get clusterpolicies</code>).</p>
+<h2 id="related-errors">Related errors</h2>
+<ul>
+<li><code>unable to upgrade connection: Unauthorized</code>: the kubelet didn't accept the API server's client certificate at all (expired or wrong CA). Check certificate expiry on the control plane: <code>sudo kubeadm certs check-expiration</code>.</li>
+<li><code>unable to upgrade connection: container not found</code>: the container isn't running; see the related page.</li>
+</ul>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-error-from-server-forbidden/">Error from server (Forbidden): User cannot list resource in API group at the cluster scope</a></li><li><a href="/kubernetes/k8s-unable-to-upgrade-connection-container-not-found/">error: unable to upgrade connection: container not found</a></li><li><a href="/kubernetes/k8s-you-must-be-logged-in-to-the-server-unauthorized/">error: You must be logged in to the server (Unauthorized)</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

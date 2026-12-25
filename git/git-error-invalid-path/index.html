@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: invalid path (Git) — how to fix</title>
+<meta name="description" content="The repository contains a file name that isn&#x27;t valid on your file system — typically on Windows: a colon, a reserved name like CON or AUX, or a name ending in a space or dot. Git refuses to write it, so checkout fails.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-error-invalid-path/">
+<meta property="og:title" content="error: invalid path (Git) — how to fix"><meta property="og:description" content="The repository contains a file name that isn&#x27;t valid on your file system — typically on Windows: a colon, a reserved name like CON or AUX, or a name ending in a space or dot. Git refuses to write it, so checkout fails.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-error-invalid-path/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: invalid path (Git) \u2014 how to fix", "description": "The repository contains a file name that isn't valid on your file system \u2014 typically on Windows: a colon, a reserved name like CON or AUX, or a name ending in a space or dot. Git refuses to write it, so checkout fails.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/git/git-error-invalid-path/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: invalid path", "item": "https://errorfix-hollis.github.io/git/git-error-invalid-path/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: invalid path (Git) — how to fix</h1>
+<pre class="err"><code>error: invalid path &#x27;docs/notes: draft.md&#x27;
+fatal: unable to checkout working tree
+warning: Clone succeeded, but checkout failed.
+You can inspect what was checked out with &#x27;git status&#x27;
+and retry with &#x27;git restore --source=HEAD :/&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Rename the file from a system that can create it (Linux, macOS, WSL, or the GitHub web UI): <code>git mv 'docs/notes: draft.md' docs/notes-draft.md &amp;&amp; git commit &amp;&amp; git push</code>, then clone again. To check out everything else meanwhile, exclude the path with sparse-checkout.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Git stores file names as arbitrary strings, so a commit made on Linux or macOS can contain names Windows can't represent. When Git is about to create such a file in your working tree, it stops with <code>invalid path</code>. The clone/fetch itself succeeded — your <code>.git</code> folder has all the history — only the checkout failed.</p>
+<p>Names that trigger it on Windows (NTFS):</p>
+<ul>
+<li>characters <code>: * ? " &lt; &gt; |</code> (and <code>\</code> within a name), e.g. <code>2026-01-01T10:00.log</code></li>
+<li>reserved device names, with or without extension: <code>CON</code>, <code>PRN</code>, <code>AUX</code>, <code>NUL</code>, <code>COM1</code>–<code>COM9</code>, <code>LPT1</code>–<code>LPT9</code> (e.g. <code>aux.js</code>, <code>nul.txt</code>)</li>
+<li>names ending in a space or a dot</li>
+</ul>
+<p>Git also rejects paths it considers dangerous on any platform (for example a component named <code>.git</code>).</p>
+<h2 id="fix-1-rename-the-file-in-the-repository-best">Fix 1: rename the file in the repository (best)</h2>
+<p>Do it from a system that can check the file out — Linux, macOS, WSL on Windows, or a cloud dev environment:</p>
+<pre><code class="language-bash">git clone https://github.com/user/repo.git
+cd repo
+git mv &quot;docs/notes: draft.md&quot; docs/notes-draft.md
+git commit -m &quot;Rename file with Windows-invalid name&quot;
+git push
+</code></pre>
+<p>On GitHub or GitLab you can also rename the file in the web editor. Then <code>git pull</code> (or re-clone) on Windows. Update any references to the old name in code.</p>
+<h2 id="fix-2-check-out-everything-except-the-bad-path">Fix 2: check out everything except the bad path</h2>
+<p>If you don't control the repository, use sparse-checkout to skip it. In the already-cloned folder:</p>
+<pre><code class="language-bash">git sparse-checkout set --no-cone '/*' '!/docs/notes: draft.md'
+</code></pre>
+<p><code>sparse-checkout set</code> updates the working tree itself; if files are still missing, run <code>git restore --source=HEAD :/</code>. The <code>!</code> pattern excludes the file; everything else is checked out normally. Quote the patterns so your shell doesn't expand them.</p>
+<h2 id="fix-3-rename-it-locally-without-a-linux-machine">Fix 3: rename it locally without a Linux machine</h2>
+<p>You can rewrite the entry in the index without ever writing the bad file to disk:</p>
+<pre><code class="language-bash">git reset -q                    # load HEAD into the index (working tree untouched)
+git ls-files -s &quot;docs/notes: draft.md&quot;
+# 100644 3b18e512dba79e4c8300dd08aeb37f8e728b8dad 0 docs/notes: draft.md
+
+git update-index --add --cacheinfo 100644,3b18e512dba79e4c8300dd08aeb37f8e728b8dad,docs/notes-draft.md
+git update-index --force-remove &quot;docs/notes: draft.md&quot;
+git commit -m &quot;Rename file with Windows-invalid name&quot;
+git restore :/                  # write the remaining files to disk
+</code></pre>
+<p>Use the mode and hash printed by <code>git ls-files -s</code> for your file.</p>
+<h2 id="about-coreprotectntfs">About <code>core.protectNTFS</code></h2>
+<p>You'll find advice to run <code>git config core.protectNTFS false</code>. This setting is a security protection against malicious repositories, and turning it off still doesn't let Windows create a file containing <code>:</code> or named <code>AUX</code> — so it rarely helps. Prefer the fixes above.</p>
+<h2 id="prevent-it">Prevent it</h2>
+<p>If your team works across platforms, add a CI check or pre-commit hook that rejects such names, and avoid generating file names from timestamps with colons (use <code>2026-01-01T10-00-00</code> instead).</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-destination-path-already-exists-and-is-not-an-empty-directory/">fatal: destination path &#x27;X&#x27; already exists and is not an empty directory.</a></li><li><a href="/git/git-lf-will-be-replaced-by-crlf/">warning: LF will be replaced by CRLF the next time Git touches it</a></li><li><a href="/git/git-untracked-working-tree-files-would-be-overwritten-by-merge/">error: The following untracked working tree files would be overwritten by merge</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

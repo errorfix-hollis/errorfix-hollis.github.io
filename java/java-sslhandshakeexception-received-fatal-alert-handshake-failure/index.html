@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>javax.net.ssl.SSLHandshakeException: Received fatal alert: handshake_failure — how to fix</title>
+<meta name="description" content="The server rejected the TLS handshake: no shared protocol or cipher suite, a client certificate is required, or SNI is missing. Turn on handshake debugging to see which, then fix the JVM or server config.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-sslhandshakeexception-received-fatal-alert-handshake-failure/">
+<meta property="og:title" content="javax.net.ssl.SSLHandshakeException: Received fatal alert: handshake_failure — how to fix"><meta property="og:description" content="The server rejected the TLS handshake: no shared protocol or cipher suite, a client certificate is required, or SNI is missing. Turn on handshake debugging to see which, then fix the JVM or server config.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-sslhandshakeexception-received-fatal-alert-handshake-failure/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "javax.net.ssl.SSLHandshakeException: Received fatal alert: handshake_failure \u2014 how to fix", "description": "The server rejected the TLS handshake: no shared protocol or cipher suite, a client certificate is required, or SNI is missing. Turn on handshake debugging to see which, then fix the JVM or server config.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/java/java-sslhandshakeexception-received-fatal-alert-handshake-failure/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "javax.net.ssl.SSLHandshakeException: Received fatal alert: handshake_failure", "item": "https://errorfix-hollis.github.io/java/java-sslhandshakeexception-received-fatal-alert-handshake-failure/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>javax.net.ssl.SSLHandshakeException: Received fatal alert: handshake_failure — how to fix</h1>
+<pre class="err"><code>javax.net.ssl.SSLHandshakeException: Received fatal alert: handshake_failure
+	at java.base/sun.security.ssl.Alert.createSSLException(Alert.java:131)
+	at java.base/sun.security.ssl.Alert.createSSLException(Alert.java:117)
+	at java.base/sun.security.ssl.TransportContext.fatal(TransportContext.java:365)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run with <code>-Djavax.net.debug=ssl:handshake</code> to see what failed. Usual fixes: upgrade the JDK (old Java 8 builds lack TLS 1.3 / modern ciphers), allow the protocol with <code>-Djdk.tls.client.protocols=TLSv1.2,TLSv1.3</code>, provide the client certificate keystore for mutual TLS, or check <code>jdk.tls.disabledAlgorithms</code> in <code>java.security</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>During the TLS handshake the <em>server</em> sent a <code>handshake_failure</code> alert and closed the connection. Unlike <code>PKIX path building failed</code> (the client didn't trust the server's certificate), this means the server couldn't agree on terms with your Java client.</p>
+<p>First see what's going on. Run the app with:</p>
+<pre><code class="language-bash">java -Djavax.net.debug=ssl:handshake -jar app.jar
+</code></pre>
+<p>Look at the <code>ClientHello</code> (protocols and cipher suites Java offered) and whether the server sent a <code>CertificateRequest</code>. Compare with what the server supports:</p>
+<pre><code class="language-bash">openssl s_client -connect api.example.com:443 -servername api.example.com -tls1_2
+openssl s_client -connect api.example.com:443 -servername api.example.com -tls1_3
+nmap --script ssl-enum-ciphers -p 443 api.example.com
+</code></pre>
+<h2 id="cause-1-no-common-protocol-or-cipher-suite">Cause 1: no common protocol or cipher suite</h2>
+<p>Old JVMs (early Java 8, Java 7) offer old protocols and ciphers; modern servers accept only TLS 1.2/1.3 with ECDHE + AES-GCM or ChaCha20. Older Java 8 builds also lack TLS 1.3 entirely.</p>
+<p>Fix: upgrade to a current JDK (17 or 21) or at least the latest Java 8 update. Check what you run:</p>
+<pre><code class="language-bash">java -version
+</code></pre>
+<p>If the JVM supports the protocol but doesn't enable it by default, set it explicitly:</p>
+<pre><code class="language-bash">java -Djdk.tls.client.protocols=TLSv1.2,TLSv1.3 -jar app.jar
+</code></pre>
+<p>For <code>HttpsURLConnection</code> the property <code>https.protocols</code> is also honored.</p>
+<p>The opposite also happens: a legacy server that only speaks TLS 1.0/1.1 or old ciphers, which modern JDKs disable in <code>jdk.tls.disabledAlgorithms</code> (in <code>$JAVA_HOME/conf/security/java.security</code>, or <code>jre/lib/security/java.security</code> on Java 8). The right fix is upgrading the server. Re-enabling weak protocols in <code>java.security</code> works but weakens security.</p>
+<h2 id="cause-2-the-server-requires-a-client-certificate-mutual-tls">Cause 2: the server requires a client certificate (mutual TLS)</h2>
+<p>If the debug output shows the server requested a certificate and Java sent none, you need a keystore with your client certificate and private key:</p>
+<pre><code class="language-bash">java -Djavax.net.ssl.keyStore=/path/client.p12 \
+     -Djavax.net.ssl.keyStorePassword=changeit \
+     -Djavax.net.ssl.keyStoreType=PKCS12 \
+     -jar app.jar
+</code></pre>
+<p>Create the PKCS12 file from PEM files:</p>
+<pre><code class="language-bash">openssl pkcs12 -export -in client.crt -inkey client.key -out client.p12 -name client
+</code></pre>
+<h2 id="cause-3-sni-not-sent">Cause 3: SNI not sent</h2>
+<p>Servers hosting many domains (CDNs, load balancers) often fail the handshake if the client doesn't send the hostname (SNI). Java sends SNI automatically when you connect by hostname. It does not when you connect by IP address, or when a custom <code>SSLSocketFactory</code> creates sockets without the host. Connect using the DNS name. If you previously set <code>-Djsse.enableSNIExtension=false</code>, remove it.</p>
+<h2 id="cause-4-crypto-restrictions-on-very-old-java-8">Cause 4: crypto restrictions on very old Java 8</h2>
+<p>Java 8 builds before 8u161 shipped with limited-strength crypto policy, so AES-256 suites were unavailable. Upgrade the JDK; installing the old "JCE Unlimited Strength" policy files is only needed on those outdated builds.</p>
+<h2 id="cause-5-a-proxy-or-tls-inspection-box-in-the-middle">Cause 5: a proxy or TLS inspection box in the middle</h2>
+<p>Corporate proxies that intercept TLS may reject your client's handshake. Compare by running the same <code>openssl s_client</code> from the same machine, and check <code>https.proxyHost</code> / <code>HTTPS_PROXY</code> settings.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-pkix-path-building-failed/">javax.net.ssl.SSLHandshakeException: PKIX path building failed</a></li><li><a href="/java/java-socketexception-connection-reset/">java.net.SocketException: Connection reset</a></li><li><a href="/web/web-err-ssl-version-or-cipher-mismatch/">ERR_SSL_VERSION_OR_CIPHER_MISMATCH</a></li><li><a href="/java/java-arithmeticexception-by-zero/">java.lang.ArithmeticException: / by zero</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

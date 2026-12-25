@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RangeError: Maximum call stack size exceeded (JavaScript) — how to fix</title>
+<meta name="description" content="A function kept calling itself (directly or through other functions) until the JavaScript engine ran out of stack space. Usually infinite recursion, a getter/setter that calls itself, or spreading a huge array into a function call.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-rangeerror-maximum-call-stack-size-exceeded/">
+<meta property="og:title" content="RangeError: Maximum call stack size exceeded (JavaScript) — how to fix"><meta property="og:description" content="A function kept calling itself (directly or through other functions) until the JavaScript engine ran out of stack space. Usually infinite recursion, a getter/setter that calls itself, or spreading a huge array into a function call.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-rangeerror-maximum-call-stack-size-exceeded/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "RangeError: Maximum call stack size exceeded (JavaScript) \u2014 how to fix", "description": "A function kept calling itself (directly or through other functions) until the JavaScript engine ran out of stack space. Usually infinite recursion, a getter/setter that calls itself, or spreading a huge array into a function call.", "dateModified": "2026-12-02", "url": "https://errorfix-hollis.github.io/javascript/js-rangeerror-maximum-call-stack-size-exceeded/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "RangeError: Maximum call stack size exceeded", "item": "https://errorfix-hollis.github.io/javascript/js-rangeerror-maximum-call-stack-size-exceeded/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>RangeError: Maximum call stack size exceeded (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught RangeError: Maximum call stack size exceeded
+    at recurse (app.js:2:3)
+    at recurse (app.js:3:10)
+    at recurse (app.js:3:10)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Look at the repeating frames in the stack trace to find the loop. Add or fix the base case of the recursive function, make getters/setters use a different backing field (<code>this._name</code>), and replace <code>Math.max(...hugeArray)</code> / <code>arr.push(...hugeArray)</code> with a loop or <code>reduce</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Each function call adds a frame to the call stack. The stack has a fixed size (in V8 roughly ten thousand frames, depending on frame size). When a chain of calls never returns, the stack fills up and the engine throws <code>RangeError: Maximum call stack size exceeded</code>. Firefox reports the same problem as <code>InternalError: too much recursion</code>.</p>
+<p>The stack trace shows the same few lines repeating. Those lines are the loop.</p>
+<h2 id="cause-1-recursion-without-a-working-base-case">Cause 1: recursion without a working base case</h2>
+<pre><code class="language-js">function countdown(n) {
+  console.log(n);
+  countdown(n - 1);        // never stops
+}
+</code></pre>
+<p>Fix: add a condition that stops the recursion and make sure every call moves toward it:</p>
+<pre><code class="language-js">function countdown(n) {
+  if (n &lt; 0) return;
+  console.log(n);
+  countdown(n - 1);
+}
+</code></pre>
+<p>A common variant is a base case that can never match, e.g. <code>if (n === 0)</code> when <code>n</code> can be a fraction or negative. Use <code>n &lt;= 0</code>.</p>
+<h2 id="cause-2-a-getter-or-setter-that-calls-itself">Cause 2: a getter or setter that calls itself</h2>
+<pre><code class="language-js">class User {
+  set name(value) { this.name = value; }   // calls the setter again
+  get name() { return this.name; }         // calls the getter again
+}
+</code></pre>
+<p>Store the value in a different property:</p>
+<pre><code class="language-js">class User {
+  #name;
+  set name(value) { this.#name = value; }
+  get name() { return this.#name; }
+}
+</code></pre>
+<p>The same happens with a <code>toString()</code> or <code>toJSON()</code> that uses template literals or <code>JSON.stringify</code> on <code>this</code>.</p>
+<h2 id="cause-3-two-functions-calling-each-other">Cause 3: two functions calling each other</h2>
+<p><code>a()</code> calls <code>b()</code>, which calls <code>a()</code> again. In UI code this is often an event handler that triggers the event it listens to, e.g. a <code>change</code> listener that sets the value and dispatches <code>change</code> again. Guard with a flag, or only update when the value actually differs.</p>
+<h2 id="cause-4-spreading-a-very-large-array-into-a-call">Cause 4: spreading a very large array into a call</h2>
+<p>Arguments are placed on the stack, so passing hundreds of thousands of them can overflow it even without recursion:</p>
+<pre><code class="language-js">const max = Math.max(...bigArray);   // can throw for very large arrays
+target.push(...bigArray);            // same
+</code></pre>
+<p>Use a loop or <code>reduce</code> instead:</p>
+<pre><code class="language-js">const max = bigArray.reduce((m, x) =&gt; (x &gt; m ? x : m), -Infinity);
+for (const x of bigArray) target.push(x);
+</code></pre>
+<h2 id="cause-5-recursive-data-structures">Cause 5: recursive data structures</h2>
+<p>Walking an object graph that contains cycles (a node pointing back to its parent) recurses forever. Track visited objects:</p>
+<pre><code class="language-js">function walk(node, seen = new Set()) {
+  if (!node || seen.has(node)) return;
+  seen.add(node);
+  node.children?.forEach((c) =&gt; walk(c, seen));
+}
+</code></pre>
+<h2 id="cause-6-recursion-that-is-correct-but-too-deep">Cause 6: recursion that is correct but too deep</h2>
+<p>If the algorithm really needs a depth of tens of thousands, rewrite it iteratively with an explicit stack array. In Node.js you can raise the limit with <code>node --stack-size=...</code>, but this can crash the process with a segfault if set larger than the OS thread stack, so prefer the iterative rewrite.</p>
+<p class="upd">Last updated 2026-12-02.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-maximum-update-depth-exceeded/">Maximum update depth exceeded</a></li><li><a href="/javascript/js-too-many-re-renders/">Too many re-renders. React limits the number of renders to prevent an infinite loop.</a></li><li><a href="/javascript/js-typeerror-converting-circular-structure-to-json/">TypeError: Converting circular structure to JSON</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

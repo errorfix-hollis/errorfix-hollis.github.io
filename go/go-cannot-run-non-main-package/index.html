@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>package command-line-arguments is not a main package (Go) — how to fix</title>
+<meta name="description" content="`go run` needs a package named `main` with a `func main()`. You pointed them at a library package (or a file with another package clause). Point at the main package or rename it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-cannot-run-non-main-package/">
+<meta property="og:title" content="package command-line-arguments is not a main package (Go) — how to fix"><meta property="og:description" content="`go run` needs a package named `main` with a `func main()`. You pointed them at a library package (or a file with another package clause). Point at the main package or rename it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-cannot-run-non-main-package/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "package command-line-arguments is not a main package (Go) \u2014 how to fix", "description": "`go run` needs a package named `main` with a `func main()`. You pointed them at a library package (or a file with another package clause). Point at the main package or rename it.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/go/go-cannot-run-non-main-package/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "package command-line-arguments is not a main package", "item": "https://errorfix-hollis.github.io/go/go-cannot-run-non-main-package/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>package command-line-arguments is not a main package (Go) — how to fix</h1>
+<pre class="err"><code>$ go run utils.go
+package command-line-arguments is not a main package
+$ go run .
+package example.com/myapp/internal/db is not a main package
+go run: cannot run non-main package
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make the program's entry file start with <code>package main</code> and define <code>func main()</code>. Run the main package, not a library: <code>go run ./cmd/myapp</code> or <code>go run .</code> from the folder that has <code>package main</code>. Library packages are tested with <code>go test ./...</code>, not run.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Only a package declared as <code>package main</code> produces an executable, and it must contain <code>func main()</code>. When you <code>go run</code> something else, Go refuses:</p>
+<ul>
+<li><code>package command-line-arguments is not a main package</code>: you listed <code>.go</code> files directly (<code>go run x.go</code>) and they declare some other package. <code>command-line-arguments</code> is the name Go gives to a package made from a list of files.</li>
+<li><code>package example.com/myapp/foo is not a main package</code>: you ran a directory or import path whose package is not <code>main</code>.</li>
+<li><code>go run: cannot run non-main package</code>: the wording used by older Go versions for the same problem.</li>
+</ul>
+<p>Check the package clause:</p>
+<pre><code class="language-bash">head -1 *.go
+go list -f '{{.Name}}' .
+</code></pre>
+<h2 id="fix-1-the-entry-file-must-be-package-main">Fix 1: the entry file must be package main</h2>
+<pre><code class="language-go">package main
+
+import &quot;fmt&quot;
+
+func main() {
+    fmt.Println(&quot;hello&quot;)
+}
+</code></pre>
+<p>A folder can only contain one package (plus <code>_test</code> packages). If you have <code>package main</code> in one file and <code>package utils</code> in another in the same folder, you get <code>found packages main (main.go) and utils (utils.go)</code> instead; move the library code to its own folder.</p>
+<h2 id="fix-2-run-the-right-folder">Fix 2: run the right folder</h2>
+<p>In the common layout:</p>
+<pre><code class="language-text">myapp/
+  go.mod
+  cmd/myapp/main.go      // package main
+  internal/db/db.go      // package db
+</code></pre>
+<p>run the command package:</p>
+<pre><code class="language-bash">go run ./cmd/myapp
+go build -o bin/myapp ./cmd/myapp
+</code></pre>
+<p>Running <code>go run .</code> from the repo root, or from <code>internal/db</code>, fails because those aren't <code>main</code> packages (and the root may have no Go files at all).</p>
+<h2 id="fix-3-list-all-files-of-the-main-package">Fix 3: list all files of the main package</h2>
+<p><code>go run main.go</code> compiles only <code>main.go</code>. If <code>main</code> uses functions from <code>helpers.go</code> (also <code>package main</code>) you get <code>undefined:</code> errors instead. Run the whole package rather than single files:</p>
+<pre><code class="language-bash">go run .
+</code></pre>
+<h2 id="fix-4-you-meant-to-test-a-library">Fix 4: you meant to test a library</h2>
+<p>A library package has no entry point. Exercise it with tests:</p>
+<pre><code class="language-bash">go test ./internal/db
+go test ./...
+</code></pre>
+<p>or write a small <code>main</code> in <code>cmd/</code> or an <code>example_test.go</code>.</p>
+<h2 id="fix-5-installing-a-tool">Fix 5: installing a tool</h2>
+<p><code>go install</code> needs the path of the <code>main</code> package, not the module root (unless the root is itself <code>package main</code>):</p>
+<pre><code class="language-bash">go install example.com/myapp/cmd/myapp@latest
+</code></pre>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li><li><a href="/go/go-undefined/">undefined: X</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li><li><a href="/go/go-cannot-use-as-value-in-assignment/">cannot use x (variable of type T) as U value in assignment</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ValueError: All arrays must be of the same length (Python) — how to fix</title>
+<meta name="description" content="You built a pandas DataFrame from a dict of lists (or arrays) and the lists don&#x27;t all have the same number of items. pandas needs one value per row in every column.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-pandas-valueerror-all-arrays-must-be-of-the-same-length/">
+<meta property="og:title" content="ValueError: All arrays must be of the same length (Python) — how to fix"><meta property="og:description" content="You built a pandas DataFrame from a dict of lists (or arrays) and the lists don&#x27;t all have the same number of items. pandas needs one value per row in every column.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-pandas-valueerror-all-arrays-must-be-of-the-same-length/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ValueError: All arrays must be of the same length (Python) \u2014 how to fix", "description": "You built a pandas DataFrame from a dict of lists (or arrays) and the lists don't all have the same number of items. pandas needs one value per row in every column.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/python/python-pandas-valueerror-all-arrays-must-be-of-the-same-length/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ValueError: All arrays must be of the same length", "item": "https://errorfix-hollis.github.io/python/python-pandas-valueerror-all-arrays-must-be-of-the-same-length/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ValueError: All arrays must be of the same length (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;scrape.py&quot;, line 30, in &lt;module&gt;
+    df = pd.DataFrame({&quot;name&quot;: names, &quot;price&quot;: prices})
+  ...
+ValueError: All arrays must be of the same length
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Print the lengths: <code>{k: len(v) for k, v in data.items()}</code>. Fix the code that produced the short list (often a scraper skipping missing fields), or pad the gaps with NaN: <code>pd.DataFrame({k: pd.Series(v) for k, v in data.items()})</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>pd.DataFrame(dict_of_lists)</code> treats each key as a column and each list as that column's values. If one list has 10 items and another has 9, pandas can't line them up into rows, so it raises this error.</p>
+<p>Find the mismatch first:</p>
+<pre><code class="language-python">data = {&quot;name&quot;: names, &quot;price&quot;: prices, &quot;rating&quot;: ratings}
+print({k: len(v) for k, v in data.items()})
+# {'name': 20, 'price': 20, 'rating': 17}
+</code></pre>
+<h2 id="cause-1-a-scraper-that-skips-missing-fields">Cause 1: a scraper that skips missing fields</h2>
+<p>The classic case: you collect each field in a separate list, and some items have no rating, so nothing is appended for them:</p>
+<pre><code class="language-python">for item in soup.select(&quot;.product&quot;):
+    names.append(item.select_one(&quot;.name&quot;).text)
+    r = item.select_one(&quot;.rating&quot;)
+    if r:
+        ratings.append(r.text)       # skipped for some items
+</code></pre>
+<p>Even if you padded the lists afterwards, the values would be misaligned (item 5's rating would end up next to item 4). Build <strong>one record per item</strong> instead, with <code>None</code> for missing fields:</p>
+<pre><code class="language-python">rows = []
+for item in soup.select(&quot;.product&quot;):
+    r = item.select_one(&quot;.rating&quot;)
+    rows.append({
+        &quot;name&quot;: item.select_one(&quot;.name&quot;).text,
+        &quot;rating&quot;: r.text if r else None,
+    })
+
+df = pd.DataFrame(rows)   # list of dicts: missing keys become NaN
+</code></pre>
+<p>A list of dicts never has this problem, because each row carries its own values.</p>
+<h2 id="cause-2-the-lists-really-are-different-lengths-and-thats-fine">Cause 2: the lists really are different lengths and that's fine</h2>
+<p>If the columns are independent (e.g. results of different experiments) and you just want them side by side, wrap each list in a <code>Series</code>. pandas aligns Series on their index and fills the gaps with <code>NaN</code>:</p>
+<pre><code class="language-python">df = pd.DataFrame({k: pd.Series(v) for k, v in data.items()})
+</code></pre>
+<p>An equivalent trick:</p>
+<pre><code class="language-python">df = pd.DataFrame.from_dict(data, orient=&quot;index&quot;).T
+</code></pre>
+<p>Note that with <code>orient="index"</code> + transpose, mixed column types may become <code>object</code> dtype; convert afterwards with <code>df.astype(...)</code> or <code>pd.to_numeric</code>.</p>
+<h2 id="cause-3-a-scalar-or-nested-value-in-one-column">Cause 3: a scalar or nested value in one column</h2>
+<p>Mixing lists with arrays of a different shape also triggers it, for example a 2-D NumPy array as one column or a list of lists where you expected a flat list. Check:</p>
+<pre><code class="language-python">import numpy as np
+print({k: np.shape(v) for k, v in data.items()})
+</code></pre>
+<p>Flatten with <code>np.ravel(arr)</code> or pick the column you meant (<code>arr[:, 0]</code>).</p>
+<p>A plain scalar is fine (it is broadcast to every row) as long as at least one column is a list: <code>pd.DataFrame({"x": [1, 2, 3], "source": "api"})</code>.</p>
+<h2 id="cause-4-off-by-one-when-building-lists-in-a-loop">Cause 4: off-by-one when building lists in a loop</h2>
+<p>Appending a header row to one list, or reading a file where one column has a trailing empty line, leaves one list one item longer. Compare the first and last items of each list to spot it, or slice to a common length only if you are sure the extra items are junk:</p>
+<pre><code class="language-python">n = min(len(v) for v in data.values())
+df = pd.DataFrame({k: v[:n] for k, v in data.items()})
+</code></pre>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-keyerror/">KeyError</a></li><li><a href="/python/python-valueerror-length-of-values-does-not-match-length-of-index/">ValueError: Length of values does not match length of index</a></li><li><a href="/python/python-valueerror-no-objects-to-concatenate/">ValueError: No objects to concatenate</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

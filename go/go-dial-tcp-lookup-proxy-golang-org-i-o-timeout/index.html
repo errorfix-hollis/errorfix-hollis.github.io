@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dial tcp: lookup proxy.golang.org: i/o timeout — how to fix</title>
+<meta name="description" content="The go command couldn&#x27;t reach the module proxy (proxy.golang.org) to download dependencies. Either DNS lookup failed (lookup ... i/o timeout) or the TCP connection timed out (dial tcp IP:443), typically because of a firewall, a corporate proxy, a blocked network (proxy.golang.org is blocked in mainland China), or broken DNS in a container/WSL.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-dial-tcp-lookup-proxy-golang-org-i-o-timeout/">
+<meta property="og:title" content="dial tcp: lookup proxy.golang.org: i/o timeout — how to fix"><meta property="og:description" content="The go command couldn&#x27;t reach the module proxy (proxy.golang.org) to download dependencies. Either DNS lookup failed (lookup ... i/o timeout) or the TCP connection timed out (dial tcp IP:443), typically because of a firewall, a corporate proxy, a blocked network (proxy.golang.org is blocked in mainland China), or broken DNS in a container/WSL.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-dial-tcp-lookup-proxy-golang-org-i-o-timeout/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "dial tcp: lookup proxy.golang.org: i/o timeout \u2014 how to fix", "description": "The go command couldn't reach the module proxy (proxy.golang.org) to download dependencies. Either DNS lookup failed (lookup ... i/o timeout) or the TCP connection timed out (dial tcp IP:443), typically because of a firewall, a corporate proxy, a blocked network (proxy.golang.org is blocked in mainland China), or broken DNS in a container/WSL.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/go/go-dial-tcp-lookup-proxy-golang-org-i-o-timeout/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "dial tcp: lookup proxy.golang.org: i/o timeout", "item": "https://errorfix-hollis.github.io/go/go-dial-tcp-lookup-proxy-golang-org-i-o-timeout/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>dial tcp: lookup proxy.golang.org: i/o timeout — how to fix</h1>
+<pre class="err"><code>go: github.com/gin-gonic/gin@v1.9.1: Get &quot;https://proxy.golang.org/github.com/gin-gonic/gin/@v/v1.9.1.mod&quot;: dial tcp: lookup proxy.golang.org: i/o timeout
+go: example.com/app imports github.com/google/uuid: Get &quot;https://proxy.golang.org/github.com/google/uuid/@v/list&quot;: dial tcp 142.250.185.81:443: i/o timeout
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Test with <code>curl -I https://proxy.golang.org</code>. If it's blocked, switch to a reachable proxy: <code>go env -w GOPROXY=https://goproxy.cn,direct</code> (or <code>https://goproxy.io,direct</code>). Behind a corporate proxy set <code>HTTPS_PROXY=http://proxy.corp:8080</code>. If DNS is the issue (WSL, Docker), fix <code>/etc/resolv.conf</code> or the Docker daemon DNS. For private modules set <code>GOPRIVATE</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>By default <code>go get</code>, <code>go mod download</code> and <code>go mod tidy</code> fetch modules through the proxy set in <code>GOPROXY</code>, which is <code>https://proxy.golang.org,direct</code>. The error shows which step failed:</p>
+<ul>
+<li><code>lookup proxy.golang.org: i/o timeout</code>: the <strong>DNS</strong> query got no answer.</li>
+<li><code>dial tcp &lt;ip&gt;:443: i/o timeout</code>: DNS worked but the <strong>TCP connection</strong> never completed (firewall, blocked IP, missing proxy).</li>
+<li><code>connection refused</code> / <code>connection reset</code>: something actively blocked it.</li>
+</ul>
+<p>Check your current settings and test the connection directly:</p>
+<pre><code class="language-bash">go env GOPROXY GOSUMDB GOPRIVATE GOFLAGS
+curl -sS -I https://proxy.golang.org
+nslookup proxy.golang.org
+</code></pre>
+<h2 id="cause-1-proxygolangorg-is-blocked-in-your-region-eg-china">Cause 1: proxy.golang.org is blocked in your region (e.g. China)</h2>
+<h3 id="fix-1-use-a-mirror-proxy">Fix 1: use a mirror proxy</h3>
+<pre><code class="language-bash">go env -w GOPROXY=https://goproxy.cn,direct
+# or
+go env -w GOPROXY=https://goproxy.io,direct
+</code></pre>
+<p><code>go env -w</code> writes to your Go env file, so it persists across shells. <code>,direct</code> means: if the proxy returns not found, fetch from the source repository directly.</p>
+<p>Checksum verification also contacts <code>sum.golang.org</code>. If that is blocked too, you'll get a similar timeout for <code>sum.golang.org</code>. Some mirrors proxy the checksum database as well; otherwise set <code>GOSUMDB</code> to a reachable mirror rather than turning verification off.</p>
+<h2 id="cause-2-corporate-proxy-or-firewall">Cause 2: corporate proxy or firewall</h2>
+<p>Go uses the standard proxy environment variables:</p>
+<pre><code class="language-bash">export HTTPS_PROXY=http://proxy.corp.example:8080
+export HTTP_PROXY=http://proxy.corp.example:8080
+export NO_PROXY=localhost,127.0.0.1,.corp.example
+go mod download
+</code></pre>
+<p>On Windows (PowerShell): <code>$env:HTTPS_PROXY="http://proxy.corp.example:8080"</code>.</p>
+<p>If your company runs an internal module proxy (Artifactory, Athens, Nexus), point <code>GOPROXY</code> at it:</p>
+<pre><code class="language-bash">go env -w GOPROXY=https://artifactory.corp.example/api/go/go-remote,direct
+</code></pre>
+<h2 id="cause-3-dns-broken-in-wsl-or-docker">Cause 3: DNS broken in WSL or Docker</h2>
+<p><code>lookup ... i/o timeout</code> while the browser on the same machine works usually means the resolver <em>inside</em> WSL or the container is wrong.</p>
+<p>WSL: check <code>/etc/resolv.conf</code>; VPN clients often break the auto-generated one. Test with <code>nslookup proxy.golang.org 1.1.1.1</code>. If that works, fix the nameserver (in WSL you can disable auto-generation with <code>generateResolvConf = false</code> under <code>[network]</code> in <code>/etc/wsl.conf</code> and write your own resolv.conf).</p>
+<p>Docker builds: set DNS for the daemon in <code>/etc/docker/daemon.json</code>:</p>
+<pre><code class="language-json">{ &quot;dns&quot;: [&quot;1.1.1.1&quot;, &quot;8.8.8.8&quot;] }
+</code></pre>
+<p>then <code>sudo systemctl restart docker</code>. Or build with host networking: <code>docker build --network=host .</code></p>
+<h2 id="cause-4-private-modules-going-through-the-public-proxy">Cause 4: private modules going through the public proxy</h2>
+<p>For internal repositories (e.g. <code>github.com/mycorp/...</code> private, or a self-hosted Git server), the public proxy can't fetch them anyway. Tell Go to bypass the proxy and checksum DB for those paths:</p>
+<pre><code class="language-bash">go env -w GOPRIVATE=github.com/mycorp/*,git.corp.example
+</code></pre>
+<h2 id="cause-5-offline-or-air-gapped-builds">Cause 5: offline or air-gapped builds</h2>
+<p>If the machine has no internet at all, download modules elsewhere and vendor them:</p>
+<pre><code class="language-bash">go mod vendor            # on a connected machine, commit vendor/
+go build -mod=vendor ./...
+</code></pre>
+<p>With <code>GOPROXY=off</code>, Go uses only the local cache and fails fast instead of timing out.</p>
+<h2 id="retry-on-flaky-networks">Retry on flaky networks</h2>
+<p>Transient timeouts happen on slow connections. Simply re-running <code>go mod download</code> resumes from the cache; modules already downloaded aren't fetched again.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-missing-go-sum-entry/">missing go.sum entry for module providing package</a></li><li><a href="/go/go-module-found-but-does-not-contain-package/">module found, but does not contain package</a></li><li><a href="/go/go-verifying-module-reading-sum-golang-org-410-gone/">verifying module: reading https://sum.golang.org/lookup/...: 410 Gone</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

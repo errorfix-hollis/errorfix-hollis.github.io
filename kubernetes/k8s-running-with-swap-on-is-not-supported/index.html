@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>running with swap on is not supported, please disable swap (Kubernetes) — how to fix</title>
+<meta name="description" content="The kubelet (or kubeadm&#x27;s preflight check) found active swap on the node. By default the kubelet refuses to start with swap enabled, because memory limits and eviction assume memory can&#x27;t be swapped out.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-running-with-swap-on-is-not-supported/">
+<meta property="og:title" content="running with swap on is not supported, please disable swap (Kubernetes) — how to fix"><meta property="og:description" content="The kubelet (or kubeadm&#x27;s preflight check) found active swap on the node. By default the kubelet refuses to start with swap enabled, because memory limits and eviction assume memory can&#x27;t be swapped out.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-running-with-swap-on-is-not-supported/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "running with swap on is not supported, please disable swap (Kubernetes) \u2014 how to fix", "description": "The kubelet (or kubeadm's preflight check) found active swap on the node. By default the kubelet refuses to start with swap enabled, because memory limits and eviction assume memory can't be swapped out.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-running-with-swap-on-is-not-supported/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "running with swap on is not supported, please disable swap", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-running-with-swap-on-is-not-supported/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>running with swap on is not supported, please disable swap (Kubernetes) — how to fix</h1>
+<pre class="err"><code>[ERROR Swap]: running with swap on is not supported. Please disable swap
+[preflight] If you know what you are doing, you can make a check non-fatal with `--ignore-preflight-errors=...`
+failed to run Kubelet: running with swap on is not supported, please disable swap! or set --fail-swap-on flag to false
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Turn swap off now with <code>sudo swapoff -a</code>, and permanently by commenting out swap lines in <code>/etc/fstab</code>: <code>sudo sed -i '/\sswap\s/ s/^/#/' /etc/fstab</code>. Then <code>sudo systemctl restart kubelet</code> (or re-run <code>kubeadm init</code>/<code>join</code>). Verify with <code>swapon --show</code> (no output = off).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The kubelet checks <code>/proc/swaps</code> at startup. If any swap device or file is active and the kubelet is configured with its default <code>failSwapOn: true</code>, it exits with this error and the node never becomes Ready. <code>kubeadm init</code> and <code>kubeadm join</code> run the same check as a preflight step (<code>[ERROR Swap]</code>).</p>
+<p>See what's active:</p>
+<pre><code class="language-bash">swapon --show
+cat /proc/swaps
+free -h
+</code></pre>
+<h2 id="fix-1-disable-swap-now">Fix 1: disable swap now</h2>
+<pre><code class="language-bash">sudo swapoff -a
+sudo systemctl restart kubelet
+</code></pre>
+<p>That only lasts until the next reboot.</p>
+<h2 id="fix-2-disable-swap-permanently">Fix 2: disable swap permanently</h2>
+<p>Comment out swap entries in <code>/etc/fstab</code>:</p>
+<pre><code class="language-bash">sudo cp /etc/fstab /etc/fstab.bak
+sudo sed -i '/\sswap\s/ s/^/#/' /etc/fstab
+grep swap /etc/fstab        # lines should now start with #
+</code></pre>
+<p>Ubuntu cloud/server installs often use a swap file (<code>/swap.img</code>); after commenting it out you can delete it:</p>
+<pre><code class="language-bash">sudo rm /swap.img
+</code></pre>
+<p>Reboot and confirm <code>swapon --show</code> prints nothing.</p>
+<h2 id="fix-3-swap-that-isnt-in-fstab">Fix 3: swap that isn't in fstab</h2>
+<p>If swap comes back after reboot, something else enables it:</p>
+<ul>
+<li><strong>zram</strong> (Fedora and some Ubuntu flavours, Raspberry Pi OS): check <code>swapon --show</code> for <code>/dev/zram0</code>. On Fedora, remove the generator package: <code>sudo dnf remove zram-generator-defaults</code>. On other systems disable the service that sets it up (e.g. <code>systemctl list-units | grep -i zram</code>).</li>
+<li><strong>systemd swap units</strong>: list them with <code>systemctl list-units --type swap</code>, then mask the unit, e.g. <code>sudo systemctl mask dev-sda3.swap</code> (use the unit name shown).</li>
+<li><strong>Raspberry Pi OS dphys-swapfile</strong>: <code>sudo dphys-swapfile swapoff &amp;&amp; sudo systemctl disable dphys-swapfile</code>.</li>
+</ul>
+<h2 id="fix-4-kubeadm-preflight">Fix 4: kubeadm preflight</h2>
+<p>After disabling swap, run <code>kubeadm init</code> / <code>kubeadm join</code> again. You can skip the check with <code>--ignore-preflight-errors=Swap</code>, but then the kubelet itself will still fail to start unless you also configure it to allow swap (Fix 5).</p>
+<h2 id="fix-5-run-with-swap-on-purpose">Fix 5: run with swap on purpose</h2>
+<p>Newer Kubernetes versions support swap on Linux nodes. To let the kubelet start with swap enabled, set this in the kubelet configuration (on kubeadm nodes <code>/var/lib/kubelet/config.yaml</code>):</p>
+<pre><code class="language-yaml">failSwapOn: false
+</code></pre>
+<p>Then <code>sudo systemctl restart kubelet</code>. How pods may actually use swap is controlled by <code>memorySwap.swapBehavior</code> and depends on your Kubernetes version — check the "Swap memory management" page of the Kubernetes documentation for your release before enabling it in production. The older command-line form is the <code>--fail-swap-on=false</code> kubelet flag.</p>
+<h2 id="check-the-node">Check the node</h2>
+<pre><code class="language-bash">sudo journalctl -u kubelet -n 50 --no-pager
+kubectl get nodes
+</code></pre>
+<p>The node should move to <code>Ready</code> once the kubelet is running and the CNI plugin is installed.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-network-plugin-not-ready-cni-config-uninitialized/">container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized</a></li><li><a href="/kubernetes/k8s-pod-evicted-low-on-resource/">The node was low on resource: ephemeral-storage</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

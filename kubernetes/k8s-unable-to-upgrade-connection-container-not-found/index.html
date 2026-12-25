@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: unable to upgrade connection: container not found (Kubernetes) — how to fix</title>
+<meta name="description" content="`kubectl exec`, `attach` or `cp` reached the kubelet, but the named container isn&#x27;t running in that pod right now. It&#x27;s crashing/restarting, hasn&#x27;t started yet, already finished, or you asked for the wrong container name.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-container-not-found/">
+<meta property="og:title" content="error: unable to upgrade connection: container not found (Kubernetes) — how to fix"><meta property="og:description" content="`kubectl exec`, `attach` or `cp` reached the kubelet, but the named container isn&#x27;t running in that pod right now. It&#x27;s crashing/restarting, hasn&#x27;t started yet, already finished, or you asked for the wrong container name.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-container-not-found/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: unable to upgrade connection: container not found (Kubernetes) \u2014 how to fix", "description": "`kubectl exec`, `attach` or `cp` reached the kubelet, but the named container isn't running in that pod right now. It's crashing/restarting, hasn't started yet, already finished, or you asked for the wrong container name.", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-container-not-found/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: unable to upgrade connection: container not found", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-container-not-found/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: unable to upgrade connection: container not found (Kubernetes) — how to fix</h1>
+<pre class="err"><code>error: unable to upgrade connection: container not found (&quot;app&quot;)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the pod: <code>kubectl get pod &lt;pod&gt;</code> and <code>kubectl describe pod &lt;pod&gt;</code>. If it's in CrashLoopBackOff or Completed, read <code>kubectl logs &lt;pod&gt; --previous</code> instead of exec-ing. Pass the right container with <code>-c &lt;name&gt;</code> (list them with <code>kubectl get pod &lt;pod&gt; -o jsonpath='{.spec.containers[*].name}'</code>). To debug a crashing container use <code>kubectl debug</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>kubectl exec</code> opens a streaming connection: the API server "upgrades" the HTTP request and proxies it to the kubelet on the pod's node, which starts the command inside the running container. The kubelet looked for the container and couldn't find a running instance, so the upgrade failed.</p>
+<p>Other variants from the same step:</p>
+<ul>
+<li><code>unable to upgrade connection: pod does not exist</code> — the pod was deleted or replaced (new name) between <code>get</code> and <code>exec</code>.</li>
+<li><code>unable to upgrade connection: Forbidden</code> — RBAC; you need <code>create</code> on <code>pods/exec</code>.</li>
+</ul>
+<h2 id="step-1-look-at-the-pods-state">Step 1: look at the pod's state</h2>
+<pre><code class="language-bash">kubectl get pod &lt;pod&gt; -o wide
+kubectl describe pod &lt;pod&gt;
+</code></pre>
+<p>Check <code>STATUS</code>, <code>RESTARTS</code> and the container's <code>State</code> / <code>Last State</code> in <code>describe</code>.</p>
+<h2 id="cause-1-the-container-is-crashing-or-restarting">Cause 1: the container is crashing or restarting</h2>
+<p>During CrashLoopBackOff the container is down most of the time, so <code>exec</code> fails. You can't exec into something that isn't running. Read the logs of the last run instead:</p>
+<pre><code class="language-bash">kubectl logs &lt;pod&gt; -c &lt;container&gt; --previous
+</code></pre>
+<p>Then fix the crash (see <a href="/kubernetes/k8s-crashloopbackoff/">CrashLoopBackOff</a>). To get a shell anyway, create a debug copy of the pod with a different command:</p>
+<pre><code class="language-bash">kubectl debug &lt;pod&gt; -it --copy-to=&lt;pod&gt;-debug --container=&lt;container&gt; -- sh
+</code></pre>
+<h2 id="cause-2-the-pod-has-finished-job-completed">Cause 2: the pod has finished (Job, Completed)</h2>
+<p>Containers of a completed Job pod have exited and can't be exec'd into. Use <code>kubectl logs</code>, or run the image interactively:</p>
+<pre><code class="language-bash">kubectl run tmp --rm -it --image=&lt;image&gt; -- sh
+</code></pre>
+<h2 id="cause-3-wrong-container-name">Cause 3: wrong container name</h2>
+<p>In multi-container pods, <code>-c</code> must name a container that exists in that pod (init containers only run before the main ones):</p>
+<pre><code class="language-bash">kubectl get pod &lt;pod&gt; -o jsonpath='{.spec.containers[*].name}'
+kubectl exec -it &lt;pod&gt; -c &lt;container&gt; -- sh
+</code></pre>
+<h2 id="cause-4-the-container-hasnt-started-yet">Cause 4: the container hasn't started yet</h2>
+<p>Right after creation (image pull, init containers still running) the main container doesn't exist yet. Wait until it's ready:</p>
+<pre><code class="language-bash">kubectl wait --for=condition=Ready pod/&lt;pod&gt; --timeout=120s
+</code></pre>
+<h2 id="cause-5-the-image-has-no-shell">Cause 5: the image has no shell</h2>
+<p>If the container runs but <code>sh</code> doesn't exist (distroless images), you get a different error, along the lines of <code>executable file not found in $PATH</code>. Use an ephemeral debug container that shares the pod:</p>
+<pre><code class="language-bash">kubectl debug -it &lt;pod&gt; --image=busybox --target=&lt;container&gt;
+</code></pre>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-crashloopbackoff/">CrashLoopBackOff</a></li><li><a href="/kubernetes/k8s-unable-to-forward-port-because-pod-is-not-running/">error: unable to forward port because pod is not running. Current status=Pending</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

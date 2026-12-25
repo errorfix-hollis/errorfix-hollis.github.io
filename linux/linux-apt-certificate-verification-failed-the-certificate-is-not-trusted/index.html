@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Certificate verification failed: The certificate is NOT trusted (Linux) — how to fix</title>
+<meta name="description" content="apt could not verify the HTTPS certificate of a repository, usually because ca-certificates is missing or outdated, the clock is wrong, or a corporate proxy intercepts TLS. Fix the CA store instead of turning verification off.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">
+<meta property="og:title" content="Certificate verification failed: The certificate is NOT trusted (Linux) — how to fix"><meta property="og:description" content="apt could not verify the HTTPS certificate of a repository, usually because ca-certificates is missing or outdated, the clock is wrong, or a corporate proxy intercepts TLS. Fix the CA store instead of turning verification off.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Certificate verification failed: The certificate is NOT trusted (Linux) \u2014 how to fix", "description": "apt could not verify the HTTPS certificate of a repository, usually because ca-certificates is missing or outdated, the clock is wrong, or a corporate proxy intercepts TLS. Fix the CA store instead of turning verification off.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "Certificate verification failed: The certificate is NOT trusted", "item": "https://errorfix-hollis.github.io/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>Certificate verification failed: The certificate is NOT trusted (Linux) — how to fix</h1>
+<pre class="err"><code>Err:5 https://download.docker.com/linux/ubuntu jammy InRelease
+  Certificate verification failed: The certificate is NOT trusted. The certificate issuer is unknown.  Could not handshake: Error in the certificate verification. [IP: 18.65.25.39 443]
+W: Failed to fetch https://download.docker.com/linux/ubuntu/dists/jammy/InRelease  Certificate verification failed: The certificate is NOT trusted. The certificate issuer is unknown.  Could not handshake: Error in the certificate verification. [IP: 18.65.25.39 443]
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Install or refresh the CA bundle: <code>sudo apt install --reinstall ca-certificates &amp;&amp; sudo update-ca-certificates</code> (temporarily switch the failing source to http:// if apt can't reach any mirror). Check the clock with <code>timedatectl</code>. Behind a TLS-inspecting proxy, copy its root CA to <code>/usr/local/share/ca-certificates/corp.crt</code> and run <code>sudo update-ca-certificates</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>apt downloads from <code>https://</code> sources through TLS and checks the server certificate against the system CA store (<code>/etc/ssl/certs</code>). <code>The certificate issuer is unknown</code> means no trusted root certificate signed the chain the server (or something in between) presented.</p>
+<p>This is a TLS problem, not a GPG key problem: <code>NO_PUBKEY</code> and <code>EXPKEYSIG</code> errors are about repository signing keys and have different fixes.</p>
+<p>Test the connection outside apt to see the real certificate:</p>
+<pre><code class="language-bash">curl -v https://download.docker.com/ -o /dev/null
+openssl s_client -connect download.docker.com:443 -servername download.docker.com &lt;/dev/null | grep -E 'subject|issuer'
+</code></pre>
+<h2 id="cause-1-ca-certificates-missing-or-outdated">Cause 1: ca-certificates missing or outdated</h2>
+<p>Common in minimal Docker images and old installs. Old root certificates expire and new ones are added only through package updates.</p>
+<h3 id="fix-1">Fix 1</h3>
+<pre><code class="language-bash">sudo apt install --reinstall ca-certificates
+sudo update-ca-certificates
+</code></pre>
+<p>If apt can't install anything because every source is <code>https://</code>, temporarily change the failing line in <code>/etc/apt/sources.list</code> or <code>/etc/apt/sources.list.d/*.list</code> (or <code>*.sources</code>) to <code>http://</code>, install <code>ca-certificates</code>, then switch back. apt still checks GPG signatures over HTTP.</p>
+<p>In a Dockerfile, install it before adding HTTPS repositories:</p>
+<pre><code class="language-dockerfile">RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends ca-certificates curl
+</code></pre>
+<h2 id="cause-2-wrong-system-clock">Cause 2: wrong system clock</h2>
+<p>If the clock is far off, valid certificates look not-yet-valid or expired.</p>
+<h3 id="fix-2">Fix 2</h3>
+<pre><code class="language-bash">timedatectl
+sudo timedatectl set-ntp true
+</code></pre>
+<p>On VMs and Raspberry Pi devices without an RTC, make sure NTP sync works before running apt.</p>
+<h2 id="cause-3-corporate-proxy-or-antivirus-intercepting-tls">Cause 3: corporate proxy or antivirus intercepting TLS</h2>
+<p>Tools like Zscaler, Netskope or a company firewall re-sign HTTPS traffic with their own root CA. Browsers trust it through company policy, but the Linux CA store does not.</p>
+<h3 id="fix-3">Fix 3</h3>
+<p>Get the proxy's root certificate (PEM format) from IT and add it:</p>
+<pre><code class="language-bash">sudo cp corp-root-ca.pem /usr/local/share/ca-certificates/corp-root-ca.crt
+sudo update-ca-certificates
+</code></pre>
+<p>The file must have the <code>.crt</code> extension or <code>update-ca-certificates</code> ignores it. For Docker builds, <code>COPY</code> the certificate into the same folder in the image and run the command there too.</p>
+<h2 id="cause-4-a-broken-or-misconfigured-mirror">Cause 4: a broken or misconfigured mirror</h2>
+<p>If only one repository fails and <code>curl -v</code> shows a certificate for a different host name, the mirror or its CDN is misconfigured. Switch to another mirror or the vendor's official URL.</p>
+<h2 id="last-resort-disable-verification-for-one-host">Last resort: disable verification for one host</h2>
+<p>Only for a host you trust, and only as a temporary workaround. In <code>/etc/apt/apt.conf.d/99insecure-host</code>:</p>
+<pre><code>Acquire::https::repo.example.com::Verify-Peer &quot;false&quot;;
+</code></pre>
+<p>Remove it once the CA store is fixed. Package GPG signature checks still apply, but you lose transport security for that host.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-apt-no-pubkey/">The following signatures couldn&#x27;t be verified because the public key is not available: NO_PUBKEY</a></li><li><a href="/linux/linux-apt-release-file-is-not-valid-yet/">Release file is not valid yet</a></li><li><a href="/web/web-x509-certificate-signed-by-unknown-authority/">x509: certificate signed by unknown authority</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li><li><a href="/linux/linux-apt-hash-sum-mismatch/">E: Failed to fetch ... Hash Sum mismatch</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

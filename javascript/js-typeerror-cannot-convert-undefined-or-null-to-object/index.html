@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: Cannot convert undefined or null to object (JavaScript) — how to fix</title>
+<meta name="description" content="You passed `undefined` or `null` to a built-in that needs an object, most often `Object.keys()`, `Object.values()`, `Object.entries()` or `Object.assign()`. The data you expected hasn&#x27;t loaded or is missing.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-typeerror-cannot-convert-undefined-or-null-to-object/">
+<meta property="og:title" content="TypeError: Cannot convert undefined or null to object (JavaScript) — how to fix"><meta property="og:description" content="You passed `undefined` or `null` to a built-in that needs an object, most often `Object.keys()`, `Object.values()`, `Object.entries()` or `Object.assign()`. The data you expected hasn&#x27;t loaded or is missing.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-typeerror-cannot-convert-undefined-or-null-to-object/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: Cannot convert undefined or null to object (JavaScript) \u2014 how to fix", "description": "You passed `undefined` or `null` to a built-in that needs an object, most often `Object.keys()`, `Object.values()`, `Object.entries()` or `Object.assign()`. The data you expected hasn't loaded or is missing.", "dateModified": "2026-12-10", "url": "https://errorfix-hollis.github.io/javascript/js-typeerror-cannot-convert-undefined-or-null-to-object/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: Cannot convert undefined or null to object", "item": "https://errorfix-hollis.github.io/javascript/js-typeerror-cannot-convert-undefined-or-null-to-object/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TypeError: Cannot convert undefined or null to object (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught TypeError: Cannot convert undefined or null to object
+    at Function.keys (&lt;anonymous&gt;)
+    at renderList (App.js:14:17)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find the <code>Object.keys/values/entries/assign</code> call in the stack trace and guard its argument: <code>Object.keys(data ?? {})</code>, or return early with <code>if (!data) return null;</code>. Then fix why the value is <code>undefined</code> (async data not loaded yet, wrong property name, API returned null).</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>Object.keys</code>, <code>Object.values</code>, <code>Object.entries</code>, <code>Object.assign</code> (target), <code>Object.getOwnPropertyNames</code> and similar functions first convert their argument to an object. Every value can be converted except <code>undefined</code> and <code>null</code>, so they throw:</p>
+<pre><code class="language-js">Object.keys(undefined);   // TypeError: Cannot convert undefined or null to object
+Object.entries(null);     // same
+Object.assign(null, {});  // same
+</code></pre>
+<p>Firefox words it as <code>TypeError: can't convert undefined to object</code>. The stack trace's first line (<code>at Function.keys</code>, <code>at Function.entries</code>) tells you which function failed.</p>
+<h2 id="cause-1-async-data-not-loaded-yet-react-vue">Cause 1: async data not loaded yet (React, Vue)</h2>
+<pre><code class="language-jsx">const [user, setUser] = useState();          // undefined
+useEffect(() =&gt; { fetch(&quot;/api/me&quot;).then(r =&gt; r.json()).then(setUser); }, []);
+
+return Object.entries(user.settings).map(...); // crashes on first render
+</code></pre>
+<p>Fix: give state a sensible initial value, or guard:</p>
+<pre><code class="language-jsx">const [user, setUser] = useState(null);
+if (!user) return &lt;p&gt;Loading…&lt;/p&gt;;
+return Object.entries(user.settings ?? {}).map(([k, v]) =&gt; &lt;Row key={k} name={k} value={v} /&gt;);
+</code></pre>
+<h2 id="cause-2-the-property-doesnt-exist">Cause 2: the property doesn't exist</h2>
+<p>A typo or a different API shape gives <code>undefined</code>:</p>
+<pre><code class="language-js">const res = await fetch(&quot;/api/stats&quot;).then(r =&gt; r.json());
+console.log(res);                       // check the real shape
+Object.keys(res.data.counts);           // maybe it's res.counts
+</code></pre>
+<p>Paste the response into the <a href="/tools/json-formatter/">JSON formatter</a> to see the structure. Use optional chaining plus a default when the field is truly optional:</p>
+<pre><code class="language-js">const counts = res?.data?.counts ?? {};
+Object.keys(counts);
+</code></pre>
+<h2 id="cause-3-api-or-json-returned-null">Cause 3: API or JSON returned <code>null</code></h2>
+<p><code>JSON.parse("null")</code> is <code>null</code>, and many APIs return <code>null</code> for "no data". <code>typeof null === "object"</code>, so a <code>typeof x === "object"</code> check doesn't protect you:</p>
+<pre><code class="language-js">if (x &amp;&amp; typeof x === &quot;object&quot;) {
+  Object.keys(x);
+}
+</code></pre>
+<h2 id="cause-4-objectassign-spread-target">Cause 4: Object.assign / spread target</h2>
+<pre><code class="language-js">Object.assign(options, defaults);       // throws if options is null/undefined
+</code></pre>
+<p>Use a fresh object as target, or spread (spreading <code>null</code>/<code>undefined</code> is allowed):</p>
+<pre><code class="language-js">const merged = Object.assign({}, defaults, options);
+const merged2 = { ...defaults, ...options };
+</code></pre>
+<h2 id="cause-5-inside-a-library">Cause 5: inside a library</h2>
+<p>If the stack points into <code>node_modules</code> (a chart library, form library, i18n), you're usually passing it <code>undefined</code> for a required option such as <code>data</code>, <code>initialValues</code> or <code>resources</code>. Check the call site in your code that's closest to the top of the trace and make sure that argument is an object.</p>
+<h2 id="debugging-tip">Debugging tip</h2>
+<p>Log right before the failing line:</p>
+<pre><code class="language-js">console.log(&quot;value:&quot;, value, typeof value);
+</code></pre>
+<p>If it's <code>undefined</code> only on the first run, it's a loading/timing issue (Cause 1). If it's always <code>undefined</code>, it's a wrong path (Cause 2).</p>
+<p class="upd">Last updated 2026-12-10.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li><li><a href="/javascript/js-typeerror-cannot-destructure-property-of-undefined/">TypeError: Cannot destructure property &#x27;x&#x27; of &#x27;undefined&#x27; as it is undefined.</a></li><li><a href="/javascript/js-typeerror-is-not-iterable/">TypeError: x is not iterable</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

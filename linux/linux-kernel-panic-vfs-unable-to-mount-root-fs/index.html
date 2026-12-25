@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0) (Linux) — how to fix</title>
+<meta name="description" content="The kernel booted but could not mount the root file system. With unknown-block(0,0) this almost always means the initramfs for that kernel is missing or broken (often after an update failed because /boot was full).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-kernel-panic-vfs-unable-to-mount-root-fs/">
+<meta property="og:title" content="Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0) (Linux) — how to fix"><meta property="og:description" content="The kernel booted but could not mount the root file system. With unknown-block(0,0) this almost always means the initramfs for that kernel is missing or broken (often after an update failed because /boot was full).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-kernel-panic-vfs-unable-to-mount-root-fs/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0) (Linux) \u2014 how to fix", "description": "The kernel booted but could not mount the root file system. With unknown-block(0,0) this almost always means the initramfs for that kernel is missing or broken (often after an update failed because /boot was full).", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/linux/linux-kernel-panic-vfs-unable-to-mount-root-fs/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0)", "item": "https://errorfix-hollis.github.io/linux/linux-kernel-panic-vfs-unable-to-mount-root-fs/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0) (Linux) — how to fix</h1>
+<pre class="err"><code>VFS: Cannot open root device &quot;UUID=3f1c...&quot; or unknown-block(0,0): error -6
+Please append a correct &quot;root=&quot; boot option; here are the available partitions:
+Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Reboot, open GRUB's 'Advanced options' and boot an older kernel. Then free space in /boot if needed and regenerate the initramfs for the broken kernel: <code>sudo update-initramfs -c -k 6.8.0-50-generic</code> (Debian/Ubuntu) or <code>sudo dracut -f --kver &lt;version&gt;</code> (Fedora/RHEL), then <code>sudo update-grub</code>. If no kernel boots, chroot in from a live USB and do the same.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Early in boot, the kernel has to mount the root (<code>/</code>) partition. Most distribution kernels don't have disk, filesystem, LVM or encryption drivers built in; those are loaded from the <strong>initramfs</strong>, a small archive GRUB loads next to the kernel. If the kernel can't find or use the root device, it panics.</p>
+<p>The numbers in <code>unknown-block(X,Y)</code> tell you which case you're in:</p>
+<ul>
+<li><code>unknown-block(0,0)</code>: the kernel saw <strong>no</strong> usable block device. Typically the initramfs is missing (no <code>initrd</code> line in GRUB), empty, or was built incompletely.</li>
+<li>Non-zero, e.g. <code>unknown-block(8,1)</code>: the device exists but couldn't be mounted, e.g. a wrong <code>root=</code> value, missing filesystem driver, or a damaged filesystem.</li>
+</ul>
+<h2 id="cause-1-missing-initramfs-after-a-kernel-update-most-common">Cause 1: missing initramfs after a kernel update (most common)</h2>
+<p>Classic sequence: <code>apt upgrade</code> installs a new kernel, but <code>/boot</code> is full, so building the initramfs fails. The kernel is still added to GRUB, and it becomes the default.</p>
+<p><strong>Fix:</strong></p>
+<ol>
+<li>Reboot. In the GRUB menu (hold <code>Shift</code> on BIOS or press <code>Esc</code> on UEFI during boot if it's hidden) choose <strong>Advanced options</strong> and pick the previous kernel version.</li>
+<li>Check <code>/boot</code> space and the files present:</li>
+</ol>
+<pre><code class="language-bash">df -h /boot
+ls -l /boot          # each vmlinuz-X should have a matching initrd.img-X
+</code></pre>
+<ol start="3">
+<li>Free space by removing old kernels (never the running one, <code>uname -r</code>):</li>
+</ol>
+<pre><code class="language-bash">sudo apt autoremove --purge
+</code></pre>
+<ol start="4">
+<li>Regenerate the initramfs for the broken kernel and update GRUB (Debian/Ubuntu):</li>
+</ol>
+<pre><code class="language-bash">sudo update-initramfs -c -k 6.8.0-50-generic   # -c creates; use -u to update an existing one
+sudo update-grub
+</code></pre>
+<p>Use the exact version string from <code>ls /boot/vmlinuz-*</code>. If dpkg was interrupted, finish it first with <code>sudo dpkg --configure -a</code>.</p>
+<p>On Fedora/RHEL/CentOS:</p>
+<pre><code class="language-bash">sudo dracut -f --kver 6.11.4-301.fc41.x86_64
+sudo grub2-mkconfig -o /boot/grub2/grub.cfg    # path differs on some systems
+</code></pre>
+<p>Reboot into the new kernel.</p>
+<h2 id="cause-2-no-working-kernel-at-all-use-a-live-usb">Cause 2: no working kernel at all, use a live USB</h2>
+<p>Boot an install/live USB of the same distribution, then mount the system and chroot:</p>
+<pre><code class="language-bash">sudo mount /dev/sda2 /mnt              # your root partition (check with lsblk)
+sudo mount /dev/sda1 /mnt/boot/efi     # EFI partition, if UEFI
+for d in dev proc sys run; do sudo mount --bind /$d /mnt/$d; done
+sudo chroot /mnt
+update-initramfs -c -k all
+update-grub
+exit
+</code></pre>
+<p>If <code>/boot</code> is a separate partition, mount it at <code>/mnt/boot</code> before chrooting. For LVM or LUKS, activate/unlock the volumes first (<code>vgchange -ay</code>, <code>cryptsetup open</code>).</p>
+<h2 id="cause-3-wrong-root-device">Cause 3: wrong root= device</h2>
+<p>If you cloned the disk, changed partitions, or moved from <code>/dev/sdX</code> names to NVMe, the <code>root=</code> parameter may point at something that no longer exists. Compare:</p>
+<pre><code class="language-bash">sudo blkid
+grep -n &quot;root=&quot; /boot/grub/grub.cfg
+cat /etc/fstab
+</code></pre>
+<p>Fix <code>/etc/fstab</code> to use the right UUIDs and run <code>update-grub</code> (from a working kernel or the chroot). To test once, press <code>e</code> in the GRUB menu, edit <code>root=</code> on the <code>linux</code> line, and boot with <code>Ctrl+X</code>.</p>
+<h2 id="cause-4-custom-compiled-kernel">Cause 4: custom-compiled kernel</h2>
+<p>If you built the kernel yourself without an initramfs, the storage controller driver (e.g. NVMe, AHCI, virtio) and the root filesystem (ext4, xfs, btrfs) must be built in (<code>=y</code>), not modules (<code>=m</code>). Otherwise create an initramfs for it.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-dpkg-returned-an-error-code-1/">E: Sub-process /usr/bin/dpkg returned an error code (1)</a></li><li><a href="/linux/linux-dpkg-was-interrupted/">E: dpkg was interrupted, you must manually run &#x27;sudo dpkg --configure -a&#x27; to correct the problem.</a></li><li><a href="/linux/linux-no-space-left-on-device/">No space left on device</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

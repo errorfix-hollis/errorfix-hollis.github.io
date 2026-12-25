@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module needs an import attribute of &quot;type: json&quot; (JavaScript) — how to fix</title>
+<meta name="description" content="In an ES module, Node only imports JSON files when the import says it&#x27;s JSON with an import attribute. Older Node versions report the same thing as ERR_IMPORT_ASSERTION_TYPE_MISSING.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/node-err-import-attribute-missing/">
+<meta property="og:title" content="TypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module needs an import attribute of &quot;type: json&quot; (JavaScript) — how to fix"><meta property="og:description" content="In an ES module, Node only imports JSON files when the import says it&#x27;s JSON with an import attribute. Older Node versions report the same thing as ERR_IMPORT_ASSERTION_TYPE_MISSING.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/node-err-import-attribute-missing/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module needs an import attribute of \"type: json\" (JavaScript) \u2014 how to fix", "description": "In an ES module, Node only imports JSON files when the import says it's JSON with an import attribute. Older Node versions report the same thing as ERR_IMPORT_ASSERTION_TYPE_MISSING.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/javascript/node-err-import-attribute-missing/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module needs an import attribute of \"type: json\"", "item": "https://errorfix-hollis.github.io/javascript/node-err-import-attribute-missing/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module needs an import attribute of &quot;type: json&quot; (JavaScript) — how to fix</h1>
+<pre class="err"><code>TypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module &quot;file:///home/me/app/config.json&quot; needs an import attribute of &quot;type: json&quot;
+    at validateAttributes (node:internal/modules/esm/assert:88:15)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add the attribute: <code>import config from './config.json' with { type: 'json' };</code>. Replace old <code>assert { type: 'json' }</code> with <code>with</code>, because Node 22+ dropped <code>assert</code>. Alternatives that work everywhere: <code>JSON.parse(await readFile(new URL('./config.json', import.meta.url), 'utf8'))</code> or <code>createRequire(import.meta.url)('./config.json')</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In CommonJS, <code>require("./config.json")</code> just works. In ES modules (<code>.mjs</code> files or <code>"type": "module"</code> in package.json), Node requires you to state that the file is JSON, so a module never gets executed as code when you expected data:</p>
+<pre><code class="language-js">import config from &quot;./config.json&quot;;   // throws ERR_IMPORT_ATTRIBUTE_MISSING
+</code></pre>
+<p>On older Node versions (16/17-20) the same situation is reported as:</p>
+<pre><code>TypeError [ERR_IMPORT_ASSERTION_TYPE_MISSING]: Module &quot;file:///.../config.json&quot; needs an import assertion of type &quot;json&quot;
+</code></pre>
+<h2 id="fix-1-add-with-type-json">Fix 1: add <code>with { type: "json" }</code></h2>
+<pre><code class="language-js">import config from &quot;./config.json&quot; with { type: &quot;json&quot; };
+console.log(config.port);
+</code></pre>
+<p>Dynamic import:</p>
+<pre><code class="language-js">const { default: config } = await import(&quot;./config.json&quot;, { with: { type: &quot;json&quot; } });
+</code></pre>
+<p>JSON modules only have a default export, so <code>import { port } from "./config.json" with { type: "json" }</code> fails; import the default and destructure.</p>
+<h2 id="fix-2-replace-assert-with-with">Fix 2: replace <code>assert</code> with <code>with</code></h2>
+<p>Code from 2022-2023 used the older syntax:</p>
+<pre><code class="language-js">import config from &quot;./config.json&quot; assert { type: &quot;json&quot; };
+</code></pre>
+<p>Node 22 removed support for <code>assert</code> and throws a <code>SyntaxError: Unexpected identifier 'assert'</code>. Switch to <code>with</code>; recent Node 18 and Node 20 releases also accept <code>with</code>, so the same code runs on all current versions. Check yours with <code>node -v</code>.</p>
+<h2 id="fix-3-read-the-file-instead">Fix 3: read the file instead</h2>
+<p>Works on every Node version and avoids caching (useful when the JSON changes at run time):</p>
+<pre><code class="language-js">import { readFile } from &quot;node:fs/promises&quot;;
+
+const config = JSON.parse(
+  await readFile(new URL(&quot;./config.json&quot;, import.meta.url), &quot;utf8&quot;)
+);
+</code></pre>
+<p><code>new URL(..., import.meta.url)</code> resolves relative to the module file, not the current working directory.</p>
+<p>Or use <code>require</code> from inside ESM:</p>
+<pre><code class="language-js">import { createRequire } from &quot;node:module&quot;;
+const require = createRequire(import.meta.url);
+const config = require(&quot;./config.json&quot;);
+</code></pre>
+<h2 id="cause-4-typescript-and-bundlers">Cause 4: TypeScript and bundlers</h2>
+<p>TypeScript emits the attribute as you wrote it. You need <code>"resolveJsonModule": true</code> in tsconfig.json to import JSON at all, and a <code>module</code> setting that understands import attributes (<code>"module": "nodenext"</code> or <code>"esnext"</code>). If TypeScript complains about the <code>with</code> syntax, upgrade TypeScript (5.3 added import attributes).</p>
+<p>Bundlers (Vite, webpack, esbuild) handle JSON imports themselves, so the error usually appears only when running the code directly with Node, e.g. a script, a test runner using native ESM, or <code>node dist/index.js</code> after <code>tsc</code>.</p>
+<h2 id="cause-5-a-dependency-does-the-import">Cause 5: a dependency does the import</h2>
+<p>If the stack trace points into <code>node_modules</code>, the package was written for a different Node version. Upgrade the package, or use the Node version it supports (<code>engines</code> in its package.json).</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/node-cannot-use-import-statement-outside-a-module/">SyntaxError: Cannot use import statement outside a module</a></li><li><a href="/npm/node-err-module-not-found/">Error [ERR_MODULE_NOT_FOUND]: Cannot find module</a></li><li><a href="/npm/node-err-unknown-file-extension-ts/">TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension &quot;.ts&quot;</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

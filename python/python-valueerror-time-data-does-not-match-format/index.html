@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ValueError: time data does not match format (Python) — how to fix</title>
+<meta name="description" content="datetime.strptime() (or pandas to_datetime) got a string whose layout differs from the format codes you passed. Here is how to read the message, match the format exactly, and handle mixed or ISO inputs.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-valueerror-time-data-does-not-match-format/">
+<meta property="og:title" content="ValueError: time data does not match format (Python) — how to fix"><meta property="og:description" content="datetime.strptime() (or pandas to_datetime) got a string whose layout differs from the format codes you passed. Here is how to read the message, match the format exactly, and handle mixed or ISO inputs.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-valueerror-time-data-does-not-match-format/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ValueError: time data does not match format (Python) \u2014 how to fix", "description": "datetime.strptime() (or pandas to_datetime) got a string whose layout differs from the format codes you passed. Here is how to read the message, match the format exactly, and handle mixed or ISO inputs.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/python/python-valueerror-time-data-does-not-match-format/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ValueError: time data does not match format", "item": "https://errorfix-hollis.github.io/python/python-valueerror-time-data-does-not-match-format/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ValueError: time data does not match format (Python) — how to fix</h1>
+<pre class="err"><code>ValueError: time data &#x27;2024-03-15 14:30:00&#x27; does not match format &#x27;%Y-%m-%d&#x27;
+ValueError: unconverted data remains:  14:30:00
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make the format string match the input character for character, e.g. <code>datetime.strptime('2024-03-15 14:30:00', '%Y-%m-%d %H:%M:%S')</code>. Check <code>%m</code> (month) vs <code>%M</code> (minute), <code>%y</code> vs <code>%Y</code>, separators and day/month order. For ISO 8601 strings use <code>datetime.fromisoformat(s)</code>; for messy data in pandas use <code>pd.to_datetime(col, format=..., errors='coerce')</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>datetime.strptime(string, format)</code> parses strictly: every character of the string must be consumed by the format. If anything differs (a separator, the order of fields, an extra time part) it raises <code>ValueError: time data '...' does not match format '...'</code>. If the format matches only the <em>start</em> of the string, you get the related <code>ValueError: unconverted data remains: ...</code>, which shows the leftover part.</p>
+<p>The message prints both the input and the format, so compare them side by side.</p>
+<h2 id="cause-1-wrong-format-codes">Cause 1: wrong format codes</h2>
+<p>The most common mix-ups:</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>%Y</code></td>
+<td>4-digit year</td>
+<td>2024</td>
+</tr>
+<tr>
+<td><code>%y</code></td>
+<td>2-digit year</td>
+<td>24</td>
+</tr>
+<tr>
+<td><code>%m</code></td>
+<td>month number</td>
+<td>03</td>
+</tr>
+<tr>
+<td><code>%M</code></td>
+<td>minute</td>
+<td>30</td>
+</tr>
+<tr>
+<td><code>%d</code></td>
+<td>day of month</td>
+<td>15</td>
+</tr>
+<tr>
+<td><code>%H</code> / <code>%I</code></td>
+<td>hour 24h / 12h (use <code>%p</code> for AM/PM)</td>
+<td>14 / 02</td>
+</tr>
+<tr>
+<td><code>%b</code> / <code>%B</code></td>
+<td>month name short / full</td>
+<td>Mar / March</td>
+</tr>
+<tr>
+<td><code>%f</code></td>
+<td>microseconds</td>
+<td>123456</td>
+</tr>
+<tr>
+<td><code>%z</code></td>
+<td>UTC offset</td>
+<td>+0200</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-python">from datetime import datetime
+
+datetime.strptime(&quot;2024-03-15 14:30:00&quot;, &quot;%Y-%m-%d %H:%M:%S&quot;)
+datetime.strptime(&quot;15/03/2024&quot;, &quot;%d/%m/%Y&quot;)      # day first
+datetime.strptime(&quot;03/15/24 2:30 PM&quot;, &quot;%m/%d/%y %I:%M %p&quot;)
+</code></pre>
+<h2 id="cause-2-extra-data-at-the-end-unconverted-data-remains">Cause 2: extra data at the end (<code>unconverted data remains</code>)</h2>
+<p>The string has a time, milliseconds or a timezone the format does not cover:</p>
+<pre><code class="language-python">datetime.strptime(&quot;2024-03-15T14:30:00.123Z&quot;, &quot;%Y-%m-%dT%H:%M:%S.%fZ&quot;)
+</code></pre>
+<p>Or keep only the part you need: <code>datetime.strptime(s[:10], "%Y-%m-%d")</code>.</p>
+<h2 id="cause-3-whitespace-or-hidden-characters">Cause 3: whitespace or hidden characters</h2>
+<p>Values from files, CSVs or user input often carry a trailing newline or spaces. <code>repr()</code> shows them:</p>
+<pre><code class="language-python">print(repr(s))                 # '2024-03-15\n'
+datetime.strptime(s.strip(), &quot;%Y-%m-%d&quot;)
+</code></pre>
+<h2 id="cause-4-the-input-is-iso-8601">Cause 4: the input is ISO 8601</h2>
+<p>Use the built-in ISO parser instead of writing a format:</p>
+<pre><code class="language-python">datetime.fromisoformat(&quot;2024-03-15T14:30:00+02:00&quot;)
+</code></pre>
+<p>On Python 3.11+, <code>fromisoformat()</code> accepts most ISO 8601 forms, including a trailing <code>Z</code>. On older versions it only accepts the format produced by <code>isoformat()</code>, so replace the <code>Z</code> first: <code>s.replace("Z", "+00:00")</code>.</p>
+<h2 id="cause-5-mixed-formats-or-bad-rows-in-pandas">Cause 5: mixed formats or bad rows in pandas</h2>
+<p><code>pd.to_datetime</code> raises the same error when one row differs:</p>
+<pre><code class="language-python">import pandas as pd
+df[&quot;date&quot;] = pd.to_datetime(df[&quot;date&quot;], format=&quot;%d/%m/%Y&quot;, errors=&quot;coerce&quot;)
+bad = df[df[&quot;date&quot;].isna()]    # rows that failed to parse
+</code></pre>
+<p><code>errors="coerce"</code> turns unparseable values into <code>NaT</code> so you can inspect them. For day-first data without a fixed format, pass <code>dayfirst=True</code>.</p>
+<h2 id="cause-6-month-or-day-names-in-another-locale">Cause 6: month or day names in another locale</h2>
+<p><code>%b</code>/<code>%B</code>/<code>%a</code> match names in the current locale, so <code>"15 mars 2024"</code> fails on an English locale. Translate the names first or use a library such as <code>dateutil.parser.parse</code> for free-form input.</p>
+<p>To turn epoch numbers into dates instead, see the <a href="/tools/unix-timestamp-converter/">Unix timestamp converter</a>.</p>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-attributeerror-module-datetime-has-no-attribute-now/">AttributeError: module &#x27;datetime&#x27; has no attribute &#x27;now&#x27;</a></li><li><a href="/python/python-typeerror-cant-compare-offset-naive-and-offset-aware-datetimes/">TypeError: can&#x27;t compare offset-naive and offset-aware datetimes</a></li><li><a href="/python/python-valueerror-invalid-literal-for-int-with-base-10/">ValueError: invalid literal for int() with base 10</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

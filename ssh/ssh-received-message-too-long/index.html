@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Received message too long (sftp / scp) (SSH) — how to fix</title>
+<meta name="description" content="SFTP (and scp, which uses SFTP by default in OpenSSH 9+) broke because the remote shell prints text on login, such as an echo in .bashrc. Make the startup files silent for non-interactive sessions and transfers work again.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-received-message-too-long/">
+<meta property="og:title" content="Received message too long (sftp / scp) (SSH) — how to fix"><meta property="og:description" content="SFTP (and scp, which uses SFTP by default in OpenSSH 9+) broke because the remote shell prints text on login, such as an echo in .bashrc. Make the startup files silent for non-interactive sessions and transfers work again.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-received-message-too-long/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Received message too long (sftp / scp) (SSH) \u2014 how to fix", "description": "SFTP (and scp, which uses SFTP by default in OpenSSH 9+) broke because the remote shell prints text on login, such as an echo in .bashrc. Make the startup files silent for non-interactive sessions and transfers work again.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/ssh/ssh-received-message-too-long/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "Received message too long (sftp / scp)", "item": "https://errorfix-hollis.github.io/ssh/ssh-received-message-too-long/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>Received message too long (sftp / scp) (SSH) — how to fix</h1>
+<pre class="err"><code>Received message too long 1349281121
+Ensure the remote shell produces no output for non-interactive sessions.
+Connection closed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Something in the remote user's shell startup files (<code>~/.bashrc</code>, <code>~/.bash_profile</code>, <code>~/.zshrc</code>, <code>/etc/bash.bashrc</code>) prints output. Test with <code>ssh user@host true | wc -c</code> (must print 0). Wrap the output in an interactive check, e.g. put <code>[[ $- != *i* ]] &amp;&amp; return</code> near the top of <code>~/.bashrc</code>, or move echo/banner lines to <code>~/.bash_profile</code> guarded the same way.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>SFTP is a binary protocol that runs over the SSH channel. The first 4 bytes the client receives are supposed to be the length of the first packet. If the remote shell prints text first, the client reads those characters as a length and gets an absurd number.</p>
+<p>The number tells you what was printed: it is the first four bytes of the text as an integer. Decode it:</p>
+<pre><code class="language-bash">printf '%08x' 1349281121 | xxd -r -p; echo     # -&gt; Plea  (&quot;Please ...&quot;)
+</code></pre>
+<p>Values like <code>1416128883</code> decode to <code>This</code>, and so on. Recent OpenSSH clients add the hint <code>Ensure the remote shell produces no output for non-interactive sessions</code>.</p>
+<p>Since OpenSSH 9.0, <code>scp</code> also uses the SFTP protocol by default, so scp fails the same way. FileZilla and WinSCP show related errors such as "Received unexpected end-of-file from SFTP server".</p>
+<h2 id="confirm-the-cause">Confirm the cause</h2>
+<p>A non-interactive command must produce no output:</p>
+<pre><code class="language-bash">ssh user@host true | wc -c        # anything other than 0 is the problem
+ssh user@host true | head          # shows what is printed
+</code></pre>
+<h2 id="fix-1-guard-bashrc">Fix 1: guard <code>~/.bashrc</code></h2>
+<p>Bash reads <code>~/.bashrc</code> for non-interactive SSH commands too. Add this as the first line of the remote <code>~/.bashrc</code>:</p>
+<pre><code class="language-bash">[[ $- != *i* ]] &amp;&amp; return
+</code></pre>
+<p>or the POSIX form:</p>
+<pre><code class="language-bash">case $- in *i*) ;; *) return ;; esac
+</code></pre>
+<p>Move any <code>echo</code>, <code>fortune</code>, <code>neofetch</code>, <code>cat motd</code>, <code>nvm</code> messages or similar below that line.</p>
+<h2 id="fix-2-guard-other-startup-files">Fix 2: guard other startup files</h2>
+<p>Check every file the remote shell may read:</p>
+<pre><code class="language-bash">grep -nE 'echo|printf|cat |fortune|neofetch' ~/.bashrc ~/.bash_profile ~/.profile ~/.zshrc ~/.zshenv /etc/bash.bashrc /etc/profile 2&gt;/dev/null
+</code></pre>
+<p>For zsh, <code>~/.zshenv</code> is read by every zsh, including non-interactive ones, so never print from it. Wrap output in:</p>
+<pre><code class="language-bash">if [[ -o interactive ]]; then echo &quot;Welcome&quot;; fi    # zsh
+if [ -t 1 ]; then echo &quot;Welcome&quot;; fi                # any shell: only if stdout is a terminal
+</code></pre>
+<h2 id="fix-3-a-command-in-the-startup-file-writes-to-stdout">Fix 3: a command in the startup file writes to stdout</h2>
+<p>Tools started in <code>.bashrc</code> (conda init, <code>ssh-agent</code> without redirection, a <code>cd</code> into a missing directory) can print messages. Redirect them:</p>
+<pre><code class="language-bash">eval &quot;$(ssh-agent -s)&quot; &gt; /dev/null
+</code></pre>
+<h2 id="workaround-legacy-scp">Workaround: legacy scp</h2>
+<p>Until the startup files are fixed, <code>scp -O</code> uses the old SCP protocol, which tolerates some output (it can still fail). <code>rsync</code> is affected by the same problem, so fix the shell output rather than relying on workarounds.</p>
+<h2 id="server-side-sftp-subsystem">Server side: SFTP subsystem</h2>
+<p>If the account has no shell output at all and still fails, check the server's <code>/etc/ssh/sshd_config</code>. <code>Subsystem sftp internal-sftp</code> does not start the user's shell, so startup files cannot interfere:</p>
+<pre><code>Subsystem sftp internal-sftp
+</code></pre>
+<p>Restart sshd after changing it (<code>sudo systemctl restart ssh</code> or <code>sshd</code> depending on the distro), keeping your current session open in case of mistakes.</p>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-connection-closed-by-remote-host/">Connection closed by remote host</a></li><li><a href="/ssh/ssh-pseudo-terminal-will-not-be-allocated-because-stdin-is-not-a-terminal/">Pseudo-terminal will not be allocated because stdin is not a terminal.</a></li><li><a href="/ssh/ssh-subsystem-request-failed-on-channel-0/">subsystem request failed on channel 0</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-authentication-refused-bad-ownership-or-modes/">Authentication refused: bad ownership or modes for directory /home/user/.ssh</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mkdir: cannot create directory: Permission denied (Linux) — how to fix</title>
+<meta name="description" content="Your user has no write permission on the parent directory. Find out which directory blocks you with `namei -l`, then create it with sudo and hand it over with chown, or pick a location you own.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-mkdir-cannot-create-directory-permission-denied/">
+<meta property="og:title" content="mkdir: cannot create directory: Permission denied (Linux) — how to fix"><meta property="og:description" content="Your user has no write permission on the parent directory. Find out which directory blocks you with `namei -l`, then create it with sudo and hand it over with chown, or pick a location you own.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-mkdir-cannot-create-directory-permission-denied/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "mkdir: cannot create directory: Permission denied (Linux) \u2014 how to fix", "description": "Your user has no write permission on the parent directory. Find out which directory blocks you with `namei -l`, then create it with sudo and hand it over with chown, or pick a location you own.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/linux/linux-mkdir-cannot-create-directory-permission-denied/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "mkdir: cannot create directory: Permission denied", "item": "https://errorfix-hollis.github.io/linux/linux-mkdir-cannot-create-directory-permission-denied/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>mkdir: cannot create directory: Permission denied (Linux) — how to fix</h1>
+<pre class="err"><code>mkdir: cannot create directory ‘/opt/myapp’: Permission denied
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the parent: <code>ls -ld /opt</code> or <code>namei -l /opt/myapp</code>. For system paths use <code>sudo mkdir -p /opt/myapp &amp;&amp; sudo chown "$USER": /opt/myapp</code>. In your own tree, fix ownership left by earlier sudo commands with <code>sudo chown -R "$USER": &lt;dir&gt;</code>. In containers, match the UID of the mounted volume.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Creating a directory means adding an entry to its <strong>parent</strong> directory, so you need write (<code>w</code>) and execute (<code>x</code>) permission on the parent, not on the new directory. The error comes from <code>mkdir</code>, but the same cause is behind <code>EACCES</code> from scripts, <code>npm</code>, <code>pip</code> and build tools that create folders.</p>
+<p>Find the blocking directory:</p>
+<pre><code class="language-bash">ls -ld /opt
+namei -l /opt/myapp/data     # shows owner and mode of every path component
+id                           # your user and groups
+</code></pre>
+<p>Use the <a href="/tools/chmod-calculator/">chmod calculator</a> if the mode bits are unclear.</p>
+<h2 id="cause-1-the-parent-is-a-system-directory">Cause 1: the parent is a system directory</h2>
+<p><code>/opt</code>, <code>/usr/local</code>, <code>/var</code>, <code>/srv</code> and <code>/etc</code> are owned by root. Create the directory with sudo, then give it to the user that will write in it:</p>
+<pre><code class="language-bash">sudo mkdir -p /opt/myapp
+sudo chown &quot;$USER&quot;: /opt/myapp
+</code></pre>
+<p>For a service account use that user instead, e.g. <code>sudo chown www-data: /var/www/site</code>.</p>
+<p>Don't make the parent world-writable (<code>chmod 777 /opt</code>) to work around this.</p>
+<h2 id="cause-2-ownership-was-changed-by-an-earlier-sudo">Cause 2: ownership was changed by an earlier sudo</h2>
+<p>Running a build or tool with sudo in your own project leaves root-owned folders behind (<code>node_modules</code>, <code>build</code>, <code>.cache</code>, <code>target</code>). Later commands as your user then fail inside them:</p>
+<pre><code class="language-bash">find . -maxdepth 2 ! -user &quot;$USER&quot; | head
+sudo chown -R &quot;$USER&quot;: .
+</code></pre>
+<p>Then stop running that tool with sudo.</p>
+<h2 id="cause-3-sudo-mkdir-with-a-redirect-or-a-wrong-path">Cause 3: <code>sudo mkdir</code> with a redirect or a wrong path</h2>
+<p><code>sudo</code> applies only to the command, not to a shell redirect or to <code>cd</code>. This fails even with sudo:</p>
+<pre><code class="language-bash">sudo echo x &gt; /opt/myapp/file     # redirect runs as you
+</code></pre>
+<p>Use <code>sudo mkdir -p</code> / <code>sudo tee</code> instead:</p>
+<pre><code class="language-bash">echo x | sudo tee /opt/myapp/file
+</code></pre>
+<p>Also check for typos: <code>mkdir /home/data</code> (a new folder at the top of /home) vs <code>mkdir ~/data</code>.</p>
+<h2 id="cause-4-docker-bind-mounts-and-volumes">Cause 4: Docker bind mounts and volumes</h2>
+<p>In a container, the process often runs as a non-root UID (e.g. 1000 or <code>node</code>), while a bind-mounted host directory is owned by another UID. Compare:</p>
+<pre><code class="language-bash">ls -ln /host/path
+docker exec &lt;container&gt; id
+</code></pre>
+<p>Fix by giving the host directory to the container's UID (<code>sudo chown -R 1000:1000 /host/path</code>), by running the container with your UID (<code>docker run --user "$(id -u):$(id -g)" ...</code>), or by creating and chowning the directory in the Dockerfile before switching <code>USER</code>:</p>
+<pre><code class="language-dockerfile">RUN mkdir -p /app/data &amp;&amp; chown -R node:node /app/data
+USER node
+</code></pre>
+<h2 id="cause-5-nfs-root_squash">Cause 5: NFS root_squash</h2>
+<p>On NFS shares exported with <code>root_squash</code> (the default), root on the client is mapped to <code>nobody</code>, so even <code>sudo mkdir</code> gets Permission denied. Create the directory as a user who has write access on the server, or change the export on the NFS server.</p>
+<h2 id="cause-6-selinux-or-apparmor">Cause 6: SELinux or AppArmor</h2>
+<p>If permissions look fine but a service still can't create directories, check for denials:</p>
+<pre><code class="language-bash">sudo ausearch -m avc -ts recent       # SELinux
+sudo dmesg | grep -i apparmor         # AppArmor
+</code></pre>
+<p>On SELinux systems, label the directory for the service (e.g. with <code>semanage fcontext</code> and <code>restorecon</code>) instead of disabling SELinux.</p>
+<h2 id="different-error">Different error?</h2>
+<p><code>Read-only file system</code> and <code>No space left on device</code> are separate problems with their own fixes; <code>File exists</code> means the path is already there (use <code>mkdir -p</code> to ignore that).</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-chmod-changing-permissions-operation-not-permitted/">chmod: changing permissions of &#x27;...&#x27;: Operation not permitted</a></li><li><a href="/linux/linux-permission-denied-running-script/">bash: ./script.sh: Permission denied</a></li><li><a href="/linux/linux-read-only-file-system/">Read-only file system</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

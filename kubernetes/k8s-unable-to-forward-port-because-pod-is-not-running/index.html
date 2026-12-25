@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: unable to forward port because pod is not running. Current status=Pending (Kubernetes) — how to fix</title>
+<meta name="description" content="kubectl port-forward only works with a pod in phase Running. The pod you targeted is still Pending (not scheduled or still pulling its image), has finished (Succeeded), or crashed (Failed).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-forward-port-because-pod-is-not-running/">
+<meta property="og:title" content="error: unable to forward port because pod is not running. Current status=Pending (Kubernetes) — how to fix"><meta property="og:description" content="kubectl port-forward only works with a pod in phase Running. The pod you targeted is still Pending (not scheduled or still pulling its image), has finished (Succeeded), or crashed (Failed).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-forward-port-because-pod-is-not-running/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: unable to forward port because pod is not running. Current status=Pending (Kubernetes) \u2014 how to fix", "description": "kubectl port-forward only works with a pod in phase Running. The pod you targeted is still Pending (not scheduled or still pulling its image), has finished (Succeeded), or crashed (Failed).", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-forward-port-because-pod-is-not-running/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: unable to forward port because pod is not running. Current status=Pending", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-forward-port-because-pod-is-not-running/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: unable to forward port because pod is not running. Current status=Pending (Kubernetes) — how to fix</h1>
+<pre class="err"><code>error: unable to forward port because pod is not running. Current status=Pending
+error: unable to forward port because pod is not running. Current status=Failed
+error: unable to forward port because pod is not running. Current status=Succeeded
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the pod: <code>kubectl get pod &lt;name&gt; -o wide</code> and <code>kubectl describe pod &lt;name&gt;</code> (read Events). Fix the scheduling/image problem, or forward to the workload instead of a fixed pod name so kubectl picks a running pod: <code>kubectl port-forward deploy/myapp 8080:80</code> or <code>kubectl port-forward svc/myapp 8080:80</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>kubectl port-forward</code> tunnels a local port to a port inside one specific pod. Before connecting it checks the pod's <strong>phase</strong>, and refuses unless it is <code>Running</code>. The <code>Current status=</code> value is that phase:</p>
+<ul>
+<li><strong>Pending</strong>: the pod exists but its containers haven't started: not scheduled yet, waiting for a volume, or pulling the image.</li>
+<li><strong>Succeeded</strong>: all containers exited with code 0 (a Job, or a pod whose main process ended).</li>
+<li><strong>Failed</strong>: containers exited with an error and won't be restarted.</li>
+</ul>
+<h2 id="step-1-look-at-the-pod">Step 1: look at the pod</h2>
+<pre><code class="language-bash">kubectl get pod &lt;pod&gt; -n &lt;namespace&gt; -o wide
+kubectl describe pod &lt;pod&gt; -n &lt;namespace&gt;     # read the Events at the bottom
+kubectl logs &lt;pod&gt; -n &lt;namespace&gt; --all-containers
+</code></pre>
+<h2 id="cause-1-pending-the-pod-hasnt-been-scheduled">Cause 1: Pending, the pod hasn't been scheduled</h2>
+<p>Events like <code>0/3 nodes are available: insufficient cpu</code>, <code>untolerated taint</code> or <code>pod has unbound immediate PersistentVolumeClaims</code> mean the scheduler has no node for it. Fix the resources, tolerations or PVC, and the pod becomes Running.</p>
+<h2 id="cause-2-pending-still-starting">Cause 2: Pending, still starting</h2>
+<p>Right after <code>kubectl apply</code> or a rollout the pod is Pending while the image is pulled. Wait for it, then forward:</p>
+<pre><code class="language-bash">kubectl wait --for=condition=Ready pod/&lt;pod&gt; -n &lt;namespace&gt; --timeout=120s
+kubectl port-forward pod/&lt;pod&gt; 8080:80 -n &lt;namespace&gt;
+</code></pre>
+<p>If it stays in <code>ContainerCreating</code> or <code>ErrImagePull</code>/<code>ImagePullBackOff</code>, <code>describe</code> shows the reason (wrong image tag, missing pull secret, ConfigMap/Secret not found).</p>
+<h2 id="cause-3-youre-using-an-old-pod-name">Cause 3: you're using an old pod name</h2>
+<p>Deployments replace pods on every rollout. A pod name you copied earlier may now belong to a pod that is terminating or gone, or to a failed one left from a previous ReplicaSet.</p>
+<h3 id="fix-forward-to-the-deployment-or-service">Fix: forward to the Deployment or Service</h3>
+<pre><code class="language-bash">kubectl port-forward deploy/myapp 8080:80 -n &lt;namespace&gt;
+kubectl port-forward svc/myapp 8080:80 -n &lt;namespace&gt;
+</code></pre>
+<p>kubectl resolves these to one running pod at start-up. Note it still pins that single pod: if the pod is restarted the forward breaks and you need to run the command again.</p>
+<h2 id="cause-4-succeeded-or-failed">Cause 4: Succeeded or Failed</h2>
+<p>A pod in <code>Succeeded</code> has nothing left to connect to: its process exited. Typical reasons:</p>
+<ul>
+<li>It's a <strong>Job / CronJob</strong> pod. Those are meant to finish; port-forward isn't useful there.</li>
+<li>The container's command runs and exits (e.g. <code>command: ["echo", "hi"]</code>, or a server that daemonises and returns). The main process must stay in the foreground.</li>
+</ul>
+<p>For <code>Failed</code>, check why the container died:</p>
+<pre><code class="language-bash">kubectl logs &lt;pod&gt; -n &lt;namespace&gt; --previous
+kubectl get pod &lt;pod&gt; -n &lt;namespace&gt; -o jsonpath='{.status.containerStatuses[*].state}'
+</code></pre>
+<p>A pod with <code>restartPolicy: Never</code> stays Failed; under a Deployment it would be restarted (and you'd usually see <code>CrashLoopBackOff</code>).</p>
+<h2 id="cause-5-wrong-namespace-or-context">Cause 5: wrong namespace or context</h2>
+<p>If a pod with the same name exists in a different namespace or cluster, you may be looking at one and forwarding to another. Be explicit:</p>
+<pre><code class="language-bash">kubectl config current-context
+kubectl get pods -A | grep myapp
+kubectl port-forward -n staging deploy/myapp 8080:80
+</code></pre>
+<p>Once the pod shows <code>Running</code> and <code>READY 1/1</code>, port-forward connects and prints <code>Forwarding from 127.0.0.1:8080 -&gt; 80</code>.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li><li><a href="/kubernetes/k8s-crashloopbackoff/">CrashLoopBackOff</a></li><li><a href="/kubernetes/k8s-imagepullbackoff/">ImagePullBackOff / ErrImagePull</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

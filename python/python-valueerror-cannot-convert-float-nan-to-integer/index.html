@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ValueError: cannot convert float NaN to integer (Python) — how to fix</title>
+<meta name="description" content="`int()` (or a cast to an integer dtype) got a NaN value. NaN is a float that has no integer equivalent; it usually comes from missing values in pandas/NumPy data or from a calculation like 0/0.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-valueerror-cannot-convert-float-nan-to-integer/">
+<meta property="og:title" content="ValueError: cannot convert float NaN to integer (Python) — how to fix"><meta property="og:description" content="`int()` (or a cast to an integer dtype) got a NaN value. NaN is a float that has no integer equivalent; it usually comes from missing values in pandas/NumPy data or from a calculation like 0/0.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-valueerror-cannot-convert-float-nan-to-integer/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ValueError: cannot convert float NaN to integer (Python) \u2014 how to fix", "description": "`int()` (or a cast to an integer dtype) got a NaN value. NaN is a float that has no integer equivalent; it usually comes from missing values in pandas/NumPy data or from a calculation like 0/0.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/python/python-valueerror-cannot-convert-float-nan-to-integer/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ValueError: cannot convert float NaN to integer", "item": "https://errorfix-hollis.github.io/python/python-valueerror-cannot-convert-float-nan-to-integer/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ValueError: cannot convert float NaN to integer (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;main.py&quot;, line 7, in &lt;module&gt;
+    age = int(row[&quot;age&quot;])
+ValueError: cannot convert float NaN to integer
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Handle missing values before converting: <code>df["age"] = df["age"].fillna(0).astype(int)</code>, drop them with <code>df.dropna(subset=["age"])</code>, or use pandas' nullable integer type: <code>df["age"].astype("Int64")</code>. For single values, check <code>math.isnan(x)</code> first.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>NaN ("not a number") is a special float value. Python can't convert it to an integer, so <code>int(float("nan"))</code> raises this error. The same happens with <code>round(nan)</code> and <code>math.floor(nan)</code>. Infinity gives a different error: <code>OverflowError: cannot convert float infinity to integer</code>.</p>
+<p>In pandas, <code>df["col"].astype(int)</code> on a column with missing values raises a similar error (<code>IntCastingNaNError: Cannot convert non-finite values (NA or inf) to integer</code> in recent versions).</p>
+<h2 id="cause-1-missing-values-in-a-pandas-column">Cause 1: missing values in a pandas column</h2>
+<p>pandas stores missing numbers as NaN, which also turns integer columns into <code>float64</code>:</p>
+<pre><code class="language-python">import pandas as pd
+df = pd.DataFrame({&quot;age&quot;: [31, None, 45]})
+df[&quot;age&quot;].dtype          # float64
+df[&quot;age&quot;].astype(int)    # error
+</code></pre>
+<p>Find them:</p>
+<pre><code class="language-python">df[&quot;age&quot;].isna().sum()
+df[df[&quot;age&quot;].isna()]
+</code></pre>
+<p><strong>Fix A: fill them</strong></p>
+<pre><code class="language-python">df[&quot;age&quot;] = df[&quot;age&quot;].fillna(0).astype(int)
+</code></pre>
+<p><strong>Fix B: drop the rows</strong></p>
+<pre><code class="language-python">df = df.dropna(subset=[&quot;age&quot;])
+df[&quot;age&quot;] = df[&quot;age&quot;].astype(int)
+</code></pre>
+<p><strong>Fix C: keep them as missing with a nullable integer dtype</strong> (capital I):</p>
+<pre><code class="language-python">df[&quot;age&quot;] = df[&quot;age&quot;].astype(&quot;Int64&quot;)   # 31, &lt;NA&gt;, 45
+</code></pre>
+<p>When reading CSVs, you can request it directly: <code>pd.read_csv("people.csv", dtype={"age": "Int64"})</code>.</p>
+<h2 id="cause-2-converting-single-values-in-a-loop">Cause 2: converting single values in a loop</h2>
+<pre><code class="language-python">for _, row in df.iterrows():
+    age = int(row[&quot;age&quot;])   # NaN row -&gt; ValueError
+</code></pre>
+<p><strong>Fix:</strong> check first:</p>
+<pre><code class="language-python">import math
+
+value = row[&quot;age&quot;]
+age = int(value) if not pd.isna(value) else None
+# plain floats: math.isnan(value)
+</code></pre>
+<p><code>pd.isna</code> also handles <code>None</code> and <code>pd.NA</code>; <code>math.isnan</code> only accepts numbers.</p>
+<h2 id="cause-3-nan-produced-by-a-calculation">Cause 3: NaN produced by a calculation</h2>
+<p><code>0/0</code> with NumPy, the mean of an empty array, <code>np.log(-1)</code> or <code>np.sqrt(-1)</code> produce NaN (with a <code>RuntimeWarning</code>), which then fails at <code>int()</code>:</p>
+<pre><code class="language-python">import numpy as np
+avg = np.mean([])     # nan, RuntimeWarning: Mean of empty slice
+int(avg)              # ValueError
+</code></pre>
+<p><strong>Fix:</strong> guard the input (<code>if len(values):</code>) or check the result with <code>np.isnan</code> before converting.</p>
+<h2 id="cause-4-numpy-integer-arrays">Cause 4: NumPy integer arrays</h2>
+<p><code>np.array([1.0, np.nan]).astype(int)</code> doesn't raise; it silently produces a large meaningless integer for the NaN element (and may emit a <code>RuntimeWarning</code>). Indexing with such values then fails later in confusing ways. Replace NaNs first:</p>
+<pre><code class="language-python">arr = np.nan_to_num(arr, nan=0).astype(int)
+</code></pre>
+<h2 id="cause-5-plotting-and-image-sizes">Cause 5: plotting and image sizes</h2>
+<p>Errors from Matplotlib, PIL or OpenCV with this message usually mean a computed size or coordinate is NaN, for example a scale factor from an empty dataset. Print the values passed in and trace back where the NaN came from.</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-overflowerror-python-int-too-large-to-convert-to-c-long/">OverflowError: Python int too large to convert to C long</a></li><li><a href="/python/python-valueerror-could-not-convert-string-to-float/">ValueError: could not convert string to float</a></li><li><a href="/python/python-valueerror-input-contains-nan/">ValueError: Input contains NaN, infinity or a value too large for dtype(&#x27;float64&#x27;).</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

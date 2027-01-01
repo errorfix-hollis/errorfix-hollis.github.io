@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: unable to unlink old &#x27;file&#x27;: Permission denied (Git) — how to fix</title>
+<meta name="description" content="Git tried to delete or replace a file while checking out, pulling or switching branches, and the OS refused: wrong ownership (often files created with sudo or by Docker), a read-only directory, or on Windows a file locked by another program. Here&#x27;s how to fix each.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-error-unable-to-unlink-old-permission-denied/">
+<meta property="og:title" content="error: unable to unlink old &#x27;file&#x27;: Permission denied (Git) — how to fix"><meta property="og:description" content="Git tried to delete or replace a file while checking out, pulling or switching branches, and the OS refused: wrong ownership (often files created with sudo or by Docker), a read-only directory, or on Windows a file locked by another program. Here&#x27;s how to fix each.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-error-unable-to-unlink-old-permission-denied/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: unable to unlink old 'file': Permission denied (Git) \u2014 how to fix", "description": "Git tried to delete or replace a file while checking out, pulling or switching branches, and the OS refused: wrong ownership (often files created with sudo or by Docker), a read-only directory, or on Windows a file locked by another program. Here's how to fix each.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/git/git-error-unable-to-unlink-old-permission-denied/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "error: unable to unlink old 'file': Permission denied", "item": "https://errorfix-hollis.github.io/git/git-error-unable-to-unlink-old-permission-denied/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>error: unable to unlink old &#x27;file&#x27;: Permission denied (Git) — how to fix</h1>
+<pre class="err"><code>error: unable to unlink old &#x27;public/index.html&#x27;: Permission denied
+error: unable to unlink old &#x27;node_modules/.bin/vite&#x27;: Invalid argument
+fatal: cannot create directory at &#x27;src/assets&#x27;: Permission denied
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check who owns the files: <code>ls -la path/</code> and <code>find . -not -user "$USER" | head</code>. Fix ownership with <code>sudo chown -R "$USER": .</code> (also run git without sudo afterwards). Make directories writable: <code>chmod -R u+w .</code>. On Windows, close editors, dev servers and antivirus scans that lock the file, then <code>git checkout -- .</code> or rerun the command.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>To update a file during <code>checkout</code>, <code>pull</code>, <code>merge</code>, <code>reset</code> or <code>switch</code>, Git deletes ("unlinks") the old file and writes the new one. On Linux and macOS, deleting a file requires <em>write permission on the directory</em> that contains it, not on the file itself. If the delete fails, Git prints this error for each file and the working tree can be left half-updated.</p>
+<p><code>git status</code> afterwards shows what's inconsistent. Once the permission problem is fixed, <code>git checkout -- .</code> (or rerunning the original command) finishes the job. Careful: <code>git checkout -- .</code> also discards your own uncommitted changes to tracked files; commit or stash them first.</p>
+<h2 id="cause-1-files-or-folders-owned-by-root-sudo-docker">Cause 1: files or folders owned by root (sudo, Docker)</h2>
+<p>The usual case: someone ran <code>sudo git pull</code>, <code>sudo npm install</code>, or a Docker container with a bind mount wrote files as root. Find them:</p>
+<pre><code class="language-bash">find . -not -user &quot;$USER&quot; -not -path './.git/*' | head
+ls -la public/
+</code></pre>
+<p>Take ownership back and stop using sudo for that repo:</p>
+<pre><code class="language-bash">sudo chown -R &quot;$USER&quot;: .
+</code></pre>
+<p>(<code>"$USER":</code> means "this user and their login group"; it works on Linux and macOS.) If <code>.git</code> itself has root-owned objects you'll also see <a href="/git/git-insufficient-permission-for-adding-an-object-to-repository-database/">insufficient permission for adding an object</a>; the same <code>chown</code> fixes it.</p>
+<p>For Docker, run the container as your user so new files aren't root-owned: <code>docker run --user "$(id -u):$(id -g)" -v "$PWD:/app" ...</code>.</p>
+<h2 id="cause-2-directory-without-write-permission">Cause 2: directory without write permission</h2>
+<pre><code class="language-bash">ls -ld public/
+# dr-xr-xr-x  ...  public      &lt;- no 'w' for the owner
+chmod -R u+w .
+</code></pre>
+<p>The <a href="/tools/chmod-calculator/">chmod calculator</a> helps if you need specific modes. Shared repos used by several users need a common group and group-write permissions: <code>git config core.sharedRepository group</code>, plus <code>chgrp -R</code> and <code>chmod -R g+w</code> on the tree.</p>
+<h2 id="cause-3-file-locked-on-windows">Cause 3: file locked on Windows</h2>
+<p>Windows won't delete a file that another process holds open. Messages are often <code>Permission denied</code> or <code>Invalid argument</code>, and Git may ask <code>Unlink of file '...' failed. Should I try again? (y/n)</code>. Typical lockers:</p>
+<ul>
+<li>a running dev server, <code>node</code>/<code>python</code> process, or test watcher</li>
+<li>your IDE or an open file in an editor or viewer</li>
+<li>antivirus, Windows Search indexing, OneDrive/Dropbox sync</li>
+<li>a terminal whose current directory is inside the folder being removed</li>
+</ul>
+<p>Close them (Task Manager or Resource Monitor → CPU → "Associated Handles" lets you search for the file name), then answer <code>y</code> or rerun the command. Keeping repos out of synced folders like OneDrive avoids repeat problems.</p>
+<h2 id="cause-4-read-only-or-immutable-files">Cause 4: read-only or immutable files</h2>
+<p>On Windows, the read-only attribute: <code>attrib -r /s /d *</code> in the repo. On Linux, check for the immutable flag with <code>lsattr file</code> (an <code>i</code> in the output); remove it with <code>sudo chattr -i file</code>. On macOS, <code>ls -lO</code> shows <code>uchg</code>; clear it with <code>chflags nouchg file</code>.</p>
+<h2 id="cause-5-filesystem-mounted-read-only-or-a-network-drive">Cause 5: filesystem mounted read-only or a network drive</h2>
+<p>If even <code>touch test</code> fails in the repo, the filesystem is read-only (see <a href="/linux/linux-read-only-file-system/">Read-only file system</a>) or a network/WSL-mounted drive doesn't allow the operation. Clone into a local directory instead.</p>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-dubious-ownership/">fatal: detected dubious ownership in repository</a></li><li><a href="/git/git-index-lock-file-exists/">fatal: Unable to create &#x27;.git/index.lock&#x27;: File exists.</a></li><li><a href="/git/git-insufficient-permission-for-adding-an-object-to-repository-database/">error: insufficient permission for adding an object to repository database .git/objects</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

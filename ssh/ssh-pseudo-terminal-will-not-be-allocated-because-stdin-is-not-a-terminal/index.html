@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pseudo-terminal will not be allocated because stdin is not a terminal. (SSH) — how to fix</title>
+<meta name="description" content="ssh wanted a terminal (because of `-t`, or for an interactive login shell) but its own input is a pipe, file or heredoc, not a keyboard. It&#x27;s a warning: ssh continues without a TTY.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-pseudo-terminal-will-not-be-allocated-because-stdin-is-not-a-terminal/">
+<meta property="og:title" content="Pseudo-terminal will not be allocated because stdin is not a terminal. (SSH) — how to fix"><meta property="og:description" content="ssh wanted a terminal (because of `-t`, or for an interactive login shell) but its own input is a pipe, file or heredoc, not a keyboard. It&#x27;s a warning: ssh continues without a TTY.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-pseudo-terminal-will-not-be-allocated-because-stdin-is-not-a-terminal/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Pseudo-terminal will not be allocated because stdin is not a terminal. (SSH) \u2014 how to fix", "description": "ssh wanted a terminal (because of `-t`, or for an interactive login shell) but its own input is a pipe, file or heredoc, not a keyboard. It's a warning: ssh continues without a TTY.", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/ssh/ssh-pseudo-terminal-will-not-be-allocated-because-stdin-is-not-a-terminal/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "Pseudo-terminal will not be allocated because stdin is not a terminal.", "item": "https://errorfix-hollis.github.io/ssh/ssh-pseudo-terminal-will-not-be-allocated-because-stdin-is-not-a-terminal/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>Pseudo-terminal will not be allocated because stdin is not a terminal. (SSH) — how to fix</h1>
+<pre class="err"><code>Pseudo-terminal will not be allocated because stdin is not a terminal.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> If you feed commands through a heredoc or pipe, you don't need a TTY: use <code>ssh -T host &lt;&lt;'EOF' ... EOF</code> to silence it, or pass the command as an argument (<code>ssh host 'cmd1 &amp;&amp; cmd2'</code>). If the remote program really needs a terminal (sudo prompt, top, interactive shell), force one with <code>ssh -tt</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A pseudo-terminal (PTY) is what makes the remote side behave like an interactive terminal: line editing, colors, password prompts, Ctrl+C. When ssh's <strong>stdin</strong> is not a terminal (a heredoc, a pipe, <code>&lt; file</code>, or a CI job with no TTY) and ssh would otherwise request a PTY, it prints this message and runs without one.</p>
+<p>Typical trigger:</p>
+<pre><code class="language-bash">ssh user@server &lt;&lt;EOF
+cd /app
+git pull
+EOF
+</code></pre>
+<p>With no command argument, ssh starts a login shell, which normally gets a PTY. Because stdin is the heredoc, it can't, so you see the warning. The commands still run.</p>
+<h2 id="fix-1-dont-request-a-tty-heredocs-scripts">Fix 1: don't request a TTY (heredocs, scripts)</h2>
+<p>If the remote commands are non-interactive, tell ssh explicitly that you don't want a PTY:</p>
+<pre><code class="language-bash">ssh -T user@server &lt;&lt;'EOF'
+cd /app
+git pull
+./restart.sh
+EOF
+</code></pre>
+<p>Quoting the delimiter (<code>&lt;&lt;'EOF'</code>) stops your <em>local</em> shell from expanding <code>$VARS</code> and <code>$(...)</code> inside the block, which is usually what you want for remote commands.</p>
+<p>Another clean option is to run a remote shell that reads a local script:</p>
+<pre><code class="language-bash">ssh user@server 'bash -s' &lt; deploy.sh
+</code></pre>
+<h2 id="fix-2-pass-the-command-as-an-argument">Fix 2: pass the command as an argument</h2>
+<p>With a command argument, ssh doesn't allocate a PTY by default, so there's no warning:</p>
+<pre><code class="language-bash">ssh user@server 'cd /app &amp;&amp; git pull &amp;&amp; ./restart.sh'
+</code></pre>
+<h2 id="fix-3-force-a-tty-when-the-remote-side-needs-one">Fix 3: force a TTY when the remote side needs one</h2>
+<p>Some programs won't work without a terminal: <code>sudo</code> asking for a password, <code>top</code>, <code>vim</code>, interactive installers. A single <code>-t</code> isn't enough when ssh's stdin isn't a terminal; use <code>-tt</code> to force it:</p>
+<pre><code class="language-bash">ssh -tt user@server 'sudo systemctl restart nginx'
+</code></pre>
+<p>With a forced PTY, a script that waits for input will hang in CI. For automation, prefer allowing passwordless sudo for the specific command over forcing a terminal.</p>
+<h2 id="fix-4-requesttty-in-ssh-config">Fix 4: <code>RequestTTY</code> in ssh config</h2>
+<p>If a host entry in <code>~/.ssh/config</code> contains <code>RequestTTY yes</code> or <code>RequestTTY force</code>, connections ask for a TTY. For scripts, override it:</p>
+<pre><code class="language-bash">ssh -o RequestTTY=no user@server 'cmd'
+</code></pre>
+<h2 id="related-messages">Related messages</h2>
+<ul>
+<li><code>sudo: a terminal is required to read the password</code> is the remote side complaining because no PTY was allocated. See <a href="/linux/linux-sudo-a-terminal-is-required-to-read-the-password/">that page</a>.</li>
+<li><code>the input device is not a TTY</code> is Docker's version of the same situation; see <a href="/docker/docker-the-input-device-is-not-a-tty/">the input device is not a TTY</a>.</li>
+</ul>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-the-input-device-is-not-a-tty/">the input device is not a TTY</a></li><li><a href="/linux/linux-sudo-a-terminal-is-required-to-read-the-password/">sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper</a></li><li><a href="/ssh/ssh-connection-closed-by-remote-host/">Connection closed by remote host</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-authentication-refused-bad-ownership-or-modes/">Authentication refused: bad ownership or modes for directory /home/user/.ssh</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

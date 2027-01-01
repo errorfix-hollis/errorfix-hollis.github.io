@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FOREIGN KEY constraint failed — how to fix</title>
+<meta name="description" content="SQLite refused a change that would leave a row pointing to a parent that doesn&#x27;t exist. Insert the parent first, delete the children first, or use ON DELETE CASCADE.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-sqlite-foreign-key-constraint-failed/">
+<meta property="og:title" content="FOREIGN KEY constraint failed — how to fix"><meta property="og:description" content="SQLite refused a change that would leave a row pointing to a parent that doesn&#x27;t exist. Insert the parent first, delete the children first, or use ON DELETE CASCADE.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-sqlite-foreign-key-constraint-failed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "FOREIGN KEY constraint failed \u2014 how to fix", "description": "SQLite refused a change that would leave a row pointing to a parent that doesn't exist. Insert the parent first, delete the children first, or use ON DELETE CASCADE.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/database/db-sqlite-foreign-key-constraint-failed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "FOREIGN KEY constraint failed", "item": "https://errorfix-hollis.github.io/database/db-sqlite-foreign-key-constraint-failed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>FOREIGN KEY constraint failed — how to fix</h1>
+<pre class="err"><code>sqlite3.IntegrityError: FOREIGN KEY constraint failed
+SQLITE_CONSTRAINT_FOREIGNKEY: FOREIGN KEY constraint failed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On INSERT or UPDATE, the parent row doesn't exist: create it first. On DELETE, other rows still reference it: delete those first or define the key with <code>ON DELETE CASCADE</code>. SQLite doesn't name the constraint, so use <code>PRAGMA foreign_key_list(tablename);</code> to see what a table references.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A foreign key says "this value must exist in that other table". Your statement would break that rule. SQLite doesn't say which key or row is involved, so start by listing the keys of the table:</p>
+<pre><code class="language-sql">PRAGMA foreign_key_list(orders);
+</code></pre>
+<p>Each row shows the parent table, the child column (<code>from</code>), the parent column (<code>to</code>) and the <code>on_delete</code> action.</p>
+<p>The examples use:</p>
+<pre><code class="language-sql">CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);
+CREATE TABLE orders (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id)
+);
+</code></pre>
+<h2 id="cause-1-the-parent-row-doesnt-exist">Cause 1: the parent row doesn't exist</h2>
+<pre><code class="language-sql">INSERT INTO orders (user_id) VALUES (99);   -- fails if there is no user 99
+SELECT id FROM users WHERE id = 99;         -- check
+</code></pre>
+<p>Insert the user first, then the order. In import scripts, load parent tables before child tables. If the relation is optional, insert <code>NULL</code>, which is always accepted unless the column is <code>NOT NULL</code>. A placeholder such as <code>0</code> or an empty string isn't.</p>
+<p>With text keys, the values must match exactly. By default <code>'bob'</code> doesn't match <code>'Bob'</code>, and a trailing space counts as well.</p>
+<h2 id="cause-2-deleting-a-row-that-is-still-referenced">Cause 2: deleting a row that is still referenced</h2>
+<pre><code class="language-sql">DELETE FROM users WHERE id = 1;             -- fails if orders point to user 1
+
+DELETE FROM orders WHERE user_id = 1;       -- children first
+DELETE FROM users WHERE id = 1;
+</code></pre>
+<p>Changing the parent's id or dropping the parent table fails for the same reason.</p>
+<p>To delete children automatically, declare it in the table:</p>
+<pre><code class="language-sql">user_id INTEGER REFERENCES users(id) ON DELETE CASCADE
+</code></pre>
+<h2 id="cause-3-adding-cascade-to-an-existing-table">Cause 3: adding CASCADE to an existing table</h2>
+<p>SQLite can't alter an existing foreign key, so rebuild the table. Back up the database file first:</p>
+<pre><code class="language-sql">PRAGMA foreign_keys = OFF;
+BEGIN;
+CREATE TABLE orders_new (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE
+);
+INSERT INTO orders_new SELECT * FROM orders;
+DROP TABLE orders;
+ALTER TABLE orders_new RENAME TO orders;
+PRAGMA foreign_key_check;
+COMMIT;
+PRAGMA foreign_keys = ON;
+</code></pre>
+<p><code>foreign_key_check</code> should return no rows. Recreate any indexes and triggers the old table had, since they're dropped with it.</p>
+<h2 id="cause-4-it-fails-at-commit">Cause 4: it fails at COMMIT</h2>
+<p>With <code>PRAGMA defer_foreign_keys = ON</code> or a <code>DEFERRABLE INITIALLY DEFERRED</code> key, the check waits until commit. The bad row came from an earlier statement. The transaction stays open, so you can insert the missing parent and commit again, or roll back.</p>
+<h2 id="cause-5-it-works-in-one-program-but-fails-in-another">Cause 5: it works in one program but fails in another</h2>
+<p>Enforcement is off by default and is set per connection. One tool may have quietly inserted bad rows while your app, which turns it on, now fails. Check and enable it on every connection:</p>
+<pre><code class="language-python">import sqlite3
+conn = sqlite3.connect(&quot;app.db&quot;)
+conn.execute(&quot;PRAGMA foreign_keys = ON&quot;)
+</code></pre>
+<p>Do this right after connecting. Inside an open transaction the pragma does nothing and gives no error.</p>
+<p>Find rows that are already broken:</p>
+<pre><code class="language-sql">PRAGMA foreign_key_check;
+</code></pre>
+<p>It returns the child table, the rowid, the parent table and the key number.</p>
+<h2 id="watch-out-for-replace">Watch out for REPLACE</h2>
+<p><code>REPLACE INTO users ...</code> deletes the old row and inserts a new one. With <code>ON DELETE CASCADE</code>, that silently deletes the user's orders. Use an upsert instead:</p>
+<pre><code class="language-sql">INSERT INTO users (id, name) VALUES (1, 'Ann')
+ON CONFLICT(id) DO UPDATE SET name = excluded.name;
+</code></pre>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1452-cannot-add-or-update-a-child-row/">ERROR 1452 (23000): Cannot add or update a child row: a foreign key constraint fails</a></li><li><a href="/database/db-postgres-violates-foreign-key-constraint/">ERROR: insert or update on table violates foreign key constraint</a></li><li><a href="/database/db-sqlite-unique-constraint-failed/">UNIQUE constraint failed</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

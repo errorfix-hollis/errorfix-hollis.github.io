@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>could not select device driver &quot;&quot; with capabilities: [[gpu]] (Docker) — how to fix</title>
+<meta name="description" content="You asked Docker for a GPU (`--gpus all` or a Compose GPU reservation) but the Docker daemon has no NVIDIA runtime configured. The NVIDIA Container Toolkit is missing or Docker was not restarted after installing it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-could-not-select-device-driver-with-capabilities-gpu/">
+<meta property="og:title" content="could not select device driver &quot;&quot; with capabilities: [[gpu]] (Docker) — how to fix"><meta property="og:description" content="You asked Docker for a GPU (`--gpus all` or a Compose GPU reservation) but the Docker daemon has no NVIDIA runtime configured. The NVIDIA Container Toolkit is missing or Docker was not restarted after installing it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-could-not-select-device-driver-with-capabilities-gpu/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "could not select device driver \"\" with capabilities: [[gpu]] (Docker) \u2014 how to fix", "description": "You asked Docker for a GPU (`--gpus all` or a Compose GPU reservation) but the Docker daemon has no NVIDIA runtime configured. The NVIDIA Container Toolkit is missing or Docker was not restarted after installing it.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/docker/docker-could-not-select-device-driver-with-capabilities-gpu/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "could not select device driver \"\" with capabilities: [[gpu]]", "item": "https://errorfix-hollis.github.io/docker/docker-could-not-select-device-driver-with-capabilities-gpu/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>could not select device driver &quot;&quot; with capabilities: [[gpu]] (Docker) — how to fix</h1>
+<pre class="err"><code>docker: Error response from daemon: could not select device driver &quot;&quot; with capabilities: [[gpu]].
+Error response from daemon: could not select device driver &quot;nvidia&quot; with capabilities: [[gpu]]
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Install the NVIDIA driver on the host (check with <code>nvidia-smi</code>), install <code>nvidia-container-toolkit</code>, run <code>sudo nvidia-ctk runtime configure --runtime=docker</code>, then <code>sudo systemctl restart docker</code>. Test with <code>docker run --rm --gpus all ubuntu nvidia-smi</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>--gpus</code> makes Docker look for a device driver that can provide the <code>gpu</code> capability. That driver comes from the <strong>NVIDIA Container Toolkit</strong>. If it isn't installed, or the daemon was not restarted after installing it, no driver matches and Docker prints this error (the <code>""</code> means no specific driver was requested).</p>
+<p>Check the host first:</p>
+<pre><code class="language-bash">nvidia-smi                     # host driver works?
+dpkg -l | grep nvidia-container-toolkit
+docker info | grep -i runtimes # should list nvidia after setup
+</code></pre>
+<p>If <code>nvidia-smi</code> fails on the host, install the NVIDIA GPU driver first; the container toolkit uses the host driver.</p>
+<h2 id="fix-1-install-the-nvidia-container-toolkit-ubuntudebian">Fix 1: install the NVIDIA Container Toolkit (Ubuntu/Debian)</h2>
+<p>Add NVIDIA's repository and install the toolkit:</p>
+<pre><code class="language-bash">curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
+  | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+  | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+  | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+sudo apt-get update
+sudo apt-get install -y nvidia-container-toolkit
+</code></pre>
+<p>For RHEL/Fedora and other distros, follow NVIDIA's installation guide for the toolkit; the next steps are the same.</p>
+<h2 id="fix-2-configure-docker-and-restart-it">Fix 2: configure Docker and restart it</h2>
+<p>Installing the package is not enough; Docker must be told about the runtime:</p>
+<pre><code class="language-bash">sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+</code></pre>
+<p>This writes the <code>nvidia</code> runtime into <code>/etc/docker/daemon.json</code>. Then test:</p>
+<pre><code class="language-bash">docker run --rm --gpus all ubuntu nvidia-smi
+</code></pre>
+<p>The old <code>nvidia-docker2</code> package and <code>nvidia-docker</code> wrapper are deprecated; the toolkit replaces them.</p>
+<h2 id="fix-3-docker-compose-gpu-syntax">Fix 3: Docker Compose GPU syntax</h2>
+<p>In Compose, request the GPU under <code>deploy.resources.reservations.devices</code>:</p>
+<pre><code class="language-yaml">services:
+  app:
+    image: pytorch/pytorch
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+</code></pre>
+<p>This still needs the toolkit from Fix 1-2. You can convert a <code>docker run --gpus</code> command with the <a href="/tools/docker-run-to-compose/">docker run to Compose converter</a>.</p>
+<h2 id="cause-docker-desktop-on-linux-or-a-snap-install">Cause: Docker Desktop on Linux, or a Snap install</h2>
+<ul>
+<li><strong>Docker Desktop for Linux</strong> runs the engine inside a VM, which does not see your GPU. Use Docker Engine (docker-ce from Docker's apt repo) for GPU containers on Linux.</li>
+<li><strong>Docker installed via Snap</strong> uses its own daemon configuration, so <code>nvidia-ctk</code> edits the wrong file. The simplest fix is to remove the snap and install Docker Engine from Docker's repository.</li>
+</ul>
+<p>Check which daemon you are talking to with <code>docker context ls</code> and <code>snap list docker</code>.</p>
+<h2 id="cause-windows-wsl2">Cause: Windows / WSL2</h2>
+<p>With Docker Desktop on Windows, GPU support works through the WSL2 backend. Install the NVIDIA Windows driver (it provides GPU support inside WSL2; do not install a Linux NVIDIA driver inside the WSL distro), use the WSL2 engine in Docker Desktop settings, and update Docker Desktop and WSL (<code>wsl --update</code>).</p>
+<h2 id="cause-rootless-docker">Cause: rootless Docker</h2>
+<p>Rootless Docker reads its own config file. Configure that one:</p>
+<pre><code class="language-bash">nvidia-ctk runtime configure --runtime=docker --config=$HOME/.config/docker/daemon.json
+systemctl --user restart docker
+</code></pre>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-cuda-out-of-memory/">torch.cuda.OutOfMemoryError: CUDA out of memory</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

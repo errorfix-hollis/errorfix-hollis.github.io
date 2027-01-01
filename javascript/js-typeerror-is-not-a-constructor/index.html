@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: X is not a constructor (JavaScript) — how to fix</title>
+<meta name="description" content="You used `new` on something that isn&#x27;t a class or constructor function: usually a wrong import (default vs named, CommonJS vs ESM), an arrow function, or a value that is undefined at that moment. Here&#x27;s how to find which and fix it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-typeerror-is-not-a-constructor/">
+<meta property="og:title" content="TypeError: X is not a constructor (JavaScript) — how to fix"><meta property="og:description" content="You used `new` on something that isn&#x27;t a class or constructor function: usually a wrong import (default vs named, CommonJS vs ESM), an arrow function, or a value that is undefined at that moment. Here&#x27;s how to find which and fix it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-typeerror-is-not-a-constructor/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: X is not a constructor (JavaScript) \u2014 how to fix", "description": "You used `new` on something that isn't a class or constructor function: usually a wrong import (default vs named, CommonJS vs ESM), an arrow function, or a value that is undefined at that moment. Here's how to find which and fix it.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/javascript/js-typeerror-is-not-a-constructor/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: X is not a constructor", "item": "https://errorfix-hollis.github.io/javascript/js-typeerror-is-not-a-constructor/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TypeError: X is not a constructor (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught TypeError: Foo is not a constructor
+TypeError: _axios.default is not a constructor
+TypeError: OpenAI is not a constructor
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Log what you're calling <code>new</code> on: <code>console.log(typeof Foo, Foo)</code>. If it's an object with the class inside, fix the import: <code>import { Foo } from 'pkg'</code> vs <code>import Foo from 'pkg'</code>, or <code>const { Foo } = require('pkg')</code> vs <code>require('pkg').default</code>. Don't use <code>new</code> with arrow functions or plain object methods. If it's <code>undefined</code>, look for a circular import or a typo.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>new X()</code> only works if <code>X</code> is a class or a regular <code>function</code> (anything with an internal <code>[[Construct]]</code> method). The error means <code>X</code> at that moment is something else: an object, <code>undefined</code>, an arrow function, a string, a module namespace. The fix starts with seeing what <code>X</code> really is:</p>
+<pre><code class="language-js">console.log(typeof Foo, Foo);
+</code></pre>
+<h2 id="cause-1-default-vs-named-import-mismatch">Cause 1: default vs named import mismatch</h2>
+<p>The most common cause. If the library exports <code>export class Client {}</code> (named) and you write a default import, you get <code>undefined</code> or the module object:</p>
+<pre><code class="language-js">// Library: export class Client { ... }
+import Client from 'lib';        // wrong: no default export
+import { Client } from 'lib';    // right
+
+// Library: export default class Client { ... }
+import { Client } from 'lib';    // wrong
+import Client from 'lib';        // right
+</code></pre>
+<p>In CommonJS, the same mistake looks like:</p>
+<pre><code class="language-js">const Client = require('lib');          // you got { Client: [class] } or { default: [class] }
+const { Client } = require('lib');      // named export
+const Client = require('lib').default;  // ESM default export loaded from CJS
+</code></pre>
+<p>If <code>console.log</code> shows <code>{ default: [class X] }</code>, add <code>.default</code>. Messages like <code>_lib.default is not a constructor</code> come from Babel/TypeScript output and mean the default import resolved to nothing; switch to a named import, or enable <code>esModuleInterop</code> in <code>tsconfig.json</code> for CommonJS packages.</p>
+<p>Major-version upgrades often change this. For example, the OpenAI Node SDK v4 uses <code>import OpenAI from 'openai'; new OpenAI()</code>, while v3 used <code>new Configuration()</code> / <code>new OpenAIApi()</code>. Check the README for the version in your <code>package.json</code>.</p>
+<h2 id="cause-2-arrow-functions-and-methods-cant-be-constructors">Cause 2: arrow functions and methods can't be constructors</h2>
+<pre><code class="language-js">const Point = (x, y) =&gt; { this.x = x; this.y = y; };
+new Point(1, 2);   // TypeError: Point is not a constructor
+
+// Use a class (or a regular function)
+class Point {
+  constructor(x, y) { this.x = x; this.y = y; }
+}
+</code></pre>
+<p>Object shorthand methods (<code>{ make() {} }</code>), async functions and generator functions can't be used with <code>new</code> either.</p>
+<h2 id="cause-3-the-value-is-undefined-because-of-a-circular-import">Cause 3: the value is undefined because of a circular import</h2>
+<p>If <code>a.js</code> imports <code>b.js</code> and <code>b.js</code> imports <code>a.js</code>, one of them sees the other's exports before they're initialised. With CommonJS you get <code>undefined</code>; with ESM you usually get <code>Cannot access 'X' before initialization</code>. Move the shared class into its own module, or construct it lazily inside a function instead of at module top level.</p>
+<h2 id="cause-4-you-overwrote-the-name">Cause 4: you overwrote the name</h2>
+<pre><code class="language-js">let Date = '2024-01-01';
+new Date();   // TypeError: Date is not a constructor
+</code></pre>
+<p>Also check for variables named after globals such as <code>Map</code>, <code>Image</code>, <code>URL</code>, <code>Event</code>, or a parameter that shadows the imported class.</p>
+<h2 id="cause-5-wrong-object-path-or-a-factory-function">Cause 5: wrong object path or a factory function</h2>
+<p>Some libraries export a factory, not a class: <code>const app = express()</code>, not <code>new express.App()</code>. Others nest classes: <code>new google.maps.Map(...)</code> only works after the Maps script has loaded. Check the API docs for whether <code>new</code> is expected.</p>
+<h2 id="cause-6-bundler-or-browser-globals">Cause 6: bundler or browser globals</h2>
+<p>A library loaded via a <code>&lt;script&gt;</code> tag exposes a global (e.g. <code>window.Chart</code>). If you also <code>import</code> it, or the script hasn't loaded yet when your code runs, the name can be the wrong thing. Use one loading method and run code after load (<code>defer</code>, or <code>DOMContentLoaded</code>).</p>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-is-not-a-function/">TypeError: x is not a function</a></li><li><a href="/javascript/js-requested-module-does-not-provide-an-export-named/">SyntaxError: The requested module does not provide an export named</a></li><li><a href="/javascript/js-ts1259-can-only-be-default-imported-using-the-esmoduleinterop-flag/">TS1259: Module can only be default-imported using the &#x27;esModuleInterop&#x27; flag</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

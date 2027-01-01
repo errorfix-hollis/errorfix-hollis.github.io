@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SyntaxError: Unexpected token &#x27;?&#x27; (Node.js) — how to fix</title>
+<meta name="description" content="Your Node.js version is too old to parse modern syntax like nullish coalescing (`??`) or optional chaining (`?.`). Node 14 added both; a package (or your code) uses them while you run Node 12 or older.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-syntaxerror-unexpected-token-question-mark/">
+<meta property="og:title" content="SyntaxError: Unexpected token &#x27;?&#x27; (Node.js) — how to fix"><meta property="og:description" content="Your Node.js version is too old to parse modern syntax like nullish coalescing (`??`) or optional chaining (`?.`). Node 14 added both; a package (or your code) uses them while you run Node 12 or older.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-syntaxerror-unexpected-token-question-mark/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "SyntaxError: Unexpected token '?' (Node.js) \u2014 how to fix", "description": "Your Node.js version is too old to parse modern syntax like nullish coalescing (`??`) or optional chaining (`?.`). Node 14 added both; a package (or your code) uses them while you run Node 12 or older.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/npm/node-syntaxerror-unexpected-token-question-mark/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "SyntaxError: Unexpected token '?'", "item": "https://errorfix-hollis.github.io/npm/node-syntaxerror-unexpected-token-question-mark/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>SyntaxError: Unexpected token &#x27;?&#x27; (Node.js) — how to fix</h1>
+<pre class="err"><code>/app/node_modules/some-lib/index.js:42
+  const timeout = options.timeout ?? 5000;
+                                  ^
+
+SyntaxError: Unexpected token &#x27;?&#x27;
+    at wrapSafe (internal/modules/cjs/loader.js:915:16)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check <code>node -v</code>, then upgrade to a current LTS: <code>nvm install --lts &amp;&amp; nvm use --lts</code> (or install from nodejs.org / NodeSource). Make sure the shell, IDE, cron job, CI image and Docker base image all use the new Node (<code>which node</code>). If you must stay on old Node, pin the dependency to an older version.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>??</code> (nullish coalescing) and <code>?.</code> (optional chaining) are ES2020 syntax. Node.js supports them from version 14. On Node 12 and older the parser doesn't know these tokens and fails before any code runs. Depending on where it trips you see:</p>
+<ul>
+<li><code>SyntaxError: Unexpected token '?'</code> for <code>a ?? b</code></li>
+<li><code>SyntaxError: Unexpected token '.'</code> for <code>a?.b</code></li>
+<li>a similar <code>SyntaxError</code> for <code>a ??= b</code> on Node 14 (logical assignment needs Node 15+)</li>
+</ul>
+<p>The path in the first line tells you whether the syntax is in your code or in <code>node_modules</code>. In <code>node_modules</code> it means a dependency dropped support for your Node version. The stack frames <code>internal/modules/cjs/loader.js</code> are typical of old Node.</p>
+<h2 id="fix-1-upgrade-node">Fix 1: upgrade Node</h2>
+<pre><code class="language-bash">node -v
+</code></pre>
+<p>With nvm:</p>
+<pre><code class="language-bash">nvm install --lts
+nvm use --lts
+nvm alias default 'lts/*'
+</code></pre>
+<p>On Windows use nvm-windows or the installer from nodejs.org. On Debian/Ubuntu the distro <code>nodejs</code> package is often old; use NodeSource or nvm instead of <code>apt install nodejs</code>.</p>
+<p>After upgrading, reinstall dependencies so native modules are rebuilt:</p>
+<pre><code class="language-bash">rm -rf node_modules
+npm ci        # or npm install
+</code></pre>
+<h2 id="fix-2-the-wrong-node-is-still-being-used">Fix 2: the wrong Node is still being used</h2>
+<p>You upgraded but the error remains. Something runs another binary:</p>
+<pre><code class="language-bash">which -a node
+node -v
+</code></pre>
+<p>Common culprits:</p>
+<ul>
+<li><strong>CI</strong>: set the version explicitly, for example <code>actions/setup-node</code> with <code>node-version: 20</code>.</li>
+<li><strong>Docker</strong>: the base image pins Node. Change <code>FROM node:12</code> to a current tag such as <code>FROM node:20-alpine</code>.</li>
+<li><strong>IDE / systemd / cron</strong>: they don't load your shell's nvm setup and fall back to <code>/usr/bin/node</code>. Use an absolute path to the new binary.</li>
+<li><strong>Elastic Beanstalk, Heroku, Vercel etc.</strong>: set the platform's Node version (often <code>"engines": { "node": "&gt;=18" }</code> in <code>package.json</code>).</li>
+</ul>
+<p>Add an <code>.nvmrc</code> so everyone uses the same version:</p>
+<pre><code class="language-bash">node -v &gt; .nvmrc
+</code></pre>
+<h2 id="fix-3-stay-on-old-node-temporary">Fix 3: stay on old Node (temporary)</h2>
+<p>If you can't upgrade yet, install the last version of the dependency that still supported your Node. Check its changelog or <code>engines</code> field:</p>
+<pre><code class="language-bash">npm view some-lib engines
+npm install some-lib@&lt;older-version&gt;
+</code></pre>
+<p><code>npm install</code> shows <code>EBADENGINE</code> warnings for packages that declare a newer Node, which helps you find the culprit.</p>
+<h2 id="fix-4-browser-bundles-and-old-build-tools">Fix 4: browser bundles and old build tools</h2>
+<p>If the error comes from a bundler (for example webpack 4 reporting <code>Module parse failed: Unexpected token</code> on <code>?.</code>), the bundler's parser is too old. Upgrade the bundler, or transpile that dependency with Babel. For your own code shipped to old browsers, set a Babel/TypeScript target that rewrites <code>?.</code> and <code>??</code> (TypeScript does this for any <code>target</code> below <code>ES2020</code>).</p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/node-cannot-use-import-statement-outside-a-module/">SyntaxError: Cannot use import statement outside a module</a></li><li><a href="/npm/node-err-require-esm/">Error [ERR_REQUIRE_ESM]: require() of ES Module not supported</a></li><li><a href="/npm/npm-warn-ebadengine-unsupported-engine/">npm WARN EBADENGINE Unsupported engine</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

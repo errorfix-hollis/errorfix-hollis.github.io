@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: missing FROM-clause entry for table (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL found a table name or alias in your query (like `u.name`) that isn&#x27;t defined in that query&#x27;s FROM clause. Usually a missing or mismatched alias, a table referenced in the wrong subquery, or MySQL-style UPDATE/DELETE joins. Here&#x27;s how to fix each.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-missing-from-clause-entry-for-table/">
+<meta property="og:title" content="ERROR: missing FROM-clause entry for table (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL found a table name or alias in your query (like `u.name`) that isn&#x27;t defined in that query&#x27;s FROM clause. Usually a missing or mismatched alias, a table referenced in the wrong subquery, or MySQL-style UPDATE/DELETE joins. Here&#x27;s how to fix each.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-missing-from-clause-entry-for-table/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: missing FROM-clause entry for table (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL found a table name or alias in your query (like `u.name`) that isn't defined in that query's FROM clause. Usually a missing or mismatched alias, a table referenced in the wrong subquery, or MySQL-style UPDATE/DELETE joins. Here's how to fix each.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/database/db-postgres-missing-from-clause-entry-for-table/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: missing FROM-clause entry for table", "item": "https://errorfix-hollis.github.io/database/db-postgres-missing-from-clause-entry-for-table/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: missing FROM-clause entry for table (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  missing FROM-clause entry for table &quot;u&quot;
+LINE 1: ....name, o.total FROM users JOIN orders o ON o.user_id = u.id;
+                                                                  ^
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Every <code>x.column</code> needs <code>x</code> to appear in the FROM/JOIN of the same query level, as a table name or alias. Add the alias (<code>FROM users u</code>), or use the alias consistently: once you write <code>FROM users u</code>, refer to <code>u.id</code>, not <code>users.id</code>. For UPDATE with joins use <code>UPDATE t SET ... FROM other o WHERE o.id = t.other_id</code>; for DELETE use <code>DELETE FROM t USING other o WHERE ...</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In <code>table.column</code>, the part before the dot must name something in the <code>FROM</code> list of the <em>same</em> query (or an outer query, for correlated subqueries). PostgreSQL reports <code>missing FROM-clause entry</code> when it doesn't. It's PostgreSQL's equivalent of MySQL's <code>Unknown column 'u.name' in 'field list'</code>. The caret in <code>LINE 1:</code> points at one unknown reference. PostgreSQL checks <code>JOIN</code> conditions before the select list, so it isn't always the first one in the text.</p>
+<h2 id="cause-1-alias-used-but-never-defined">Cause 1: alias used but never defined</h2>
+<pre><code class="language-sql">SELECT u.name, o.total
+FROM users                      -- no alias &quot;u&quot;
+JOIN orders o ON o.user_id = u.id;
+</code></pre>
+<p>Fix: define it.</p>
+<pre><code class="language-sql">SELECT u.name, o.total
+FROM users u
+JOIN orders o ON o.user_id = u.id;
+</code></pre>
+<h2 id="cause-2-table-name-used-after-giving-it-an-alias">Cause 2: table name used after giving it an alias</h2>
+<p>Once a table has an alias, the original name is no longer visible in that query:</p>
+<pre><code class="language-sql">SELECT users.name FROM users u;
+-- ERROR:  invalid reference to FROM-clause entry for table &quot;users&quot;
+-- HINT:  Perhaps you meant to reference the table alias &quot;u&quot;.
+SELECT u.name FROM users u;     -- ok
+</code></pre>
+<p>The wording differs slightly (<code>invalid reference to</code>), but it's the same mistake: use the alias everywhere.</p>
+<h2 id="cause-3-a-join-condition-referencing-a-table-that-comes-later">Cause 3: a JOIN condition referencing a table that comes later</h2>
+<p><code>ON</code> can only use tables joined so far:</p>
+<pre><code class="language-sql">SELECT *
+FROM a
+JOIN b ON b.id = c.b_id          -- c isn't joined yet
+JOIN c ON c.a_id = a.id;
+</code></pre>
+<p>Reorder the joins, or move the condition into the later <code>ON</code>.</p>
+<h2 id="cause-4-update-or-delete-with-a-join-mysql-syntax">Cause 4: UPDATE or DELETE with a join (MySQL syntax)</h2>
+<p>MySQL's <code>UPDATE a JOIN b ...</code> doesn't exist in PostgreSQL. Use <code>UPDATE ... FROM</code>:</p>
+<pre><code class="language-sql">-- PostgreSQL
+UPDATE orders o
+SET status = 'vip'
+FROM users u
+WHERE u.id = o.user_id
+  AND u.tier = 'gold';
+</code></pre>
+<p>Don't repeat the target table in <code>FROM</code>; that creates a second, unrelated copy. For DELETE, use <code>USING</code>:</p>
+<pre><code class="language-sql">DELETE FROM sessions s
+USING users u
+WHERE u.id = s.user_id
+  AND u.deleted_at IS NOT NULL;
+</code></pre>
+<p>Also, in the <code>SET</code> list the column on the left must not be qualified: <code>SET status = ...</code>, not <code>SET o.status = ...</code> (that gives a different error).</p>
+<h2 id="cause-5-referencing-an-inner-subquerys-table-from-outside">Cause 5: referencing an inner subquery's table from outside</h2>
+<p>A subquery's tables are only visible inside it; the outer query sees the subquery's alias and output columns:</p>
+<pre><code class="language-sql">SELECT t.total, x.id                 -- x is inside the subquery
+FROM (SELECT x.id, sum(amount) AS total FROM payments x GROUP BY x.id) t;
+
+SELECT t.id, t.total                 -- use the subquery alias
+FROM (SELECT x.id, sum(amount) AS total FROM payments x GROUP BY x.id) t;
+</code></pre>
+<p>The same applies to CTEs (<code>WITH</code>): refer to the CTE's name, and include it in the <code>FROM</code> of the query that uses it.</p>
+<h2 id="cause-6-quoted-identifiers-and-case">Cause 6: quoted identifiers and case</h2>
+<p>PostgreSQL folds unquoted names to lowercase. In <code>FROM "Users" U</code>, the alias <code>U</code> is unquoted, so it becomes <code>u</code>; a later <code>"U".id</code> (quoted, uppercase) then refers to a name that doesn't exist. Be consistent: avoid quoting, or quote everywhere.</p>
+<h2 id="cause-7-orm-generated-queries">Cause 7: ORM-generated queries</h2>
+<p>With SQLAlchemy, Django or similar, this often means a filter refers to a model that isn't joined into the query. Add the join explicitly (e.g. SQLAlchemy <code>select(User).join(User.orders).where(Order.total &gt; 100)</code>) and log the generated SQL to see what's missing. Paste long queries into the <a href="/tools/sql-formatter/">SQL formatter</a> to make the FROM/JOIN structure easier to read.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-column-does-not-exist/">ERROR: column does not exist</a></li><li><a href="/database/db-postgres-relation-does-not-exist/">ERROR: relation does not exist</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

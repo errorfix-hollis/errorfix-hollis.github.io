@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ErrImageNeverPull: Container image is not present with pull policy of Never (Kubernetes) — how to fix</title>
+<meta name="description" content="The pod uses `imagePullPolicy: Never`, so the kubelet will only use an image already in the node&#x27;s container runtime, and that image isn&#x27;t there. Typical with minikube, kind or k3s when the image was built with your local Docker instead of being loaded into the cluster.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-errimageneverpull/">
+<meta property="og:title" content="ErrImageNeverPull: Container image is not present with pull policy of Never (Kubernetes) — how to fix"><meta property="og:description" content="The pod uses `imagePullPolicy: Never`, so the kubelet will only use an image already in the node&#x27;s container runtime, and that image isn&#x27;t there. Typical with minikube, kind or k3s when the image was built with your local Docker instead of being loaded into the cluster.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-errimageneverpull/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ErrImageNeverPull: Container image is not present with pull policy of Never (Kubernetes) \u2014 how to fix", "description": "The pod uses `imagePullPolicy: Never`, so the kubelet will only use an image already in the node's container runtime, and that image isn't there. Typical with minikube, kind or k3s when the image was built with your local Docker instead of being loaded into the cluster.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-errimageneverpull/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "ErrImageNeverPull: Container image is not present with pull policy of Never", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-errimageneverpull/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>ErrImageNeverPull: Container image is not present with pull policy of Never (Kubernetes) — how to fix</h1>
+<pre class="err"><code>NAME                     READY   STATUS              RESTARTS   AGE
+myapp-6d4f8b7c9d-x2k4p   0/1     ErrImageNeverPull   0          12s
+
+Warning  ErrImageNeverPull  kubelet  Container image &quot;myapp:1.0&quot; is not present with pull policy of Never
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Load the image into the cluster node: <code>minikube image load myapp:1.0</code>, <code>kind load docker-image myapp:1.0</code>, or for k3s <code>docker save myapp:1.0 | sudo k3s ctr images import -</code>. Make sure the tag in the manifest matches exactly. Or push the image to a registry and use <code>imagePullPolicy: IfNotPresent</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>With <code>imagePullPolicy: Never</code> the kubelet never contacts a registry. It looks for the image in the container runtime <strong>on the node where the pod was scheduled</strong>. If it isn't there, the container can't start and the pod shows <code>ErrImageNeverPull</code>.</p>
+<p>Your laptop's Docker image cache is usually <em>not</em> the node's cache. minikube, kind and k3s nodes have their own runtime (often containerd), so <code>docker build</code> on the host doesn't make the image visible to them.</p>
+<p>Confirm:</p>
+<pre><code class="language-bash">kubectl describe pod &lt;pod&gt; | grep -A3 Events
+kubectl get pod &lt;pod&gt; -o jsonpath='{.spec.containers[*].image}'
+</code></pre>
+<h2 id="fix-1-load-the-image-into-the-cluster">Fix 1: load the image into the cluster</h2>
+<p>minikube:</p>
+<pre><code class="language-bash">minikube image load myapp:1.0
+minikube image ls | grep myapp
+</code></pre>
+<p>Or build straight into minikube's runtime:</p>
+<pre><code class="language-bash">eval $(minikube docker-env)     # only when minikube uses the docker runtime
+docker build -t myapp:1.0 .
+</code></pre>
+<p>kind:</p>
+<pre><code class="language-bash">kind load docker-image myapp:1.0            # add --name &lt;cluster&gt; if not &quot;kind&quot;
+docker exec -it kind-control-plane crictl images | grep myapp
+</code></pre>
+<p>k3s (containerd):</p>
+<pre><code class="language-bash">docker save myapp:1.0 | sudo k3s ctr images import -
+sudo k3s crictl images | grep myapp
+</code></pre>
+<p>Plain containerd node (kubeadm):</p>
+<pre><code class="language-bash">sudo ctr -n k8s.io images import myapp.tar
+</code></pre>
+<p>Kubernetes uses containerd's <code>k8s.io</code> namespace; importing without <code>-n k8s.io</code> puts the image where the kubelet won't see it.</p>
+<p>Then delete the pod so the ReplicaSet recreates it:</p>
+<pre><code class="language-bash">kubectl delete pod &lt;pod&gt;
+</code></pre>
+<h2 id="fix-2-the-tag-doesnt-match">Fix 2: the tag doesn't match</h2>
+<p>The name must match exactly what's in the runtime. <code>myapp</code> in the manifest means <code>docker.io/library/myapp:latest</code>; if you loaded <code>myapp:1.0</code>, it won't match. Use the same explicit tag in both places, and avoid <code>:latest</code> for local images.</p>
+<h2 id="fix-3-multi-node-clusters">Fix 3: multi-node clusters</h2>
+<p>The image must exist on every node that can run the pod. <code>kind load docker-image</code> loads into all nodes of the cluster by default; for other setups import it on each node, or pin the pod with a <code>nodeSelector</code> while testing. A registry is simpler at that point.</p>
+<h2 id="fix-4-use-a-registry-instead">Fix 4: use a registry instead</h2>
+<p>If the image is in a registry, <code>Never</code> is the wrong policy:</p>
+<pre><code class="language-yaml">containers:
+  - name: myapp
+    image: registry.example.com/myapp:1.0
+    imagePullPolicy: IfNotPresent
+</code></pre>
+<p>If you omit <code>imagePullPolicy</code>, Kubernetes defaults to <code>Always</code> for <code>:latest</code> (or no tag) and <code>IfNotPresent</code> otherwise. If pulling then fails, see <a href="/kubernetes/k8s-imagepullbackoff/">ImagePullBackOff</a>.</p>
+<h2 id="architecture-mismatch">Architecture mismatch</h2>
+<p>On Apple Silicon, an image built for <code>arm64</code> loaded into an <code>amd64</code> node (or the reverse) loads fine but then crashes with <code>exec format error</code>. Build with <code>docker build --platform linux/amd64</code> for such nodes.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li><li><a href="/kubernetes/k8s-crashloopbackoff/">CrashLoopBackOff</a></li><li><a href="/kubernetes/k8s-imagepullbackoff/">ImagePullBackOff / ErrImagePull</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

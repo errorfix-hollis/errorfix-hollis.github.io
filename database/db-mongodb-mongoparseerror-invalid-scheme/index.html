@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MongoParseError: Invalid scheme, expected connection string to start with &quot;mongodb://&quot; or &quot;mongodb+srv://&quot; — how to fix</title>
+<meta name="description" content="The MongoDB Node.js driver (used by Mongoose) received a connection string that doesn&#x27;t begin with `mongodb://` or `mongodb+srv://`. Usually the environment variable has extra quotes or whitespace, is a different value than you think, or the scheme is misspelled.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mongodb-mongoparseerror-invalid-scheme/">
+<meta property="og:title" content="MongoParseError: Invalid scheme, expected connection string to start with &quot;mongodb://&quot; or &quot;mongodb+srv://&quot; — how to fix"><meta property="og:description" content="The MongoDB Node.js driver (used by Mongoose) received a connection string that doesn&#x27;t begin with `mongodb://` or `mongodb+srv://`. Usually the environment variable has extra quotes or whitespace, is a different value than you think, or the scheme is misspelled.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mongodb-mongoparseerror-invalid-scheme/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MongoParseError: Invalid scheme, expected connection string to start with \"mongodb://\" or \"mongodb+srv://\" \u2014 how to fix", "description": "The MongoDB Node.js driver (used by Mongoose) received a connection string that doesn't begin with `mongodb://` or `mongodb+srv://`. Usually the environment variable has extra quotes or whitespace, is a different value than you think, or the scheme is misspelled.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/database/db-mongodb-mongoparseerror-invalid-scheme/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "MongoParseError: Invalid scheme, expected connection string to start with \"mongodb://\" or \"mongodb+srv://\"", "item": "https://errorfix-hollis.github.io/database/db-mongodb-mongoparseerror-invalid-scheme/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>MongoParseError: Invalid scheme, expected connection string to start with &quot;mongodb://&quot; or &quot;mongodb+srv://&quot; — how to fix</h1>
+<pre class="err"><code>MongoParseError: Invalid scheme, expected connection string to start with &quot;mongodb://&quot; or &quot;mongodb+srv://&quot;
+    at new ConnectionString (/app/node_modules/mongodb-connection-string-url/lib/index.js:...)
+    at parseOptions (/app/node_modules/mongodb/lib/connection_string.js:...)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Log the exact value: <code>console.log(JSON.stringify(process.env.MONGODB_URI))</code>. Remove surrounding quotes and spaces (especially with <code>docker run --env-file</code>, which keeps quotes literally), make sure <code>dotenv</code> is loaded before connecting, and use a valid URI such as <code>mongodb://127.0.0.1:27017/mydb</code> or <code>mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net/mydb</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The driver checks the first characters of the URI before doing anything else. Anything other than exactly <code>mongodb://</code> or <code>mongodb+srv://</code> at position 0 fails this check, including a leading space or a quote character.</p>
+<p>Print the value with <code>JSON.stringify</code> so invisible characters show up:</p>
+<pre><code class="language-js">console.log(JSON.stringify(process.env.MONGODB_URI));
+// &quot;\&quot;mongodb://127.0.0.1:27017/app\&quot;&quot;   &lt;- literal quotes
+// &quot; mongodb://127.0.0.1:27017/app&quot;      &lt;- leading space
+</code></pre>
+<p>If it prints <code>undefined</code>, the variable isn't set at all; Mongoose then reports a different error (the <code>uri</code> parameter must be a string).</p>
+<h2 id="cause-1-quotes-kept-as-part-of-the-value">Cause 1: quotes kept as part of the value</h2>
+<p><code>docker run --env-file</code> and some hosting dashboards treat the whole right-hand side literally, quotes included:</p>
+<pre><code class="language-bash"># .env used with docker run --env-file
+MONGODB_URI=&quot;mongodb://mongo:27017/app&quot;   # value starts with &quot;
+</code></pre>
+<p>Fix: write it without quotes in files used that way:</p>
+<pre><code class="language-bash">MONGODB_URI=mongodb://mongo:27017/app
+</code></pre>
+<p>The same applies to values pasted into Heroku, Render, Vercel, Railway or Kubernetes Secret dashboards: paste the bare URI, without quotes.</p>
+<h2 id="cause-2-a-typo-in-the-scheme">Cause 2: a typo in the scheme</h2>
+<pre><code class="language-text">mongo://localhost:27017/app        # wrong scheme
+mongodb//localhost:27017/app       # missing colon
+mongodb:/localhost:27017/app       # one slash
+mongodb+srv:/cluster0.x.mongodb.net
+http://localhost:27017             # not a MongoDB URI
+localhost:27017/app                # no scheme at all
+</code></pre>
+<p>Correct forms:</p>
+<pre><code class="language-text">mongodb://127.0.0.1:27017/app
+mongodb://user:pass@db1.example.com:27017,db2.example.com:27017/app?replicaSet=rs0
+mongodb+srv://user:pass@cluster0.abcde.mongodb.net/app?retryWrites=true&amp;w=majority
+</code></pre>
+<p><code>mongodb+srv://</code> must use a hostname only, with no port.</p>
+<h2 id="cause-3-the-string-is-built-from-pieces-that-are-empty">Cause 3: the string is built from pieces that are empty</h2>
+<p>Template strings with missing variables silently produce bad URIs:</p>
+<pre><code class="language-js">const uri = `${process.env.DB_SCHEME}${process.env.DB_HOST}/app`;
+// &quot;undefinedlocalhost/app&quot;
+</code></pre>
+<p>Validate config at startup:</p>
+<pre><code class="language-js">const uri = process.env.MONGODB_URI;
+if (!uri || !/^mongodb(\+srv)?:\/\//.test(uri)) {
+  throw new Error(`Bad MONGODB_URI: ${JSON.stringify(uri)}`);
+}
+await mongoose.connect(uri);
+</code></pre>
+<h2 id="cause-4-dotenv-loaded-too-late-or-from-the-wrong-folder">Cause 4: dotenv loaded too late or from the wrong folder</h2>
+<p>If <code>require('dotenv').config()</code> runs after the module that reads the variable, or the process starts in another directory, the variable is missing or comes from somewhere else (e.g. an old value exported in your shell). Load it first and point at the file explicitly if needed:</p>
+<pre><code class="language-js">require('dotenv').config({ path: __dirname + '/.env' });
+</code></pre>
+<p>Check <code>echo $MONGODB_URI</code> in the shell too: an exported shell variable takes precedence over <code>.env</code>, because dotenv doesn't override existing variables by default.</p>
+<h2 id="cause-5-special-characters-in-the-password">Cause 5: special characters in the password</h2>
+<p>An <code>@</code>, <code>:</code> or <code>/</code> in the username or password confuses URI parsing (often producing a different parse error). Percent-encode them, e.g. with the <a href="/tools/url-encode-decode/">URL encoder</a>: <code>p@ss</code> becomes <code>p%40ss</code>.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-server-selection-timed-out/">MongoServerSelectionError: Server selection timed out after 30000 ms</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-not-authorized-on-to-execute-command/">MongoServerError: not authorized on db to execute command</a></li><li><a href="/database/db-mongodb-operation-buffering-timed-out-after-10000ms/">MongooseError: Operation `users.find()` buffering timed out after 10000ms</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

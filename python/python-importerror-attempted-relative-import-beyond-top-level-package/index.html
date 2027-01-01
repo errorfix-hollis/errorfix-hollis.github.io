@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ImportError: attempted relative import beyond top-level package (Python) — how to fix</title>
+<meta name="description" content="A relative import with dots (`..models`) tries to go above the topmost package Python knows about. That happens when you run the script from inside the package or the start directory makes a subpackage the top level.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-importerror-attempted-relative-import-beyond-top-level-package/">
+<meta property="og:title" content="ImportError: attempted relative import beyond top-level package (Python) — how to fix"><meta property="og:description" content="A relative import with dots (`..models`) tries to go above the topmost package Python knows about. That happens when you run the script from inside the package or the start directory makes a subpackage the top level.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-importerror-attempted-relative-import-beyond-top-level-package/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ImportError: attempted relative import beyond top-level package (Python) \u2014 how to fix", "description": "A relative import with dots (`..models`) tries to go above the topmost package Python knows about. That happens when you run the script from inside the package or the start directory makes a subpackage the top level.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/python/python-importerror-attempted-relative-import-beyond-top-level-package/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ImportError: attempted relative import beyond top-level package", "item": "https://errorfix-hollis.github.io/python/python-importerror-attempted-relative-import-beyond-top-level-package/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ImportError: attempted relative import beyond top-level package (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;/home/me/project/app/api/routes.py&quot;, line 1, in &lt;module&gt;
+    from ..models import User
+ImportError: attempted relative import beyond top-level package
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run from the project root as a module: <code>cd project &amp;&amp; python -m app.api.routes</code> (not <code>python app/api/routes.py</code> or <code>cd app &amp;&amp; python -m api.routes</code>). Or switch to absolute imports like <code>from app.models import User</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Each leading dot in a relative import goes up one package level: <code>.</code> is the current package, <code>..</code> is its parent. Python works out the levels from the module's full name (<code>__name__</code>), and that name depends on <strong>how you started the program</strong>, not on the folder layout.</p>
+<p>Layout:</p>
+<pre><code class="language-text">project/
+  app/
+    __init__.py
+    models.py
+    api/
+      __init__.py
+      routes.py      # from ..models import User
+</code></pre>
+<ul>
+<li>Run as <code>app.api.routes</code>: <code>..</code> means <code>app</code>, and <code>app.models</code> is found.</li>
+<li>Run as <code>api.routes</code> (started from inside <code>app/</code>): <code>api</code> is the top-level package, and <code>..</code> would go above it - error.</li>
+</ul>
+<h2 id="fix-1-run-from-the-project-root-with-m">Fix 1: run from the project root with -m</h2>
+<pre><code class="language-bash">cd project
+python -m app.api.routes
+</code></pre>
+<p>Use dots, not slashes, and no <code>.py</code>. The current directory (<code>project</code>) is added to <code>sys.path</code>, so <code>app</code> becomes the top-level package.</p>
+<p>For a web app, start it the same way from the root, for example <code>uvicorn app.main:app</code> or <code>python -m flask --app app run</code>.</p>
+<h2 id="fix-2-use-absolute-imports">Fix 2: use absolute imports</h2>
+<p>Absolute imports don't depend on how deep the current module is:</p>
+<pre><code class="language-python"># app/api/routes.py
+from app.models import User
+</code></pre>
+<p>These work as long as <code>project/</code> is on <code>sys.path</code> (running from the root, <code>pip install -e .</code>, or <code>PYTHONPATH=project</code>).</p>
+<h2 id="fix-3-add-the-missing-initpy">Fix 3: add the missing <strong>init</strong>.py</h2>
+<p>Every directory in the chain should be a package. If <code>app/</code> lacks <code>__init__.py</code>, some tools (notably pytest) decide the top-level package is <code>api</code> and <code>..</code> breaks. Add empty <code>__init__.py</code> files to each package directory.</p>
+<h2 id="fix-4-pytest">Fix 4: pytest</h2>
+<p>pytest computes the module name from the nearest directory without <code>__init__.py</code>. Either:</p>
+<ul>
+<li>put <code>__init__.py</code> in <code>app/</code> and <code>app/api/</code> (and the tests package), or</li>
+<li>configure the source root in <code>pyproject.toml</code>:</li>
+</ul>
+<pre><code class="language-toml">[tool.pytest.ini_options]
+pythonpath = [&quot;.&quot;]
+</code></pre>
+<p>and use absolute imports (<code>from app.models import User</code>) in the tests.</p>
+<h2 id="fix-5-install-the-project">Fix 5: install the project</h2>
+<p>For anything bigger than a script, make it installable and install it in editable mode:</p>
+<pre><code class="language-bash">python -m pip install -e .
+</code></pre>
+<p>(with a minimal <code>pyproject.toml</code>). Then <code>app</code> is importable from anywhere and absolute imports always work.</p>
+<h2 id="dont-syspath-hacks">Don't: sys.path hacks</h2>
+<p><code>sys.path.append("..")</code> at the top of a file may make it run, but it depends on the current working directory and breaks as soon as you start the program from somewhere else.</p>
+<p>If your error says <strong>"with no known parent package"</strong> instead, you ran the file directly as a script; see <a href="/python/python-attempted-relative-import-with-no-known-parent-package/">that page</a>.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-importerror-cannot-import-name/">ImportError: cannot import name &#x27;X&#x27; from &#x27;Y&#x27;</a></li><li><a href="/python/python-modulenotfounderror-no-module-named/">ModuleNotFoundError: No module named</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li><li><a href="/python/python-attributeerror-dict-object-has-no-attribute-iteritems/">AttributeError: &#x27;dict&#x27; object has no attribute &#x27;iteritems&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

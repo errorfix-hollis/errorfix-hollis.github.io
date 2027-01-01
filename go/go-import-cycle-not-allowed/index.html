@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>import cycle not allowed (Go) — how to fix</title>
+<meta name="description" content="Two or more Go packages import each other, directly or through others, and Go doesn&#x27;t allow that. Move the shared types to a third package, or replace one of the imports with a small interface.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-import-cycle-not-allowed/">
+<meta property="og:title" content="import cycle not allowed (Go) — how to fix"><meta property="og:description" content="Two or more Go packages import each other, directly or through others, and Go doesn&#x27;t allow that. Move the shared types to a third package, or replace one of the imports with a small interface.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-import-cycle-not-allowed/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "import cycle not allowed (Go) \u2014 how to fix", "description": "Two or more Go packages import each other, directly or through others, and Go doesn't allow that. Move the shared types to a third package, or replace one of the imports with a small interface.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/go/go-import-cycle-not-allowed/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "import cycle not allowed", "item": "https://errorfix-hollis.github.io/go/go-import-cycle-not-allowed/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>import cycle not allowed (Go) — how to fix</h1>
+<pre class="err"><code>package example.com/app
+	imports example.com/app/a
+	imports example.com/app/b
+	imports example.com/app/a: import cycle not allowed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the <code>imports</code> chain: the package that appears twice closes the loop. Break one link: move the types both packages need into a new package (for example <code>model</code>), or have the lower-level package accept an interface instead of importing the other one. For <code>import cycle not allowed in test</code>, change the test to <code>package b_test</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Go compiles a package only after everything it imports. If <code>a</code> imports <code>b</code> and <code>b</code> imports <code>a</code>, there's no valid order, so the build stops. The output shows the whole path:</p>
+<pre><code>package example.com/app
+    imports example.com/app/a
+    imports example.com/app/b
+    imports example.com/app/a: import cycle not allowed
+</code></pre>
+<p>Read it from top to bottom: <code>a</code> imports <code>b</code>, and <code>b</code> imports <code>a</code> again. The cycle can also run through three or more packages. You need to remove <em>one</em> link.</p>
+<p>To see what your packages import:</p>
+<pre><code class="language-bash">go list -f '{{.ImportPath}} -&gt; {{join .Imports &quot; &quot;}}' ./...
+</code></pre>
+<h2 id="fix-1-move-shared-types-to-their-own-package">Fix 1: move shared types to their own package</h2>
+<p>The usual cause is that both packages need the same struct:</p>
+<pre><code class="language-go">// user/user.go
+package user
+
+import &quot;example.com/app/order&quot;
+
+type User struct{ ID int }
+
+func (u User) Orders() []order.Order { return order.ForUser(u) }
+
+// order/order.go
+package order
+
+import &quot;example.com/app/user&quot; // cycle
+
+type Order struct{ ID int }
+
+func ForUser(u user.User) []Order { return nil }
+</code></pre>
+<p>Put the types in a package that imports neither:</p>
+<pre><code class="language-go">// model/model.go
+package model
+
+type User struct{ ID int }
+type Order struct{ ID int }
+</code></pre>
+<p>Now <code>user</code> and <code>order</code> both import <code>model</code>. <code>user</code> may still import <code>order</code>, as long as <code>order</code> doesn't import <code>user</code>.</p>
+<h2 id="fix-2-pass-less">Fix 2: pass less</h2>
+<p>Often the import is only there for one field. <code>order</code> doesn't need a whole <code>User</code>:</p>
+<pre><code class="language-go">func ForUser(userID int) []Order { return nil }
+</code></pre>
+<p>The import disappears, and the function is easier to test.</p>
+<h2 id="fix-3-use-an-interface">Fix 3: use an interface</h2>
+<p>If <code>order</code> has to call something in <code>user</code>, let it describe what it needs. Go interfaces are satisfied implicitly, so <code>user</code> doesn't have to mention it:</p>
+<pre><code class="language-go">// order/order.go
+package order
+
+type Notifier interface {
+    Notify(userID int, msg string) error
+}
+
+type Service struct{ N Notifier }
+
+func (s Service) Place(userID int) error {
+    return s.N.Notify(userID, &quot;order placed&quot;)
+}
+</code></pre>
+<p>Connect the two in <code>main</code>, which can import both:</p>
+<pre><code class="language-go">svc := order.Service{N: user.EmailNotifier{}}
+</code></pre>
+<h2 id="fix-4-merge-the-packages">Fix 4: merge the packages</h2>
+<p>If two packages constantly need each other's internals, they may really be one. Files in the same package can use each other freely, without imports.</p>
+<h2 id="import-cycle-not-allowed-in-test">"import cycle not allowed in test"</h2>
+<p><code>go build</code> works, but <code>go test</code> fails:</p>
+<pre><code>package example.com/app/b
+    imports example.com/app/a
+    imports example.com/app/b: import cycle not allowed in test
+</code></pre>
+<p>The test file in <code>b</code> imports <code>a</code>, which imports <code>b</code>. Put the test in an external test package. It lives in the same folder:</p>
+<pre><code class="language-go">// b/b_test.go
+package b_test
+
+import (
+    &quot;testing&quot;
+
+    &quot;example.com/app/a&quot;
+    &quot;example.com/app/b&quot;
+)
+</code></pre>
+<p>Such a test can only use exported names of <code>b</code>. If you need private ones, keep those tests in a separate file with <code>package b</code> that doesn't import <code>a</code>.</p>
+<h2 id="a-package-that-imports-itself">A package that imports itself</h2>
+<p>A chain with the same package on both lines means a file imports its own package, sometimes because an editor added the import automatically. Delete that import and use the names without a prefix.</p>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-does-not-implement-missing-method/">does not implement (missing method X)</a></li><li><a href="/go/go-found-packages-in-dir/">found packages main (main.go) and utils (utils.go) in dir</a></li><li><a href="/go/go-package-is-not-in-std/">package X is not in std</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

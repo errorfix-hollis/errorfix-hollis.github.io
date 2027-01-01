@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warning: Function components cannot be given refs. (JavaScript) — how to fix</title>
+<meta name="description" content="A parent passed `ref` to a custom function component that doesn&#x27;t forward it, so the ref stays null. In React 18 and earlier, wrap the component in forwardRef; in React 19, accept ref as a prop.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-function-components-cannot-be-given-refs/">
+<meta property="og:title" content="Warning: Function components cannot be given refs. (JavaScript) — how to fix"><meta property="og:description" content="A parent passed `ref` to a custom function component that doesn&#x27;t forward it, so the ref stays null. In React 18 and earlier, wrap the component in forwardRef; in React 19, accept ref as a prop.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-function-components-cannot-be-given-refs/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Warning: Function components cannot be given refs. (JavaScript) \u2014 how to fix", "description": "A parent passed `ref` to a custom function component that doesn't forward it, so the ref stays null. In React 18 and earlier, wrap the component in forwardRef; in React 19, accept ref as a prop.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/javascript/js-function-components-cannot-be-given-refs/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "Warning: Function components cannot be given refs.", "item": "https://errorfix-hollis.github.io/javascript/js-function-components-cannot-be-given-refs/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>Warning: Function components cannot be given refs. (JavaScript) — how to fix</h1>
+<pre class="err"><code>Warning: Function components cannot be given refs. Attempts to access this ref will fail. Did you mean to use React.forwardRef()?
+
+Check the render method of `Form`.
+    at TextInput (TextInput.jsx:3:20)
+    at Form (Form.jsx:8:3)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> React 18 and earlier: <code>const TextInput = React.forwardRef((props, ref) =&gt; &lt;input ref={ref} {...props} /&gt;)</code>. React 19: function components get <code>ref</code> as a normal prop, so write <code>function TextInput({ ref, ...props }) { return &lt;input ref={ref} {...props} /&gt; }</code>. To expose methods instead of a DOM node, use <code>useImperativeHandle</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ref</code> is special in React. On a DOM element (<code>&lt;input ref={r}&gt;</code>) React sets <code>r.current</code> to the DOM node. On a class component it gets the instance. A function component has no instance, so before React 19, React doesn't pass <code>ref</code> through as a prop. It drops it and warns, and <code>ref.current</code> stays <code>null</code>.</p>
+<pre><code class="language-jsx">function TextInput(props) {
+  return &lt;input {...props} /&gt;;
+}
+
+function Form() {
+  const inputRef = useRef(null);
+  useEffect(() =&gt; inputRef.current.focus(), []); // TypeError: inputRef.current is null
+  return &lt;TextInput ref={inputRef} /&gt;;           // warning
+}
+</code></pre>
+<p>"Check the render method of <code>Form</code>" names the parent passing the ref; the component in the first stack line (<code>TextInput</code>) is the one that must forward it.</p>
+<h2 id="fix-1-react-18-and-earlier-forwardref">Fix 1 (React 18 and earlier): forwardRef</h2>
+<pre><code class="language-jsx">import { forwardRef } from &quot;react&quot;;
+
+const TextInput = forwardRef(function TextInput(props, ref) {
+  return &lt;input ref={ref} {...props} /&gt;;
+});
+</code></pre>
+<p>TypeScript:</p>
+<pre><code class="language-tsx">const TextInput = forwardRef&lt;HTMLInputElement, React.InputHTMLAttributes&lt;HTMLInputElement&gt;&gt;(
+  (props, ref) =&gt; &lt;input ref={ref} {...props} /&gt;
+);
+</code></pre>
+<h2 id="fix-2-react-19-ref-is-a-prop">Fix 2 (React 19): ref is a prop</h2>
+<p>React 19 passes <code>ref</code> to function components like any other prop, so <code>forwardRef</code> isn't needed:</p>
+<pre><code class="language-jsx">function TextInput({ ref, ...props }) {
+  return &lt;input ref={ref} {...props} /&gt;;
+}
+</code></pre>
+<p><code>forwardRef</code> still works in React 19. Check your version with <code>npm ls react</code>.</p>
+<h2 id="fix-3-expose-methods-not-the-dom-node">Fix 3: expose methods, not the DOM node</h2>
+<p>If the parent should call <code>focus()</code> or <code>reset()</code> without touching the DOM node directly:</p>
+<pre><code class="language-jsx">const TextInput = forwardRef(function TextInput(props, ref) {
+  const inner = useRef(null);
+  useImperativeHandle(ref, () =&gt; ({
+    focus: () =&gt; inner.current.focus(),
+    clear: () =&gt; { inner.current.value = &quot;&quot;; },
+  }), []);
+  return &lt;input ref={inner} {...props} /&gt;;
+});
+</code></pre>
+<h2 id="fix-4-wrappers-in-between-hocs-memo-styled-components-ui-libraries">Fix 4: wrappers in between (HOCs, memo, styled components, UI libraries)</h2>
+<p>The ref must be forwarded through every layer. Common cases:</p>
+<ul>
+<li><strong><code>React.memo</code>:</strong> wrap the forwarded component: <code>memo(forwardRef(...))</code>.</li>
+<li><strong>Higher-order components:</strong> the HOC must forward the ref to the wrapped component, or it gets lost.</li>
+<li><strong>Component libraries (Radix <code>asChild</code>, MUI <code>component=</code>, Headless UI, Next.js <code>Link</code> with a custom child):</strong> the custom child you pass must forward refs, because the library attaches a ref to it. Wrap your component in <code>forwardRef</code> (or accept <code>ref</code> as a prop in React 19).</li>
+</ul>
+<h2 id="fix-5-you-dont-need-a-ref-on-the-component">Fix 5: you don't need a ref on the component</h2>
+<p>If you only want to call something on mount or pass a value, a prop or a callback is simpler than a ref:</p>
+<pre><code class="language-jsx">&lt;TextInput autoFocus /&gt;
+&lt;TextInput onReady={(node) =&gt; node.focus()} /&gt;
+</code></pre>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li><li><a href="/javascript/js-invalid-hook-call/">Invalid hook call. Hooks can only be called inside of the body of a function component.</a></li><li><a href="/javascript/js-react-does-not-recognize-the-prop-on-a-dom-element/">Warning: React does not recognize the `X` prop on a DOM element.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

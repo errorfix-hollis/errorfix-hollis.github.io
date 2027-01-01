@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1524 (HY000): Plugin &#x27;mysql_native_password&#x27; is not loaded — how to fix</title>
+<meta name="description" content="MySQL 8.4 disables the old mysql_native_password authentication plugin by default and MySQL 9 removes it, so users created with it can no longer log in. Switch those accounts to caching_sha2_password, or re-enable the plugin on 8.4.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1524-plugin-mysql-native-password-is-not-loaded/">
+<meta property="og:title" content="ERROR 1524 (HY000): Plugin &#x27;mysql_native_password&#x27; is not loaded — how to fix"><meta property="og:description" content="MySQL 8.4 disables the old mysql_native_password authentication plugin by default and MySQL 9 removes it, so users created with it can no longer log in. Switch those accounts to caching_sha2_password, or re-enable the plugin on 8.4.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1524-plugin-mysql-native-password-is-not-loaded/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1524 (HY000): Plugin 'mysql_native_password' is not loaded \u2014 how to fix", "description": "MySQL 8.4 disables the old mysql_native_password authentication plugin by default and MySQL 9 removes it, so users created with it can no longer log in. Switch those accounts to caching_sha2_password, or re-enable the plugin on 8.4.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1524-plugin-mysql-native-password-is-not-loaded/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1524 (HY000): Plugin 'mysql_native_password' is not loaded", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1524-plugin-mysql-native-password-is-not-loaded/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1524 (HY000): Plugin &#x27;mysql_native_password&#x27; is not loaded — how to fix</h1>
+<pre class="err"><code>ERROR 1524 (HY000): Plugin &#x27;mysql_native_password&#x27; is not loaded
+SQLSTATE[HY000] [1524] Plugin &#x27;mysql_native_password&#x27; is not loaded
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Convert the account: <code>ALTER USER 'app'@'%' IDENTIFIED WITH caching_sha2_password BY 'password';</code>. On MySQL 8.4 you can instead re-enable the old plugin with <code>mysql_native_password=ON</code> under <code>[mysqld]</code> in my.cnf and restart. On MySQL 9.x the plugin no longer exists, so converting is the only option (or pin the Docker image to <code>mysql:8.0</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>MySQL accounts each have an authentication plugin. <code>mysql_native_password</code> was the default before MySQL 8.0 and many older guides still create users with it. Its status changed:</p>
+<ul>
+<li><strong>MySQL 8.0</strong>: available, deprecated.</li>
+<li><strong>MySQL 8.4 LTS</strong>: still shipped, but <strong>disabled by default</strong>.</li>
+<li><strong>MySQL 9.0 and later</strong>: removed.</li>
+</ul>
+<p>When an account (or your <code>ALTER USER ... IDENTIFIED WITH mysql_native_password</code> statement) needs a plugin that is not loaded, MySQL answers with error 1524. This typically appears right after upgrading, or after <code>docker pull mysql:latest</code> moved you to a newer major version.</p>
+<p>MariaDB is not affected; it keeps <code>mysql_native_password</code>.</p>
+<h2 id="find-the-affected-accounts">Find the affected accounts</h2>
+<p>Log in with an account that still works (often <code>root</code> via the socket, <code>sudo mysql</code>):</p>
+<pre><code class="language-sql">SELECT user, host, plugin FROM mysql.user
+WHERE plugin = 'mysql_native_password';
+</code></pre>
+<h2 id="fix-1-switch-the-users-to-caching_sha2_password-recommended">Fix 1: switch the users to caching_sha2_password (recommended)</h2>
+<pre><code class="language-sql">ALTER USER 'app'@'%' IDENTIFIED WITH caching_sha2_password BY 'S3cure-pass';
+</code></pre>
+<p>You must set the password again because the old hash cannot be converted. Then update the password in your application's config if you changed it.</p>
+<p>Client libraries need <code>caching_sha2_password</code> support. Current versions of PHP mysqlnd, <code>mysql2</code> for Node, MySQL Connector/J, Connector/Python and PyMySQL support it. The old Node <code>mysql</code> package does not; switch to <code>mysql2</code>. If the client connects without TLS, it may also need RSA key exchange, see <a href="/database/db-mysql-public-key-retrieval-is-not-allowed/">Public Key Retrieval is not allowed</a>.</p>
+<h2 id="fix-2-re-enable-the-plugin-on-mysql-84">Fix 2: re-enable the plugin on MySQL 8.4</h2>
+<p>As a short-term workaround on 8.4 only, add to <code>my.cnf</code> (<code>/etc/mysql/my.cnf</code>, <code>/etc/my.cnf</code> or a file under <code>conf.d/</code>):</p>
+<pre><code class="language-ini">[mysqld]
+mysql_native_password=ON
+</code></pre>
+<pre><code class="language-bash">sudo systemctl restart mysql      # or mysqld
+</code></pre>
+<p>With the official Docker image you can pass it as a server option:</p>
+<pre><code class="language-bash">docker run -d -e MYSQL_ROOT_PASSWORD=secret mysql:8.4 --mysql-native-password=ON
+</code></pre>
+<p>This does not work on 9.x, so plan the migration in Fix 1 anyway.</p>
+<h2 id="fix-3-pin-the-version-you-expect">Fix 3: pin the version you expect</h2>
+<p>If an unplanned upgrade broke things, pin the major version instead of <code>latest</code>:</p>
+<pre><code class="language-yaml">services:
+  db:
+    image: mysql:8.0
+</code></pre>
+<p>Do not downgrade a data directory that a newer major version already upgraded; restore from a dump (<code>mysqldump</code>) instead.</p>
+<h2 id="locked-out-completely-root-uses-native-password">Locked out completely (root uses native password)</h2>
+<p>If no account can log in, restart MySQL with <code>--skip-grant-tables</code> (connections are then unauthenticated; also add <code>--skip-networking</code> so only local clients can connect), then:</p>
+<pre><code class="language-sql">FLUSH PRIVILEGES;
+ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY 'NewRootPass';
+</code></pre>
+<p>Restart MySQL normally afterwards.</p>
+<h2 id="creating-new-users">Creating new users</h2>
+<p>Do not copy old tutorials that use <code>IDENTIFIED WITH mysql_native_password</code>. Use the default plugin:</p>
+<pre><code class="language-sql">CREATE USER 'app'@'%' IDENTIFIED BY 'S3cure-pass';
+GRANT ALL PRIVILEGES ON appdb.* TO 'app'@'%';
+</code></pre>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-authentication-plugin-caching-sha2-password-cannot-be-loaded/">Authentication plugin &#x27;caching_sha2_password&#x27; cannot be loaded</a></li><li><a href="/database/db-mysql-public-key-retrieval-is-not-allowed/">Public Key Retrieval is not allowed</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

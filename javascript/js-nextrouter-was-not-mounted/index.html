@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: NextRouter was not mounted. (JavaScript) — how to fix</title>
+<meta name="description" content="You used useRouter from next/router (the Pages Router API) inside the App Router (the app/ directory), where that router doesn&#x27;t exist. Import the navigation hooks from next/navigation instead.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-nextrouter-was-not-mounted/">
+<meta property="og:title" content="Error: NextRouter was not mounted. (JavaScript) — how to fix"><meta property="og:description" content="You used useRouter from next/router (the Pages Router API) inside the App Router (the app/ directory), where that router doesn&#x27;t exist. Import the navigation hooks from next/navigation instead.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-nextrouter-was-not-mounted/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: NextRouter was not mounted. (JavaScript) \u2014 how to fix", "description": "You used useRouter from next/router (the Pages Router API) inside the App Router (the app/ directory), where that router doesn't exist. Import the navigation hooks from next/navigation instead.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/javascript/js-nextrouter-was-not-mounted/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "Error: NextRouter was not mounted.", "item": "https://errorfix-hollis.github.io/javascript/js-nextrouter-was-not-mounted/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>Error: NextRouter was not mounted. (JavaScript) — how to fix</h1>
+<pre class="err"><code>Unhandled Runtime Error
+Error: NextRouter was not mounted. https://nextjs.org/docs/messages/next-router-not-mounted
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> In <code>app/</code> components change <code>import { useRouter } from 'next/router'</code> to <code>import { useRouter } from 'next/navigation'</code>, add <code>"use client"</code> at the top of the file, and replace <code>router.query</code> / <code>router.pathname</code> with <code>useSearchParams()</code>, <code>useParams()</code> and <code>usePathname()</code>. In Jest tests, mock the router.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Next.js has two routers. The Pages Router (<code>pages/</code> directory) provides <code>useRouter</code> from <code>next/router</code>. The App Router (<code>app/</code> directory, Next.js 13+) provides different hooks in <code>next/navigation</code>. When a component rendered under <code>app/</code> calls the <code>next/router</code> hook, there is no Pages Router context, so Next throws <code>NextRouter was not mounted</code>.</p>
+<h2 id="fix-1-import-from-nextnavigation">Fix 1: import from next/navigation</h2>
+<pre><code class="language-tsx">&quot;use client&quot;;
+
+import { useRouter } from &quot;next/navigation&quot;;
+
+export default function SaveButton() {
+  const router = useRouter();
+  return &lt;button onClick={() =&gt; router.push(&quot;/dashboard&quot;)}&gt;Save&lt;/button&gt;;
+}
+</code></pre>
+<p>The <code>"use client"</code> directive is required: hooks only work in Client Components. Without it you get <code>useRouter only works in Client Components. Add the "use client" directive at the top of the file to use it.</code></p>
+<h2 id="fix-2-replace-the-pages-router-properties">Fix 2: replace the Pages Router properties</h2>
+<p>The App Router <code>useRouter()</code> only has navigation methods (<code>push</code>, <code>replace</code>, <code>back</code>, <code>forward</code>, <code>refresh</code>, <code>prefetch</code>). Read the URL with separate hooks:</p>
+<table>
+<thead>
+<tr>
+<th>Pages Router (<code>next/router</code>)</th>
+<th>App Router (<code>next/navigation</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>router.pathname</code></td>
+<td><code>usePathname()</code></td>
+</tr>
+<tr>
+<td><code>router.query.q</code> (search params)</td>
+<td><code>useSearchParams().get("q")</code></td>
+</tr>
+<tr>
+<td><code>router.query.id</code> (dynamic segment)</td>
+<td><code>useParams().id</code></td>
+</tr>
+<tr>
+<td><code>router.events</code></td>
+<td>no direct equivalent; react to <code>usePathname()</code> / <code>useSearchParams()</code> changes in <code>useEffect</code></td>
+</tr>
+<tr>
+<td><code>router.isReady</code></td>
+<td>not needed</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-tsx">&quot;use client&quot;;
+import { usePathname, useSearchParams, useParams } from &quot;next/navigation&quot;;
+
+export function Info() {
+  const pathname = usePathname();
+  const q = useSearchParams().get(&quot;q&quot;);
+  const { id } = useParams&lt;{ id: string }&gt;();
+  return &lt;p&gt;{pathname} {q} {id}&lt;/p&gt;;
+}
+</code></pre>
+<p>In production builds, a page that calls <code>useSearchParams()</code> may need a <code>&lt;Suspense&gt;</code> boundary around that component, or the build reports a missing Suspense boundary error.</p>
+<h2 id="fix-3-server-components-dont-need-hooks">Fix 3: Server Components don't need hooks</h2>
+<p>In a Server Component (no <code>"use client"</code>), page params arrive as props, and you redirect with <code>redirect()</code>:</p>
+<pre><code class="language-tsx">import { redirect } from &quot;next/navigation&quot;;
+
+export default async function Page({ params, searchParams }) {
+  const { id } = await params;            // params is a Promise in Next.js 15+
+  if (!id) redirect(&quot;/&quot;);
+  return &lt;h1&gt;Item {id}&lt;/h1&gt;;
+}
+</code></pre>
+<h2 id="cause-4-shared-components-used-in-both-routers">Cause 4: shared components used in both routers</h2>
+<p>During a migration, a component under <code>components/</code> may be rendered from both <code>pages/</code> and <code>app/</code>. Use the <code>next/compat/router</code> version, which returns <code>null</code> instead of throwing when the Pages Router isn't mounted:</p>
+<pre><code class="language-tsx">import { useRouter } from &quot;next/compat/router&quot;;
+const router = useRouter();   // null under app/
+</code></pre>
+<h2 id="cause-5-unit-tests-jest-vitest-storybook">Cause 5: unit tests (Jest, Vitest, Storybook)</h2>
+<p>Components rendered outside Next.js have no router at all. Mock the module you import:</p>
+<pre><code class="language-js">jest.mock(&quot;next/navigation&quot;, () =&gt; ({
+  useRouter: () =&gt; ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  usePathname: () =&gt; &quot;/&quot;,
+  useSearchParams: () =&gt; new URLSearchParams(),
+}));
+</code></pre>
+<p>For <code>next/router</code>-based components, the <code>next-router-mock</code> package provides a memory router for tests.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-hydration-failed-initial-ui-does-not-match/">Hydration failed because the initial UI does not match what was rendered on the server</a></li><li><a href="/javascript/js-invalid-hook-call/">Invalid hook call. Hooks can only be called inside of the body of a function component.</a></li><li><a href="/javascript/js-youre-importing-a-component-that-needs-usestate/">You&#x27;re importing a component that needs useState. It only works in a Client Component but none of its parents are marked with &quot;use client&quot;</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

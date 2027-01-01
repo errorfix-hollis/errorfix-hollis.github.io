@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>curl: (6) Could not resolve host — how to fix</title>
+<meta name="description" content="curl exit code 6 means the hostname could not be turned into an IP address: a typo, broken quoting, no DNS, or a proxy/VPN problem. Here&#x27;s how to find which one and fix it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-curl-6-could-not-resolve-host/">
+<meta property="og:title" content="curl: (6) Could not resolve host — how to fix"><meta property="og:description" content="curl exit code 6 means the hostname could not be turned into an IP address: a typo, broken quoting, no DNS, or a proxy/VPN problem. Here&#x27;s how to find which one and fix it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-curl-6-could-not-resolve-host/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "curl: (6) Could not resolve host \u2014 how to fix", "description": "curl exit code 6 means the hostname could not be turned into an IP address: a typo, broken quoting, no DNS, or a proxy/VPN problem. Here's how to find which one and fix it.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/web/web-curl-6-could-not-resolve-host/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "curl: (6) Could not resolve host", "item": "https://errorfix-hollis.github.io/web/web-curl-6-could-not-resolve-host/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>curl: (6) Could not resolve host — how to fix</h1>
+<pre class="err"><code>curl: (6) Could not resolve host: api.example.com
+curl: (6) Could not resolve host: application
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the name actually printed after <code>Could not resolve host:</code>. If it's a word from your command (e.g. <code>application</code>), your quoting is broken: quote headers and data, and on Windows cmd use double quotes. Otherwise test DNS with <code>getent hosts api.example.com</code> (macOS: <code>dscacheutil -q host -a name api.example.com</code>), fix <code>/etc/resolv.conf</code> or your VPN, or bypass DNS with <code>curl --resolve api.example.com:443:1.2.3.4 https://api.example.com</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Before connecting, curl asks the system resolver (or a proxy) for the IP address of the host in the URL. Exit code 6 (<code>CURLE_COULDNT_RESOLVE_HOST</code>) means that lookup failed. No TCP connection was attempted, so this is never a firewall, port or TLS problem.</p>
+<p>First, read the host name curl prints. It tells you which of the causes below applies.</p>
+<h2 id="cause-1-broken-quoting-the-host-is-a-piece-of-your-command">Cause 1: broken quoting (the "host" is a piece of your command)</h2>
+<p>If the host is something like <code>application</code>, <code>Bearer</code>, <code>"name"</code> or <code>world}'</code>, curl took part of a header or JSON body as a URL. This is very common on Windows <code>cmd.exe</code>, which does not treat single quotes as quotes:</p>
+<pre><code class="language-bat">:: Wrong in cmd.exe: single quotes are literal, the string is split on spaces
+curl -H 'Content-Type: application/json' -d '{&quot;a&quot;:1}' https://api.example.com
+
+:: Right in cmd.exe: double quotes outside, escaped quotes inside
+curl -H &quot;Content-Type: application/json&quot; -d &quot;{\&quot;a\&quot;:1}&quot; https://api.example.com
+</code></pre>
+<p>On Linux/macOS shells, single quotes work. The same symptom appears there when a line continuation <code>\</code> has a trailing space after it, or a variable holding the URL is empty. Print the command first with <code>set -x</code> or <code>echo "$URL"</code>.</p>
+<p>Paste your command into the <a href="/tools/curl-to-code/">curl to code tool</a> to see how its parts are parsed.</p>
+<h2 id="cause-2-typo-or-scheme-mistakes-in-the-url">Cause 2: typo or scheme mistakes in the URL</h2>
+<p><code>https//example.com</code> (missing colon), <code>http://https://example.com</code>, or a stray space make curl look up a host that doesn't exist. Copy the host from the error and check it character by character.</p>
+<h2 id="cause-3-dns-not-working-on-the-machine">Cause 3: DNS not working on the machine</h2>
+<p>Test the resolver directly, without curl:</p>
+<pre><code class="language-bash"># Linux
+getent hosts api.example.com
+nslookup api.example.com
+cat /etc/resolv.conf
+
+# macOS
+dscacheutil -q host -a name api.example.com
+scutil --dns | head -20
+</code></pre>
+<p>If those fail too, it's a system DNS problem (no network, wrong nameserver, systemd-resolved down). See <a href="/linux/linux-temporary-failure-in-name-resolution/">Temporary failure in name resolution</a>. To check whether a specific DNS server works:</p>
+<pre><code class="language-bash">nslookup api.example.com 1.1.1.1
+</code></pre>
+<h2 id="cause-4-the-name-only-exists-on-another-network">Cause 4: the name only exists on another network</h2>
+<p>Internal names (<code>*.internal</code>, <code>*.corp</code>, <code>*.local</code>) resolve only through a VPN or a private DNS server. Connect the VPN, or check that the VPN's DNS is being used. Names ending in <code>.local</code> use mDNS, which plain DNS servers won't answer.</p>
+<h2 id="cause-5-inside-a-docker-container">Cause 5: inside a Docker container</h2>
+<p>A service name such as <code>db</code> or <code>api</code> resolves only on the same user-defined network (for example the default network Docker Compose creates). From the host machine, use <code>localhost</code> plus the published port instead. From one container to another, make sure both are on the same network:</p>
+<pre><code class="language-bash">docker network inspect &lt;network&gt; --format '{{range .Containers}}{{.Name}} {{end}}'
+</code></pre>
+<h2 id="cause-6-a-proxy-is-set">Cause 6: a proxy is set</h2>
+<p>If <code>http_proxy</code>, <code>https_proxy</code> or <code>ALL_PROXY</code> is set, curl resolves the <em>proxy</em> host name, and the error may name the proxy instead of your target. Check with <code>env | grep -i proxy</code>; bypass for one call with <code>curl --noproxy '*' https://api.example.com</code>.</p>
+<h2 id="workaround-skip-dns-for-one-request">Workaround: skip DNS for one request</h2>
+<p>If you know the IP, <code>--resolve</code> pins it while keeping the correct Host header and TLS name:</p>
+<pre><code class="language-bash">curl --resolve api.example.com:443:203.0.113.10 https://api.example.com/health
+</code></pre>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-could-not-resolve-host/">fatal: unable to access ... Could not resolve host: github.com</a></li><li><a href="/linux/linux-temporary-failure-in-name-resolution/">Temporary failure in name resolution</a></li><li><a href="/web/web-curl-7-failed-to-connect-connection-refused/">curl: (7) Failed to connect to localhost port 8080: Connection refused</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

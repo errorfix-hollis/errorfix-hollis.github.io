@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>curl: (52) Empty reply from server — how to fix</title>
+<meta name="description" content="curl connected and sent the request, but the server closed the connection without sending a single byte back. Typical reasons are http:// used on an HTTPS port, or a server process that crashed while handling the request.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-curl-52-empty-reply-from-server/">
+<meta property="og:title" content="curl: (52) Empty reply from server — how to fix"><meta property="og:description" content="curl connected and sent the request, but the server closed the connection without sending a single byte back. Typical reasons are http:// used on an HTTPS port, or a server process that crashed while handling the request.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-curl-52-empty-reply-from-server/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "curl: (52) Empty reply from server \u2014 how to fix", "description": "curl connected and sent the request, but the server closed the connection without sending a single byte back. Typical reasons are http:// used on an HTTPS port, or a server process that crashed while handling the request.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/web/web-curl-52-empty-reply-from-server/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "curl: (52) Empty reply from server", "item": "https://errorfix-hollis.github.io/web/web-curl-52-empty-reply-from-server/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>curl: (52) Empty reply from server — how to fix</h1>
+<pre class="err"><code>* Empty reply from server
+* Closing connection
+curl: (52) Empty reply from server
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Try the other scheme first: <code>curl -v https://host:port/</code> (add <code>-k</code> for a self-signed certificate). If that isn't it, look at the server's log at the moment of the request: the process or worker probably crashed or was killed. Test the app directly, without the proxy or load balancer, to see which hop closes the connection.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The TCP connection worked and curl sent its request. Then the server closed the connection normally, without a status line, headers or body. curl treats "nothing at all" as an error (<code>CURLE_GOT_NOTHING</code>). Browsers show the same situation as <code>ERR_EMPTY_RESPONSE</code>.</p>
+<p>How it differs from its neighbours:</p>
+<ul>
+<li><strong>(7)</strong>: couldn't connect; nothing is listening.</li>
+<li><strong>(28)</strong>: timed out waiting.</li>
+<li><strong>(52)</strong>: connected, then closed cleanly with no data.</li>
+<li><strong>(56)</strong>: connected, then the connection was reset or failed while receiving.</li>
+</ul>
+<p>Because the connection succeeded, DNS and basic networking are fine. Something accepted the request and hung up.</p>
+<pre><code class="language-bash">curl -v http://localhost:8080/
+</code></pre>
+<p>Look for the lines starting with <code>&gt;</code> (your request) followed directly by <code>Empty reply from server</code>.</p>
+<h2 id="cause-1-http-on-an-https-port">Cause 1: http:// on an HTTPS port</h2>
+<p>A TLS server expects an encrypted handshake. When it gets plain <code>GET / HTTP/1.1</code>, some servers simply close the connection. Try:</p>
+<pre><code class="language-bash">curl -v https://localhost:8443/
+curl -vk https://localhost:8443/    # self-signed certificate, for testing only
+</code></pre>
+<p>If this works, correct the URL. Check health checks and proxy settings that point to the same port, too.</p>
+<h2 id="cause-2-the-server-crashed-while-handling-the-request">Cause 2: the server crashed while handling the request</h2>
+<p>If the process or worker dies in the middle of a request, the operating system closes its connections. Watch the log while you repeat the request:</p>
+<pre><code class="language-bash">docker logs -f &lt;container&gt;
+journalctl -u myapp -f
+</code></pre>
+<p>Look for a stack trace, a segmentation fault or a restart. Then check whether the kernel killed it for using too much memory:</p>
+<pre><code class="language-bash">sudo dmesg | grep -i &quot;killed process&quot;
+docker inspect --format '{{.State.OOMKilled}} {{.State.ExitCode}}' &lt;container&gt;
+</code></pre>
+<p>If only one URL or only large requests fail, that code path is the suspect.</p>
+<h2 id="cause-3-the-port-belongs-to-something-that-isnt-http">Cause 3: the port belongs to something that isn't HTTP</h2>
+<p>The port may be used by another service, or by a program that speaks its own protocol. See what's listening:</p>
+<pre><code class="language-bash">sudo ss -ltnp | grep :8080            # Linux
+sudo lsof -nP -iTCP:8080 -sTCP:LISTEN # macOS and Linux
+</code></pre>
+<p>With Docker, compare the mapping in <code>docker ps</code> with the port the app really uses inside the container.</p>
+<h2 id="cause-4-a-proxy-or-load-balancer-closes-the-connection">Cause 4: a proxy or load balancer closes the connection</h2>
+<p>Skip the hops one at a time. First, ignore any proxy configured on your own machine:</p>
+<pre><code class="language-bash">env | grep -i proxy
+curl -v --noproxy '*' http://example.com/
+</code></pre>
+<p>Then run curl on the server itself, against the app's own port. If that works, the component in front of it is closing the connection; check its log and timeouts.</p>
+<p>A server can also do this on purpose. In nginx, <code>return 444;</code> closes the connection without a response, and is often used in a default server block for unknown host names. Send the right name:</p>
+<pre><code class="language-bash">curl -v -H &quot;Host: www.example.com&quot; http://203.0.113.10/
+</code></pre>
+<h2 id="cause-5-the-server-is-still-starting">Cause 5: the server is still starting</h2>
+<p>In scripts, retry instead of failing on the first attempt. A plain <code>--retry</code> doesn't cover this error, so add <code>--retry-all-errors</code> (curl 7.71.0 or newer):</p>
+<pre><code class="language-bash">curl --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8080/health
+</code></pre>
+<p>Don't use this for requests that aren't safe to repeat, such as a payment <code>POST</code>: the server may have processed the first one before it closed the connection.</p>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-curl-56-recv-failure-connection-reset-by-peer/">curl: (56) Recv failure: Connection reset by peer</a></li><li><a href="/web/web-curl-7-failed-to-connect-connection-refused/">curl: (7) Failed to connect to localhost port 8080: Connection refused</a></li><li><a href="/web/web-err-empty-response/">ERR_EMPTY_RESPONSE</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

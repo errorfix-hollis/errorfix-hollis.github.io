@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: unhashable type: &#x27;dict&#x27; (Python) — how to fix</title>
+<meta name="description" content="You used a dict where Python needs a hashable value: as a dictionary key, as a set member, or in something that hashes internally like pandas groupby or functools.lru_cache.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-typeerror-unhashable-type-dict/">
+<meta property="og:title" content="TypeError: unhashable type: &#x27;dict&#x27; (Python) — how to fix"><meta property="og:description" content="You used a dict where Python needs a hashable value: as a dictionary key, as a set member, or in something that hashes internally like pandas groupby or functools.lru_cache.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-typeerror-unhashable-type-dict/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: unhashable type: 'dict' (Python) \u2014 how to fix", "description": "You used a dict where Python needs a hashable value: as a dictionary key, as a set member, or in something that hashes internally like pandas groupby or functools.lru_cache.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/python/python-typeerror-unhashable-type-dict/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: unhashable type: 'dict'", "item": "https://errorfix-hollis.github.io/python/python-typeerror-unhashable-type-dict/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>TypeError: unhashable type: &#x27;dict&#x27; (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;app.py&quot;, line 4, in &lt;module&gt;
+    seen = {record}
+TypeError: unhashable type: &#x27;dict&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Don't put dicts in sets or use them as keys. Use a hashable stand-in instead: a specific field (<code>seen.add(record['id'])</code>), <code>frozenset(d.items())</code>, <code>tuple(sorted(d.items()))</code>, or <code>json.dumps(d, sort_keys=True)</code> for nested dicts.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Sets and dictionary keys are stored by hash. A value is hashable only if it can never change, and <code>dict</code> is mutable, so <code>hash({})</code> fails. Any operation that needs a hash of a dict raises this error:</p>
+<pre><code class="language-python">d = {&quot;id&quot;: 1}
+{d}                 # set literal
+s.add(d)            # set.add
+cache[d] = &quot;x&quot;      # dict key
+d in some_set       # membership test on a set
+</code></pre>
+<p>The traceback line tells you which one. Look for <code>{...}</code>, <code>set(...)</code>, <code>.add(</code>, <code>[...] =</code> on a dict, or a call to a function that hashes its arguments.</p>
+<h2 id="cause-1-deduplicating-a-list-of-dicts-with-set">Cause 1: deduplicating a list of dicts with set()</h2>
+<pre><code class="language-python">rows = [{&quot;id&quot;: 1}, {&quot;id&quot;: 1}, {&quot;id&quot;: 2}]
+unique = set(rows)          # TypeError
+</code></pre>
+<p>Fix: dedupe by a key field, keeping order:</p>
+<pre><code class="language-python">seen = set()
+unique = []
+for r in rows:
+    if r[&quot;id&quot;] not in seen:
+        seen.add(r[&quot;id&quot;])
+        unique.append(r)
+</code></pre>
+<p>Or, if whole-dict equality matters and values are hashable:</p>
+<pre><code class="language-python">unique = list({tuple(sorted(r.items())): r for r in rows}.values())
+</code></pre>
+<p>For nested dicts (values that are lists or dicts), serialize instead:</p>
+<pre><code class="language-python">import json
+unique = list({json.dumps(r, sort_keys=True): r for r in rows}.values())
+</code></pre>
+<h2 id="cause-2-using-a-dict-as-a-dictionary-key">Cause 2: using a dict as a dictionary key</h2>
+<pre><code class="language-python">counts = {}
+counts[{&quot;x&quot;: 1, &quot;y&quot;: 2}] = 5      # TypeError
+</code></pre>
+<p>Use a tuple or <code>frozenset</code> of the items as the key:</p>
+<pre><code class="language-python">key = frozenset({&quot;x&quot;: 1, &quot;y&quot;: 2}.items())
+counts[key] = 5
+</code></pre>
+<p>Better still, use a meaningful immutable key such as <code>(x, y)</code>, or a frozen dataclass:</p>
+<pre><code class="language-python">from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+counts[Point(1, 2)] = 5
+</code></pre>
+<h2 id="cause-3-functoolslru_cache-cache-with-dict-arguments">Cause 3: functools.lru_cache / cache with dict arguments</h2>
+<p><code>lru_cache</code> hashes all arguments to build its cache key:</p>
+<pre><code class="language-python">from functools import lru_cache
+
+@lru_cache
+def price(options): ...
+
+price({&quot;size&quot;: &quot;L&quot;})       # TypeError: unhashable type: 'dict'
+</code></pre>
+<p>Pass hashable arguments (<code>price(size="L")</code>), or convert before calling: <code>price(frozenset(opts.items()))</code> and rebuild with <code>dict(options)</code> inside.</p>
+<h2 id="cause-4-pandas-columns-that-contain-dicts">Cause 4: pandas columns that contain dicts</h2>
+<p>Operations that hash cell values fail when a column holds dicts (common after loading JSON):</p>
+<pre><code class="language-python">df.drop_duplicates()          # TypeError: unhashable type: 'dict'
+df[&quot;meta&quot;].value_counts()
+df.groupby(&quot;meta&quot;)
+</code></pre>
+<p>Flatten the JSON into columns, or compare on a string form:</p>
+<pre><code class="language-python">df = pd.json_normalize(records)                 # expand nested dicts into columns
+# or
+df[&quot;meta_key&quot;] = df[&quot;meta&quot;].apply(lambda d: json.dumps(d, sort_keys=True))
+df = df.drop_duplicates(subset=[&quot;id&quot;, &quot;meta_key&quot;])
+</code></pre>
+<h2 id="cause-5-a-typo-with-braces">Cause 5: a typo with braces</h2>
+<p><code>{data}</code> creates a <em>set</em> containing <code>data</code>. If you meant to copy a dict, use <code>dict(data)</code> or <code>{**data}</code>. If you meant an f-string, the <code>f</code> prefix is missing.</p>
+<p>To check exactly which value is the problem, print <code>type(x)</code> just before the failing line. If the value is JSON you can inspect it with the <a href="/tools/json-formatter/">JSON formatter</a>.</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-keyerror/">KeyError</a></li><li><a href="/python/python-typeerror-dict-object-is-not-callable/">TypeError: &#x27;dict&#x27; object is not callable</a></li><li><a href="/python/python-typeerror-unhashable-type-list/">TypeError: unhashable type: &#x27;list&#x27;</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

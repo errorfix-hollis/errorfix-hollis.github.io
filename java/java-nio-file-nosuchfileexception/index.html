@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.nio.file.NoSuchFileException — how to fix</title>
+<meta name="description" content="A java.nio.file.Files method was given a path that doesn&#x27;t exist. Usually the relative path is resolved against a different working directory than you expect, the file is a classpath resource inside a JAR, or a parent directory is missing when writing.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-nio-file-nosuchfileexception/">
+<meta property="og:title" content="java.nio.file.NoSuchFileException — how to fix"><meta property="og:description" content="A java.nio.file.Files method was given a path that doesn&#x27;t exist. Usually the relative path is resolved against a different working directory than you expect, the file is a classpath resource inside a JAR, or a parent directory is missing when writing.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-nio-file-nosuchfileexception/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.nio.file.NoSuchFileException \u2014 how to fix", "description": "A java.nio.file.Files method was given a path that doesn't exist. Usually the relative path is resolved against a different working directory than you expect, the file is a classpath resource inside a JAR, or a parent directory is missing when writing.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/java/java-nio-file-nosuchfileexception/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.nio.file.NoSuchFileException", "item": "https://errorfix-hollis.github.io/java/java-nio-file-nosuchfileexception/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.nio.file.NoSuchFileException — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.nio.file.NoSuchFileException: config/app.properties
+	at java.base/sun.nio.fs.UnixException.translateToIOException(UnixException.java:92)
+	at java.base/sun.nio.fs.UnixFileSystemProvider.newByteChannel(UnixFileSystemProvider.java:218)
+	at java.base/java.nio.file.Files.newByteChannel(Files.java:380)
+	at java.base/java.nio.file.Files.readAllBytes(Files.java:3288)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Print <code>path.toAbsolutePath()</code> to see where Java actually looked. Fix the relative path (it's relative to <code>System.getProperty("user.dir")</code>), read bundled files with <code>getClass().getResourceAsStream("/app.properties")</code> instead of <code>Files</code>, and call <code>Files.createDirectories(path.getParent())</code> before writing.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>NoSuchFileException</code> is the NIO.2 (<code>java.nio.file</code>) version of <code>FileNotFoundException</code>. Methods like <code>Files.readAllBytes</code>, <code>Files.readString</code>, <code>Files.lines</code>, <code>Files.newInputStream</code>, <code>Files.copy</code>, <code>Files.move</code> and <code>Files.delete</code> throw it when a path in the operation doesn't exist. The message is the path exactly as you passed it — so if it's relative, it doesn't tell you where Java looked.</p>
+<p>First, print the absolute path:</p>
+<pre><code class="language-java">Path p = Path.of(&quot;config/app.properties&quot;);
+System.out.println(p.toAbsolutePath());
+System.out.println(System.getProperty(&quot;user.dir&quot;));   // the working directory
+</code></pre>
+<h2 id="cause-1-relative-path-different-working-directory">Cause 1: relative path, different working directory</h2>
+<p>Relative paths are resolved against the directory the JVM was started from, not the location of the <code>.java</code> file or the JAR. Running from an IDE (project root), from <code>target/</code>, or as a service (often <code>/</code>) gives different results.</p>
+<p>Fixes:</p>
+<ul>
+<li>Run the program from the directory the path is relative to.</li>
+<li>Pass the location in: <code>java -jar app.jar --config /etc/myapp/app.properties</code>, or read it from an env var.</li>
+<li>In systemd, set <code>WorkingDirectory=/opt/myapp</code> in the unit.</li>
+</ul>
+<h2 id="cause-2-the-file-is-a-resource-inside-the-jar">Cause 2: the file is a resource inside the JAR</h2>
+<p>Files under <code>src/main/resources</code> are copied onto the classpath. After packaging they live <em>inside</em> the JAR, so <code>Path.of("src/main/resources/app.properties")</code> works in the IDE and fails in production. Read them as resources:</p>
+<pre><code class="language-java">try (InputStream in = MyApp.class.getResourceAsStream(&quot;/app.properties&quot;)) {
+    if (in == null) throw new IllegalStateException(&quot;app.properties not on classpath&quot;);
+    Properties props = new Properties();
+    props.load(in);
+}
+</code></pre>
+<p>The leading <code>/</code> means "from the classpath root". In Spring, use <code>new ClassPathResource("app.properties").getInputStream()</code> — not <code>getFile()</code>, which fails for resources inside a JAR.</p>
+<h2 id="cause-3-parent-directory-doesnt-exist-when-writing">Cause 3: parent directory doesn't exist when writing</h2>
+<p><code>Files.write</code>, <code>Files.newBufferedWriter</code> and <code>Files.copy</code> create the file but not missing directories:</p>
+<pre><code class="language-java">Path out = Path.of(&quot;output/reports/2026/summary.csv&quot;);
+Files.createDirectories(out.getParent());   // no-op if it already exists
+Files.writeString(out, csv);
+</code></pre>
+<h2 id="cause-4-filesmove-filescopy-source-or-filesdelete-target-is-gone">Cause 4: Files.move / Files.copy source or Files.delete target is gone</h2>
+<p>Another thread or process may already have moved or deleted it (common with file watchers and temp files). If that's acceptable, use the tolerant variant or check first:</p>
+<pre><code class="language-java">Files.deleteIfExists(tmp);
+
+if (Files.exists(src)) {
+    Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING);
+}
+</code></pre>
+<p>A check-then-act sequence can still race; catching <code>NoSuchFileException</code> and handling it is the robust option.</p>
+<h2 id="cause-5-a-typo-wrong-case-or-wrong-separator">Cause 5: a typo, wrong case or wrong separator</h2>
+<p>Linux and most Docker images use case-sensitive file systems: <code>Config.properties</code> ≠ <code>config.properties</code>. Build paths with <code>Path.of(dir, "file.txt")</code> or <code>dir.resolve("file.txt")</code> instead of concatenating strings with <code>\\</code>, which only works on Windows.</p>
+<h2 id="cause-6-inside-a-container">Cause 6: inside a container</h2>
+<p>The file exists on your machine but wasn't copied into the image or mounted. Check with <code>docker exec -it mycontainer ls -l /app/config</code> and add a <code>COPY</code> line or a volume.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-failed-to-load-applicationcontext/">java.lang.IllegalStateException: Failed to load ApplicationContext</a></li><li><a href="/java/java-filenotfoundexception-the-system-cannot-find-the-file-specified/">java.io.FileNotFoundException: (The system cannot find the file specified)</a></li><li><a href="/java/java-nullpointerexception/">java.lang.NullPointerException: Cannot invoke &quot;String.length()&quot; because &quot;&lt;local1&gt;&quot; is null</a></li><li><a href="/java/java-arithmeticexception-by-zero/">java.lang.ArithmeticException: / by zero</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

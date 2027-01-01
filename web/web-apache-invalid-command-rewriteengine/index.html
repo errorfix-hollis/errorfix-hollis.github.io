@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invalid command &#x27;RewriteEngine&#x27;, perhaps misspelled or defined by a module not included in the server configuration — how to fix</title>
+<meta name="description" content="Apache doesn&#x27;t know the RewriteEngine directive because mod_rewrite isn&#x27;t loaded. In a vhost config Apache refuses to start; in an .htaccess file every request under that folder returns 500 Internal Server Error.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-apache-invalid-command-rewriteengine/">
+<meta property="og:title" content="Invalid command &#x27;RewriteEngine&#x27;, perhaps misspelled or defined by a module not included in the server configuration — how to fix"><meta property="og:description" content="Apache doesn&#x27;t know the RewriteEngine directive because mod_rewrite isn&#x27;t loaded. In a vhost config Apache refuses to start; in an .htaccess file every request under that folder returns 500 Internal Server Error.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-apache-invalid-command-rewriteengine/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Invalid command 'RewriteEngine', perhaps misspelled or defined by a module not included in the server configuration \u2014 how to fix", "description": "Apache doesn't know the RewriteEngine directive because mod_rewrite isn't loaded. In a vhost config Apache refuses to start; in an .htaccess file every request under that folder returns 500 Internal Server Error.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/web/web-apache-invalid-command-rewriteengine/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "Invalid command 'RewriteEngine', perhaps misspelled or defined by a module not included in the server configuration", "item": "https://errorfix-hollis.github.io/web/web-apache-invalid-command-rewriteengine/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>Invalid command &#x27;RewriteEngine&#x27;, perhaps misspelled or defined by a module not included in the server configuration — how to fix</h1>
+<pre class="err"><code>AH00526: Syntax error on line 3 of /etc/apache2/sites-enabled/000-default.conf:
+Invalid command &#x27;RewriteEngine&#x27;, perhaps misspelled or defined by a module not included in the server configuration
+/var/www/html/.htaccess: Invalid command &#x27;RewriteEngine&#x27;, perhaps misspelled or defined by a module not included in the server configuration
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On Debian/Ubuntu: <code>sudo a2enmod rewrite &amp;&amp; sudo systemctl restart apache2</code>. On RHEL/Fedora make sure <code>LoadModule rewrite_module modules/mod_rewrite.so</code> is present (in /etc/httpd/conf.modules.d/00-base.conf) and restart httpd. Verify with <code>apachectl -M | grep rewrite</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Most Apache directives come from modules. <code>RewriteEngine</code>, <code>RewriteRule</code> and <code>RewriteCond</code> belong to <strong>mod_rewrite</strong>. If that module isn't loaded, Apache treats them as unknown words and stops:</p>
+<ul>
+<li>In the main config or a virtual host, <code>apachectl configtest</code> fails with <code>AH00526: Syntax error ...</code> and Apache won't (re)start.</li>
+<li>In an <code>.htaccess</code> file, Apache keeps running, but requests to that directory get <strong>500 Internal Server Error</strong>, and the message appears in the error log (<code>/var/log/apache2/error.log</code> or <code>/var/log/httpd/error_log</code>).</li>
+</ul>
+<p>This is common on fresh installs, since Debian/Ubuntu don't enable mod_rewrite by default, and with WordPress, Laravel or other apps whose <code>.htaccess</code> relies on pretty URLs.</p>
+<p>Check which modules are loaded:</p>
+<pre><code class="language-bash">apachectl -M | grep -i rewrite      # Debian/Ubuntu also: apache2ctl -M
+</code></pre>
+<h2 id="fix-1-debian-ubuntu">Fix 1: Debian / Ubuntu</h2>
+<pre><code class="language-bash">sudo a2enmod rewrite
+sudo apache2ctl configtest
+sudo systemctl restart apache2
+</code></pre>
+<p><code>a2enmod</code> creates the symlink <code>/etc/apache2/mods-enabled/rewrite.load</code>. A <code>reload</code> is not always enough to load a new module; use <code>restart</code>.</p>
+<h2 id="fix-2-rhel-centos-rocky-fedora">Fix 2: RHEL, CentOS, Rocky, Fedora</h2>
+<p>mod_rewrite is normally loaded in <code>/etc/httpd/conf.modules.d/00-base.conf</code>. Make sure this line exists and isn't commented out:</p>
+<pre><code class="language-apache">LoadModule rewrite_module modules/mod_rewrite.so
+</code></pre>
+<pre><code class="language-bash">sudo apachectl configtest
+sudo systemctl restart httpd
+</code></pre>
+<h2 id="fix-3-windows-xampp-wamp-custom-builds">Fix 3: Windows, XAMPP, WAMP, custom builds</h2>
+<p>Open <code>httpd.conf</code> (e.g. <code>C:\xampp\apache\conf\httpd.conf</code>) and remove the <code>#</code> in front of:</p>
+<pre><code class="language-apache">LoadModule rewrite_module modules/mod_rewrite.so
+</code></pre>
+<p>Restart Apache from the control panel. In WAMP you can also tick <em>Apache → Apache modules → rewrite_module</em> in the tray menu.</p>
+<h2 id="fix-4-rules-are-ignored-after-enabling-the-module">Fix 4: rules are ignored after enabling the module</h2>
+<p>Once the module loads, the error disappears, but <code>.htaccess</code> rules only take effect if overrides are allowed for that directory. In your vhost or <code>apache2.conf</code>:</p>
+<pre><code class="language-apache">&lt;Directory /var/www/html&gt;
+    AllowOverride All
+    Require all granted
+&lt;/Directory&gt;
+</code></pre>
+<p>Restart Apache again. With <code>AllowOverride None</code>, Apache doesn't even read <code>.htaccess</code>.</p>
+<h2 id="make-config-portable-with-ifmodule">Make config portable with IfModule</h2>
+<p>If the same <code>.htaccess</code> must work on servers where mod_rewrite may be missing, wrap the rules. Missing module then means "rules skipped" instead of 500:</p>
+<pre><code class="language-apache">&lt;IfModule mod_rewrite.c&gt;
+    RewriteEngine On
+    RewriteRule ^index\.php$ - [L]
+&lt;/IfModule&gt;
+</code></pre>
+<p>Only do this when the site works without the rewrites; otherwise the error hides a real problem.</p>
+<h2 id="same-error-for-other-directives">Same error for other directives</h2>
+<p>The same message with another directive means another module is missing:</p>
+<table>
+<thead>
+<tr>
+<th>Directive</th>
+<th>Module</th>
+<th>Debian/Ubuntu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Header</code></td>
+<td>mod_headers</td>
+<td><code>a2enmod headers</code></td>
+</tr>
+<tr>
+<td><code>ExpiresActive</code></td>
+<td>mod_expires</td>
+<td><code>a2enmod expires</code></td>
+</tr>
+<tr>
+<td><code>ProxyPass</code></td>
+<td>mod_proxy + mod_proxy_http</td>
+<td><code>a2enmod proxy proxy_http</code></td>
+</tr>
+<tr>
+<td><code>SSLEngine</code></td>
+<td>mod_ssl</td>
+<td><code>a2enmod ssl</code></td>
+</tr>
+</tbody>
+</table>
+<p>Restart Apache after enabling.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li><li><a href="/web/web-500-internal-server-error/">500 Internal Server Error</a></li><li><a href="/web/web-apache-ah00558-could-not-reliably-determine-the-servers-fully-qualified-domain-name/">AH00558: apache2: Could not reliably determine the server&#x27;s fully qualified domain name</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

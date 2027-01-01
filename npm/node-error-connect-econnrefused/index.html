@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: connect ECONNREFUSED 127.0.0.1:3000 (Node.js) — how to fix</title>
+<meta name="description" content="Your Node process tried to open a TCP connection and the target machine actively refused it: nothing is listening on that address and port. The server isn&#x27;t running, is on a different port or interface, localhost resolved to IPv6 (::1) while the server only listens on IPv4, or inside Docker &#x27;localhost&#x27; is the wrong container.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-error-connect-econnrefused/">
+<meta property="og:title" content="Error: connect ECONNREFUSED 127.0.0.1:3000 (Node.js) — how to fix"><meta property="og:description" content="Your Node process tried to open a TCP connection and the target machine actively refused it: nothing is listening on that address and port. The server isn&#x27;t running, is on a different port or interface, localhost resolved to IPv6 (::1) while the server only listens on IPv4, or inside Docker &#x27;localhost&#x27; is the wrong container.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-error-connect-econnrefused/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: connect ECONNREFUSED 127.0.0.1:3000 (Node.js) \u2014 how to fix", "description": "Your Node process tried to open a TCP connection and the target machine actively refused it: nothing is listening on that address and port. The server isn't running, is on a different port or interface, localhost resolved to IPv6 (::1) while the server only listens on IPv4, or inside Docker 'localhost' is the wrong container.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/npm/node-error-connect-econnrefused/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "Error: connect ECONNREFUSED 127.0.0.1:3000", "item": "https://errorfix-hollis.github.io/npm/node-error-connect-econnrefused/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>Error: connect ECONNREFUSED 127.0.0.1:3000 (Node.js) — how to fix</h1>
+<pre class="err"><code>Error: connect ECONNREFUSED 127.0.0.1:3000
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1555:16) {
+  errno: -111,
+  code: &#x27;ECONNREFUSED&#x27;,
+  syscall: &#x27;connect&#x27;,
+  address: &#x27;127.0.0.1&#x27;,
+  port: 3000
+}
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check something listens on the port: <code>ss -ltnp | grep 3000</code> (Windows: <code>netstat -ano | findstr :3000</code>). Start the server, or fix host/port in your config. If the error shows <code>::1</code>, use <code>127.0.0.1</code> instead of <code>localhost</code> (or make the server listen on both). In Docker Compose, connect to the service name (<code>http://api:3000</code>, <code>postgres://db:5432</code>), not localhost.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ECONNREFUSED</code> is the OS saying "I reached that host, but nothing accepted the connection on that port" (the host replied with a TCP reset). It is not a timeout and not a DNS problem. The <code>address</code> and <code>port</code> in the error tell you exactly where Node tried to connect.</p>
+<p>Common ports: 3000/5173/8080 (your own API or dev server), 5432 (Postgres), 3306 (MySQL), 27017 (MongoDB), 6379 (Redis).</p>
+<h2 id="cause-1-the-server-isnt-running">Cause 1: the server isn't running</h2>
+<pre><code class="language-bash">ss -ltnp | grep ':3000'          # Linux
+lsof -iTCP:3000 -sTCP:LISTEN     # macOS
+netstat -ano | findstr :3000     # Windows
+</code></pre>
+<p>No output means nothing is listening. Start the server (or database service) and check its own logs for a crash on startup. In dev setups the frontend often starts faster than the backend; the first requests fail, later ones work.</p>
+<h2 id="cause-2-localhost-resolved-to-1-ipv6">Cause 2: localhost resolved to ::1 (IPv6)</h2>
+<p>If the error says <code>connect ECONNREFUSED ::1:3000</code>, Node resolved <code>localhost</code> to the IPv6 loopback, but the server listens only on IPv4 <code>127.0.0.1</code>. Node 17 changed DNS lookups to return addresses in the order the OS gives them instead of preferring IPv4, so this started appearing after Node upgrades.</p>
+<h3 id="fix-2">Fix 2</h3>
+<p>Pick one:</p>
+<pre><code class="language-js">// 1. connect to IPv4 explicitly
+const url = &quot;http://127.0.0.1:3000&quot;;
+
+// 2. or prefer IPv4 for all lookups in this process
+import dns from &quot;node:dns&quot;;
+dns.setDefaultResultOrder(&quot;ipv4first&quot;);
+</code></pre>
+<pre><code class="language-bash"># 3. or as a flag
+node --dns-result-order=ipv4first app.js
+</code></pre>
+<p>Or make the server listen on both stacks (e.g. bind to <code>::</code>, which on most systems also accepts IPv4).</p>
+<h2 id="cause-3-wrong-host-or-port">Cause 3: wrong host or port</h2>
+<p>The server may listen on a different port than your client uses (<code>PORT</code> env var, <code>.env</code> not loaded, Vite picking 5174 because 5173 was busy). Print the actual values your code uses:</p>
+<pre><code class="language-js">console.log(process.env.DATABASE_URL, process.env.API_URL);
+</code></pre>
+<p>Also check the server's bind address: a server listening on <code>127.0.0.1</code> is unreachable from another machine or container; bind to <code>0.0.0.0</code> to accept external connections.</p>
+<h2 id="cause-4-docker-and-localhost">Cause 4: Docker and localhost</h2>
+<p>Inside a container, <code>localhost</code> is the container itself. If your Node app runs in one container and Postgres in another, <code>localhost:5432</code> is refused.</p>
+<pre><code class="language-yaml">services:
+  app:
+    environment:
+      DATABASE_URL: postgres://user:pass@db:5432/app   # service name, not localhost
+  db:
+    image: postgres:16
+</code></pre>
+<p>From a container to a service running on the <strong>host</strong>, use <code>host.docker.internal</code> (Docker Desktop; on Linux add <code>extra_hosts: ["host.docker.internal:host-gateway"]</code>).</p>
+<p>Also remember <code>depends_on</code> only waits for the container to <em>start</em>, not for the database to accept connections. Use a healthcheck with <code>condition: service_healthy</code>, or retry on startup.</p>
+<h2 id="cause-5-the-server-crashed-or-is-restarting">Cause 5: the server crashed or is restarting</h2>
+<p>If it worked before and now fails intermittently, the process is probably crashing (out of memory, unhandled exception) and being restarted by nodemon/pm2/Docker. Check <code>pm2 logs</code>, <code>docker logs &lt;container&gt;</code> or the terminal running the server.</p>
+<h2 id="quick-test-outside-node">Quick test outside Node</h2>
+<pre><code class="language-bash">curl -v http://127.0.0.1:3000/
+nc -vz 127.0.0.1 5432
+</code></pre>
+<p>If curl is refused too, the problem is the server, not your Node code.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-connectexception-connection-refused/">java.net.ConnectException: Connection refused</a></li><li><a href="/npm/node-typeerror-fetch-failed/">TypeError: fetch failed</a></li><li><a href="/python/python-requests-connectionerror-max-retries-exceeded/">requests.exceptions.ConnectionError: HTTPConnectionPool: Max retries exceeded with url</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

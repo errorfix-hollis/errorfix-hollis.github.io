@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nginx: [emerg] SSL_CTX_use_PrivateKey failed (SSL: key values mismatch) — how to fix</title>
+<meta name="description" content="The private key in `ssl_certificate_key` does not belong to the first certificate in `ssl_certificate`. Either the wrong key file is configured, or the certificate bundle has the intermediate certificate before your server certificate.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-nginx-ssl-ctx-use-privatekey-failed-key-values-mismatch/">
+<meta property="og:title" content="nginx: [emerg] SSL_CTX_use_PrivateKey failed (SSL: key values mismatch) — how to fix"><meta property="og:description" content="The private key in `ssl_certificate_key` does not belong to the first certificate in `ssl_certificate`. Either the wrong key file is configured, or the certificate bundle has the intermediate certificate before your server certificate.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-nginx-ssl-ctx-use-privatekey-failed-key-values-mismatch/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "nginx: [emerg] SSL_CTX_use_PrivateKey failed (SSL: key values mismatch) \u2014 how to fix", "description": "The private key in `ssl_certificate_key` does not belong to the first certificate in `ssl_certificate`. Either the wrong key file is configured, or the certificate bundle has the intermediate certificate before your server certificate.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/web/web-nginx-ssl-ctx-use-privatekey-failed-key-values-mismatch/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "nginx: [emerg] SSL_CTX_use_PrivateKey failed (SSL: key values mismatch)", "item": "https://errorfix-hollis.github.io/web/web-nginx-ssl-ctx-use-privatekey-failed-key-values-mismatch/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>nginx: [emerg] SSL_CTX_use_PrivateKey failed (SSL: key values mismatch) — how to fix</h1>
+<pre class="err"><code>nginx: [emerg] SSL_CTX_use_PrivateKey(&quot;/etc/nginx/ssl/example.com.key&quot;) failed (SSL: error:05800074:x509 certificate routines::key values mismatch)
+nginx: configuration file /etc/nginx/nginx.conf test failed
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Compare the public keys: <code>openssl x509 -in cert.pem -noout -pubkey | openssl sha256</code> and <code>openssl pkey -in key.pem -pubout | openssl sha256</code>. If they differ, use the matching key (the one used for the CSR). If the bundle is in the wrong order, rebuild it server cert first: <code>cat example.com.crt intermediate.crt &gt; fullchain.crt</code>. Then <code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A certificate contains a public key; the matching private key must be configured next to it. When nginx loads <code>ssl_certificate</code> it uses the <strong>first</strong> certificate in that file as the server certificate and checks it against <code>ssl_certificate_key</code>. If the key pair doesn't match, it refuses to start.</p>
+<p>Older OpenSSL versions print the same error as <code>error:0B080074:x509 certificate routines:X509_check_private_key:key values mismatch</code>.</p>
+<h2 id="step-1-check-whether-the-key-matches">Step 1: check whether the key matches</h2>
+<p>Compare a hash of the public key from each file (works for RSA and ECDSA keys):</p>
+<pre><code class="language-bash">openssl x509 -in /etc/nginx/ssl/example.com.crt -noout -pubkey | openssl sha256
+openssl pkey -in /etc/nginx/ssl/example.com.key -pubout | openssl sha256
+</code></pre>
+<p>If the two hashes are identical, the key matches the first certificate in the file. If not, continue below.</p>
+<p>See which certificate is first in the file:</p>
+<pre><code class="language-bash">openssl x509 -in /etc/nginx/ssl/example.com.crt -noout -subject -issuer
+</code></pre>
+<p>The subject should be your domain (<code>CN = example.com</code>), not the CA's intermediate (<code>CN = R11</code>, <code>Sectigo RSA Domain Validation...</code>, etc.).</p>
+<h2 id="cause-1-the-bundle-is-in-the-wrong-order">Cause 1: the bundle is in the wrong order</h2>
+<p>When a CA sends a server certificate and an intermediate/CA bundle separately, they must be concatenated <strong>server certificate first</strong>:</p>
+<pre><code class="language-bash">cat example.com.crt intermediate.crt &gt; fullchain.crt
+</code></pre>
+<pre><code class="language-nginx">ssl_certificate     /etc/nginx/ssl/fullchain.crt;
+ssl_certificate_key /etc/nginx/ssl/example.com.key;
+</code></pre>
+<p>Reversing the order (<code>cat intermediate.crt example.com.crt</code>) produces exactly this error, because nginx then compares your key with the intermediate's public key.</p>
+<p>Also make sure each certificate block ends with a newline; if <code>-----END CERTIFICATE----------BEGIN CERTIFICATE-----</code> ends up on one line, fix it with a text editor.</p>
+<h2 id="cause-2-the-wrong-private-key">Cause 2: the wrong private key</h2>
+<p>Common ways this happens:</p>
+<ul>
+<li>A new CSR (and key) was generated for the renewal, but the old key is still configured.</li>
+<li>Several sites share a directory and the paths point at another domain's key.</li>
+<li>The certificate was reissued in the CA's dashboard with a different CSR.</li>
+</ul>
+<p>Find the right key by hashing each candidate:</p>
+<pre><code class="language-bash">for k in /etc/nginx/ssl/*.key; do
+  echo &quot;$k $(openssl pkey -in &quot;$k&quot; -pubout 2&gt;/dev/null | openssl sha256)&quot;
+done
+</code></pre>
+<p>If no key matches, you no longer have it. Generate a new key and CSR and have the certificate reissued:</p>
+<pre><code class="language-bash">openssl req -new -newkey rsa:2048 -nodes \
+  -keyout example.com.key -out example.com.csr -subj &quot;/CN=example.com&quot;
+</code></pre>
+<h2 id="cause-3-lets-encrypt-files-mixed-up">Cause 3: Let's Encrypt files mixed up</h2>
+<p>With Certbot, always pair files from the same <code>live</code> directory:</p>
+<pre><code class="language-nginx">ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
+ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+</code></pre>
+<p>Don't point at files under <code>archive/</code> with different numbers (<code>cert3.pem</code> with <code>privkey2.pem</code>); <code>live/</code> always links to the matching current pair. Using <code>chain.pem</code> as <code>ssl_certificate</code> also fails, because it only contains the intermediate.</p>
+<h2 id="apply-and-test">Apply and test</h2>
+<pre><code class="language-bash">sudo nginx -t
+sudo systemctl reload nginx
+openssl s_client -connect example.com:443 -servername example.com &lt;/dev/null | head -20
+</code></pre>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-err-ssl-protocol-error/">ERR_SSL_PROTOCOL_ERROR</a></li><li><a href="/web/web-net-err-cert-authority-invalid/">NET::ERR_CERT_AUTHORITY_INVALID</a></li><li><a href="/web/web-nginx-no-ssl-certificate-is-defined/">nginx: [emerg] no &quot;ssl_certificate&quot; is defined for the &quot;listen ... ssl&quot; directive</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

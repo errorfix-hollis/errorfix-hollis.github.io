@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSL: error:0480006C:PEM routines::no start line — how to fix</title>
+<meta name="description" content="OpenSSL opened the file but found no matching -----BEGIN ...----- line. The file is in DER format, is the wrong file, or is damaged. Convert it with openssl or point the setting to the right file.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-openssl-pem-routines-no-start-line/">
+<meta property="og:title" content="SSL: error:0480006C:PEM routines::no start line — how to fix"><meta property="og:description" content="OpenSSL opened the file but found no matching -----BEGIN ...----- line. The file is in DER format, is the wrong file, or is damaged. Convert it with openssl or point the setting to the right file.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-openssl-pem-routines-no-start-line/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "SSL: error:0480006C:PEM routines::no start line \u2014 how to fix", "description": "OpenSSL opened the file but found no matching -----BEGIN ...----- line. The file is in DER format, is the wrong file, or is damaged. Convert it with openssl or point the setting to the right file.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/web/web-openssl-pem-routines-no-start-line/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "SSL: error:0480006C:PEM routines::no start line", "item": "https://errorfix-hollis.github.io/web/web-openssl-pem-routines-no-start-line/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>SSL: error:0480006C:PEM routines::no start line — how to fix</h1>
+<pre class="err"><code>nginx: [emerg] cannot load certificate &quot;/etc/ssl/example.crt&quot;: PEM_read_bio_X509_AUX() failed (SSL: error:0480006C:PEM routines::no start line:Expecting: TRUSTED CERTIFICATE)
+Error: error:0480006C:PEM routines::no start line
+code: &#x27;ERR_OSSL_PEM_NO_START_LINE&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>head -1 file.crt</code>. It should be <code>-----BEGIN CERTIFICATE-----</code>. If you see binary data, convert it: <code>openssl x509 -inform DER -in file.crt -out file.pem</code>. If it says <code>PRIVATE KEY</code> or <code>PKCS7</code>, you've used the wrong file for the certificate setting.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>PEM files are text and start with a line such as <code>-----BEGIN CERTIFICATE-----</code>. OpenSSL read the whole file without finding the one it needs. <code>Expecting:</code> tells you which kind it was looking for. (<code>TRUSTED CERTIFICATE</code> in nginx's message is normal; an ordinary <code>CERTIFICATE</code> is accepted.)</p>
+<p>Look at the file:</p>
+<pre><code class="language-bash">head -1 example.crt
+file example.crt
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>First line</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-----BEGIN CERTIFICATE-----</code></td>
+<td>right type; see Causes 3 and 4</td>
+</tr>
+<tr>
+<td><code>-----BEGIN PRIVATE KEY-----</code></td>
+<td>this is the key, not the certificate</td>
+</tr>
+<tr>
+<td><code>-----BEGIN PKCS7-----</code></td>
+<td>a certificate bundle (<code>.p7b</code>), see Cause 1</td>
+</tr>
+<tr>
+<td><code>-----BEGIN CERTIFICATE REQUEST-----</code></td>
+<td>a CSR; you need the certificate your CA sent back</td>
+</tr>
+<tr>
+<td>unreadable characters</td>
+<td>binary DER or PKCS#12, see Cause 1</td>
+</tr>
+<tr>
+<td>nothing</td>
+<td>the file is empty</td>
+</tr>
+</tbody>
+</table>
+<p>Readable text above the BEGIN line, such as <code>Bag Attributes</code>, is harmless.</p>
+<h2 id="cause-1-the-certificate-is-in-another-format">Cause 1: the certificate is in another format</h2>
+<p>The file extension doesn't tell you the format: a <code>.crt</code> or <code>.cer</code> file can be text or binary.</p>
+<pre><code class="language-bash"># DER certificate to PEM
+openssl x509 -inform DER -in example.cer -out example.pem
+
+# DER private key to PEM
+openssl pkey -inform DER -in example.key -out key.pem
+
+# .p7b bundle to PEM
+openssl pkcs7 -print_certs -in example.p7b -out example.pem
+
+# .p12 / .pfx to PEM certificate and key
+openssl pkcs12 -in example.p12 -nokeys -out example.pem
+openssl pkcs12 -in example.p12 -nocerts -noenc -out key.pem
+</code></pre>
+<p><code>-noenc</code> writes the key without a passphrase, so restrict it: <code>chmod 600 key.pem</code>. In OpenSSL versions before 3.0 the option is called <code>-nodes</code>.</p>
+<p>The <code>openssl x509</code> command in OpenSSL 3 detects DER by itself. So <code>openssl x509 -in example.crt -noout -subject</code> can succeed while nginx or Node still rejects the file. Trust <code>head -1</code>.</p>
+<h2 id="cause-2-certificate-and-key-are-swapped">Cause 2: certificate and key are swapped</h2>
+<p>In nginx, check that each setting points to the right file:</p>
+<pre><code class="language-nginx">ssl_certificate     /etc/ssl/example.pem;   # BEGIN CERTIFICATE
+ssl_certificate_key /etc/ssl/key.pem;       # BEGIN PRIVATE KEY
+</code></pre>
+<pre><code class="language-bash">sudo nginx -t
+</code></pre>
+<p>In Node, <code>cert</code> takes the certificate and <code>key</code> the private key.</p>
+<h2 id="cause-3-the-text-was-damaged-by-copy-and-paste">Cause 3: the text was damaged by copy and paste</h2>
+<p>The BEGIN line must have exactly five dashes on each side, start at the left margin and be on its own line. These all cause the error:</p>
+<ul>
+<li>spaces in front of the lines, for example after pasting from YAML</li>
+<li>the whole certificate on one line</li>
+<li>a missing dash</li>
+</ul>
+<p>Remove leading spaces with:</p>
+<pre><code class="language-bash">sed 's/^[[:space:]]*//' example.crt &gt; fixed.pem
+</code></pre>
+<p>Then check it:</p>
+<pre><code class="language-bash">openssl x509 -in fixed.pem -noout -subject -dates
+</code></pre>
+<h2 id="cause-4-the-file-is-utf-16">Cause 4: the file is UTF-16</h2>
+<p>If <code>file</code> says <code>UTF-16</code>, convert it. The text can look almost normal in a terminal:</p>
+<pre><code class="language-bash">iconv -f UTF-16 -t UTF-8 example.crt &gt; example.pem
+</code></pre>
+<p>Windows line endings (CRLF) are not a problem for OpenSSL.</p>
+<h2 id="cause-5-a-certificate-in-an-environment-variable">Cause 5: a certificate in an environment variable</h2>
+<p>Many <code>.env</code> files and dashboards store the line breaks as the two characters <code>\n</code>. Turn them back into real ones:</p>
+<pre><code class="language-js">const cert = process.env.TLS_CERT.replace(/\\n/g, '\n');
+</code></pre>
+<h2 id="the-key-gives-a-different-message">The key gives a different message</h2>
+<p>With OpenSSL 3, a bad private key usually shows <code>error:1E08010C:DECODER routines::unsupported</code> instead. The checks are the same, but look at the key file.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-curl-60-ssl-certificate-problem/">curl: (60) SSL certificate problem: unable to get local issuer certificate</a></li><li><a href="/web/web-nginx-no-ssl-certificate-is-defined/">nginx: [emerg] no &quot;ssl_certificate&quot; is defined for the &quot;listen ... ssl&quot; directive</a></li><li><a href="/web/web-nginx-ssl-ctx-use-privatekey-failed-key-values-mismatch/">nginx: [emerg] SSL_CTX_use_PrivateKey failed (SSL: key values mismatch)</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

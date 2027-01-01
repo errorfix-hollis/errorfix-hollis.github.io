@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>401 Unauthorized — how to fix</title>
+<meta name="description" content="The server did not accept the request&#x27;s credentials: the Authorization header is missing, malformed, expired or wrong. 401 means &quot;who are you?&quot;; 403 means &quot;I know who you are, and the answer is no&quot;.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-401-unauthorized/">
+<meta property="og:title" content="401 Unauthorized — how to fix"><meta property="og:description" content="The server did not accept the request&#x27;s credentials: the Authorization header is missing, malformed, expired or wrong. 401 means &quot;who are you?&quot;; 403 means &quot;I know who you are, and the answer is no&quot;.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-401-unauthorized/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "401 Unauthorized \u2014 how to fix", "description": "The server did not accept the request's credentials: the Authorization header is missing, malformed, expired or wrong. 401 means \"who are you?\"; 403 means \"I know who you are, and the answer is no\".", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/web/web-401-unauthorized/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "401 Unauthorized", "item": "https://errorfix-hollis.github.io/web/web-401-unauthorized/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>401 Unauthorized — how to fix</h1>
+<pre class="err"><code>HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer error=&quot;invalid_token&quot;
+{&quot;message&quot;:&quot;Unauthorized&quot;,&quot;statusCode&quot;:401}
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Send valid credentials in the right format: <code>curl -H "Authorization: Bearer $TOKEN" https://api.example.com/me</code>. Check the token isn't expired (decode it), that the header name and <code>Bearer</code> prefix are correct, that you're using the right key for the environment, and that CORS preflight <code>OPTIONS</code> requests are allowed without auth.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The server requires authentication for this resource and the request either had no credentials or had ones it rejected. A correct 401 response includes a <code>WWW-Authenticate</code> header naming the expected scheme (<code>Basic</code>, <code>Bearer</code>, ...), sometimes with a reason:</p>
+<pre><code class="language-bash">curl -i https://api.example.com/me
+</code></pre>
+<p>Compare with <strong>403 Forbidden</strong>: there, the server recognised you but you lack permission. Re-logging in fixes a 401; it usually doesn't fix a 403.</p>
+<h2 id="cause-1-the-authorization-header-is-missing-or-malformed">Cause 1: the Authorization header is missing or malformed</h2>
+<p>Common mistakes: forgetting the <code>Bearer</code> prefix, a typo in the header name, quotes or a newline inside the token, or the header not being forwarded.</p>
+<pre><code class="language-bash"># correct
+curl -H &quot;Authorization: Bearer $TOKEN&quot; https://api.example.com/me
+
+# HTTP Basic
+curl -u alice:secret https://api.example.com/me
+</code></pre>
+<pre><code class="language-js">fetch('/api/me', {
+  headers: { Authorization: `Bearer ${token}` },
+});
+</code></pre>
+<p>If you read the token from a file or env var, strip whitespace: <code>TOKEN=$(tr -d '\n' &lt; token.txt)</code>.</p>
+<h2 id="cause-2-the-token-is-expired-or-for-a-different-audience">Cause 2: the token is expired or for a different audience</h2>
+<p>JWT access tokens are short-lived. Paste the token into the <a href="/tools/jwt-decoder/">JWT decoder</a> and check <code>exp</code> (expiry, Unix seconds — convert it with the <a href="/tools/unix-timestamp-converter/">timestamp converter</a>), <code>aud</code> and <code>iss</code>. Fix by refreshing the token, or by requesting it for the API's audience. A server clock that is off by minutes also causes valid tokens to be rejected; check <code>timedatectl</code> on the server.</p>
+<h2 id="cause-3-wrong-key-or-wrong-environment">Cause 3: wrong key or wrong environment</h2>
+<p>A test-mode API key sent to the live endpoint, a key that was rotated or revoked, or a staging token sent to production all produce 401. Regenerate the key in the provider's dashboard and make sure the deployed app reads the new value (restart it after changing env vars).</p>
+<h2 id="cause-4-the-proxy-drops-the-header">Cause 4: the proxy drops the header</h2>
+<p>Some setups strip <code>Authorization</code> before it reaches the app. With nginx, <code>proxy_pass</code> forwards it by default, but check you're not overriding it. With Apache + PHP-FPM/CGI the header is often lost; a common workaround is:</p>
+<pre><code class="language-apache">SetEnvIf Authorization &quot;(.*)&quot; HTTP_AUTHORIZATION=$1
+</code></pre>
+<p>Log the incoming headers in the app to confirm what actually arrives.</p>
+<h2 id="cause-5-cors-preflight-is-being-authenticated">Cause 5: CORS preflight is being authenticated</h2>
+<p>When a browser sends a cross-origin request with an <code>Authorization</code> header, it first sends an <code>OPTIONS</code> preflight <strong>without</strong> credentials. If your auth middleware runs on <code>OPTIONS</code> too, the preflight gets a 401 and the browser reports a CORS error. Let <code>OPTIONS</code> requests through before the auth check (most CORS middleware does this when registered before the auth middleware).</p>
+<h2 id="cause-6-cookies-not-sent">Cause 6: cookies not sent</h2>
+<p>For cookie-based sessions on a different origin, <code>fetch</code> needs <code>credentials: 'include'</code>, and the cookie needs <code>SameSite=None; Secure</code>. Otherwise the session cookie is never sent and every request is anonymous.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-the-requested-url-returned-error-401/">fatal: unable to access: The requested URL returned error: 401</a></li><li><a href="/web/web-cors-no-access-control-allow-origin/">has been blocked by CORS policy: No &#x27;Access-Control-Allow-Origin&#x27; header is present on the requested resource</a></li><li><a href="/web/web-nginx-403-forbidden/">403 Forbidden nginx</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li><li><a href="/web/web-405-method-not-allowed/">405 Method Not Allowed</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

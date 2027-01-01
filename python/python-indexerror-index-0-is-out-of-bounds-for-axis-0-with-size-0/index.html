@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IndexError: index 0 is out of bounds for axis 0 with size 0 (Python) — how to fix</title>
+<meta name="description" content="You indexed a NumPy array (or a pandas `.values` array) that is empty. Something upstream (a filter, `np.where`, a file load) returned zero elements.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-indexerror-index-0-is-out-of-bounds-for-axis-0-with-size-0/">
+<meta property="og:title" content="IndexError: index 0 is out of bounds for axis 0 with size 0 (Python) — how to fix"><meta property="og:description" content="You indexed a NumPy array (or a pandas `.values` array) that is empty. Something upstream (a filter, `np.where`, a file load) returned zero elements.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-indexerror-index-0-is-out-of-bounds-for-axis-0-with-size-0/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "IndexError: index 0 is out of bounds for axis 0 with size 0 (Python) \u2014 how to fix", "description": "You indexed a NumPy array (or a pandas `.values` array) that is empty. Something upstream (a filter, `np.where`, a file load) returned zero elements.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/python/python-indexerror-index-0-is-out-of-bounds-for-axis-0-with-size-0/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "IndexError: index 0 is out of bounds for axis 0 with size 0", "item": "https://errorfix-hollis.github.io/python/python-indexerror-index-0-is-out-of-bounds-for-axis-0-with-size-0/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>IndexError: index 0 is out of bounds for axis 0 with size 0 (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;main.py&quot;, line 12, in &lt;module&gt;
+    first = arr[0]
+            ~~~^^^
+IndexError: index 0 is out of bounds for axis 0 with size 0
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the array is not empty before indexing: <code>if arr.size: first = arr[0]</code>. Then find why it's empty: print <code>arr.shape</code> after each filter step. For <code>np.where(...)[0][0]</code> and pandas <code>df[mask]['col'].values[0]</code>, handle the no-match case explicitly.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The message reads: along axis 0 (rows/the first dimension) the array has <strong>size 0</strong>, so not even index 0 exists. The indexing itself is fine; the array is empty.</p>
+<p>Variants say the same thing with other numbers: <code>index 3 is out of bounds for axis 0 with size 3</code> (off by one) or <code>index 0 is out of bounds for axis 1 with size 0</code> (no columns).</p>
+<p>Print the shape right before the failing line:</p>
+<pre><code class="language-python">print(arr.shape, arr.dtype)
+</code></pre>
+<h2 id="cause-1-npwhere-found-nothing">Cause 1: <code>np.where</code> found nothing</h2>
+<p><code>np.where(cond)</code> returns a tuple of index arrays. With no matches they are empty, and <code>[0][0]</code> fails:</p>
+<pre><code class="language-python">idx = np.where(names == &quot;bob&quot;)[0]
+if idx.size == 0:
+    raise ValueError(&quot;bob not found&quot;)      # or handle it
+first = idx[0]
+</code></pre>
+<p>To get the first match or a default, <code>np.flatnonzero(cond)</code> returns a flat index array you can check the same way.</p>
+<h2 id="cause-2-a-boolean-filter-removed-every-row">Cause 2: a boolean filter removed every row</h2>
+<pre><code class="language-python">selected = data[data[:, 2] &gt; 100]
+selected[0]            # IndexError if no row has column 2 &gt; 100
+</code></pre>
+<p>Check the condition and the data (wrong column index, values are strings, NaN everywhere, wrong units). Guard the access:</p>
+<pre><code class="language-python">if selected.size:
+    print(selected[0])
+</code></pre>
+<h2 id="cause-3-pandas-lookups-with-values0">Cause 3: pandas lookups with <code>.values[0]</code></h2>
+<p>A very common pattern:</p>
+<pre><code class="language-python">price = df[df[&quot;sku&quot;] == sku][&quot;price&quot;].values[0]
+</code></pre>
+<p>If <code>sku</code> isn't in the frame (typo, whitespace, different type like <code>"42"</code> vs <code>42</code>), the filter is empty and <code>.values[0]</code> raises this error. Handle the miss:</p>
+<pre><code class="language-python">match = df.loc[df[&quot;sku&quot;] == sku, &quot;price&quot;]
+if match.empty:
+    price = None
+else:
+    price = match.iloc[0]
+</code></pre>
+<p>(<code>.iloc[0]</code> on an empty Series raises <code>IndexError: single positional indexer is out-of-bounds</code>, the pandas version of the same problem.)</p>
+<p>Check for type and whitespace issues:</p>
+<pre><code class="language-python">df[&quot;sku&quot;] = df[&quot;sku&quot;].astype(str).str.strip()
+</code></pre>
+<h2 id="cause-4-data-failed-to-load">Cause 4: data failed to load</h2>
+<p>Empty input files, a wrong path to a glob, or a failed image read all produce empty arrays:</p>
+<pre><code class="language-python">files = sorted(glob.glob(&quot;data/*.csv&quot;))
+print(len(files))      # 0 -&gt; wrong path or working directory
+
+arr = np.loadtxt(&quot;data.txt&quot;, ndmin=1)
+print(arr.shape)
+</code></pre>
+<p><code>cv2.imread</code> returns <code>None</code> (not an empty array) on failure, which gives a different error; still check it before indexing.</p>
+<h2 id="cause-5-off-by-one-in-a-loop">Cause 5: off-by-one in a loop</h2>
+<pre><code class="language-python">for i in range(len(arr) + 1):   # last i is out of bounds
+    arr[i]
+</code></pre>
+<p>Iterate directly (<code>for x in arr:</code>) or use <code>range(len(arr))</code>. With <code>arr[i + 1]</code> inside the loop, stop at <code>len(arr) - 1</code>.</p>
+<h2 id="cause-6-pre-allocated-with-the-wrong-shape">Cause 6: pre-allocated with the wrong shape</h2>
+<pre><code class="language-python">out = np.empty((0, 3))    # zero rows
+out[0] = [1, 2, 3]        # IndexError
+</code></pre>
+<p>Allocate the right number of rows (<code>np.empty((n, 3))</code>), or collect rows in a list and call <code>np.array(rows)</code> at the end.</p>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-indexerror-list-index-out-of-range/">IndexError: list index out of range</a></li><li><a href="/python/python-keyerror/">KeyError</a></li><li><a href="/python/python-valueerror-setting-an-array-element-with-a-sequence/">ValueError: setting an array element with a sequence.</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

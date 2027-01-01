@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>npm ERR! code ECONNRESET — how to fix</title>
+<meta name="description" content="The TCP connection to the npm registry was closed abruptly in the middle of a request. Usually a proxy, VPN, firewall or flaky network is cutting it off, or npm is configured with a stale proxy setting.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/npm-err-code-econnreset/">
+<meta property="og:title" content="npm ERR! code ECONNRESET — how to fix"><meta property="og:description" content="The TCP connection to the npm registry was closed abruptly in the middle of a request. Usually a proxy, VPN, firewall or flaky network is cutting it off, or npm is configured with a stale proxy setting.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/npm-err-code-econnreset/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "npm ERR! code ECONNRESET \u2014 how to fix", "description": "The TCP connection to the npm registry was closed abruptly in the middle of a request. Usually a proxy, VPN, firewall or flaky network is cutting it off, or npm is configured with a stale proxy setting.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/npm/npm-err-code-econnreset/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "npm ERR! code ECONNRESET", "item": "https://errorfix-hollis.github.io/npm/npm-err-code-econnreset/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>npm ERR! code ECONNRESET — how to fix</h1>
+<pre class="err"><code>npm ERR! code ECONNRESET
+npm ERR! syscall read
+npm ERR! errno ECONNRESET
+npm ERR! network request to https://registry.npmjs.org/react failed, reason: read ECONNRESET
+npm ERR! network This is a problem related to network connectivity.
+npm ERR! network In most cases you are behind a proxy or have bad network settings.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Retry first. Then check proxy settings with <code>npm config get proxy</code> and <code>npm config get https-proxy</code>; remove stale ones with <code>npm config delete proxy</code> and <code>npm config delete https-proxy</code>, or set the correct proxy. On unstable networks raise retries: <code>npm config set fetch-retries 5</code> and <code>npm config set fetch-retry-maxtimeout 120000</code>, and lower parallelism with <code>npm config set maxsockets 5</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ECONNRESET</code> is the operating system telling npm that the other side (or something in between) reset the connection. npm sent a request to the registry, and before the response finished, the socket was killed. On npm 10+ the same error is printed as <code>npm error code ECONNRESET</code>.</p>
+<p>It is almost never a problem with your <code>package.json</code>. Look at the network path between your machine and <code>registry.npmjs.org</code> (or your private registry).</p>
+<p>Quick checks:</p>
+<pre><code class="language-bash">npm ping                                  # can npm reach the registry?
+curl -I https://registry.npmjs.org/react  # does plain HTTPS work?
+npm config list                           # look for proxy, https-proxy, registry
+</code></pre>
+<h2 id="cause-1-a-stale-or-wrong-proxy-setting">Cause 1: a stale or wrong proxy setting</h2>
+<p>A <code>proxy</code>/<code>https-proxy</code> left in <code>~/.npmrc</code> from an old job or VPN sends every request to a proxy that drops it. Environment variables <code>HTTP_PROXY</code> / <code>HTTPS_PROXY</code> are also used.</p>
+<pre><code class="language-bash">npm config get proxy
+npm config get https-proxy
+env | grep -i proxy
+</code></pre>
+<p>If you are <strong>not</strong> behind a proxy, remove them:</p>
+<pre><code class="language-bash">npm config delete proxy
+npm config delete https-proxy
+unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
+</code></pre>
+<p>If you <strong>are</strong> behind a corporate proxy, set it explicitly (URL-encode special characters in the password):</p>
+<pre><code class="language-bash">npm config set proxy http://user:pass@proxy.company.com:8080
+npm config set https-proxy http://user:pass@proxy.company.com:8080
+</code></pre>
+<p>A proxy that intercepts TLS usually produces a certificate error next; see <a href="/npm/npm-self-signed-cert-in-chain/">SELF_SIGNED_CERT_IN_CHAIN</a>.</p>
+<h2 id="cause-2-flaky-wi-fi-vpn-or-a-firewall-killing-long-downloads">Cause 2: flaky Wi-Fi, VPN or a firewall killing long downloads</h2>
+<p>Large installs open many parallel connections. Unstable links, some VPN clients, and antivirus/firewall software with "web protection" may reset some of them.</p>
+<p>Make npm more tolerant:</p>
+<pre><code class="language-bash">npm config set fetch-retries 5
+npm config set fetch-retry-mintimeout 20000
+npm config set fetch-retry-maxtimeout 120000
+npm config set maxsockets 5
+</code></pre>
+<p>Then try again, ideally on a different network (e.g. a phone hotspot) or with the VPN off to see whether it's the network. Temporarily disabling HTTPS scanning in antivirus software is another quick test.</p>
+<h2 id="cause-3-ipv6-path-is-broken">Cause 3: IPv6 path is broken</h2>
+<p>If your machine has IPv6 but the route doesn't actually work, connections can be reset or hang. On Node.js 17+, try preferring IPv4:</p>
+<pre><code class="language-bash">NODE_OPTIONS=--dns-result-order=ipv4first npm install
+</code></pre>
+<p>If that fixes it, the real fix is on the network (router/ISP IPv6 settings).</p>
+<h2 id="cause-4-wrong-registry-url-or-a-private-registry-problem">Cause 4: wrong registry URL or a private registry problem</h2>
+<pre><code class="language-bash">npm config get registry
+</code></pre>
+<p>It should be <code>https://registry.npmjs.org/</code> unless you use a private registry. A typo, <code>http://</code> where the server only speaks HTTPS, or an overloaded Nexus/Artifactory/Verdaccio instance can reset connections. Reset to the default with:</p>
+<pre><code class="language-bash">npm config set registry https://registry.npmjs.org/
+</code></pre>
+<p>Also check project-level <code>.npmrc</code> files, which override your user settings.</p>
+<h2 id="cause-5-corrupted-cache-or-half-finished-install">Cause 5: corrupted cache or half-finished install</h2>
+<p>After the network is fixed, clean leftovers and reinstall:</p>
+<pre><code class="language-bash">npm cache verify
+rm -rf node_modules
+npm install
+</code></pre>
+<p>Keep <code>package-lock.json</code> unless you intend to re-resolve versions.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/npm-err-code-err-socket-timeout/">npm ERR! code ERR_SOCKET_TIMEOUT</a></li><li><a href="/npm/npm-err-code-etimedout/">npm ERR! code ETIMEDOUT</a></li><li><a href="/npm/npm-self-signed-cert-in-chain/">npm ERR! code SELF_SIGNED_CERT_IN_CHAIN</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

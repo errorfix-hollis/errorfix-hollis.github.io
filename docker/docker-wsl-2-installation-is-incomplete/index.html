@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WSL 2 installation is incomplete. (Docker) — how to fix</title>
+<meta name="description" content="Docker Desktop on Windows uses the WSL 2 backend, and it found WSL 2 missing or only partly set up: usually the WSL kernel is not installed or outdated, or the Windows features WSL 2 needs are not enabled.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-wsl-2-installation-is-incomplete/">
+<meta property="og:title" content="WSL 2 installation is incomplete. (Docker) — how to fix"><meta property="og:description" content="Docker Desktop on Windows uses the WSL 2 backend, and it found WSL 2 missing or only partly set up: usually the WSL kernel is not installed or outdated, or the Windows features WSL 2 needs are not enabled.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-wsl-2-installation-is-incomplete/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "WSL 2 installation is incomplete. (Docker) \u2014 how to fix", "description": "Docker Desktop on Windows uses the WSL 2 backend, and it found WSL 2 missing or only partly set up: usually the WSL kernel is not installed or outdated, or the Windows features WSL 2 needs are not enabled.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/docker/docker-wsl-2-installation-is-incomplete/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "WSL 2 installation is incomplete.", "item": "https://errorfix-hollis.github.io/docker/docker-wsl-2-installation-is-incomplete/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>WSL 2 installation is incomplete. (Docker) — how to fix</h1>
+<pre class="err"><code>WSL 2 installation is incomplete.
+The WSL 2 Linux kernel is now installed using a separate MSI update package. Please click the link and follow the instructions to install the kernel update: https://aka.ms/wsl2kernel.
+Press Restart after installing the Linux kernel.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> In an admin PowerShell run <code>wsl --update</code>, then <code>wsl --set-default-version 2</code>, then restart Windows and Docker Desktop. If <code>wsl</code> is missing, run <code>wsl --install</code>. Make sure virtualization is enabled in BIOS/UEFI (Task Manager &gt; Performance &gt; CPU shows 'Virtualization: Enabled').</p>
+<h2 id="what-it-means">What it means</h2>
+<p>WSL 2 runs a real Linux kernel in a lightweight VM. Docker Desktop's default backend needs three things on Windows:</p>
+<ol>
+<li>The <strong>Windows Subsystem for Linux</strong> feature.</li>
+<li>The <strong>Virtual Machine Platform</strong> feature.</li>
+<li>The <strong>WSL 2 Linux kernel</strong> (installed and updated separately from Windows).</li>
+</ol>
+<p>The message appears when one of them is missing, most often the kernel. Check what you have in PowerShell:</p>
+<pre><code class="language-powershell">wsl --status
+wsl --version
+</code></pre>
+<p>If <code>wsl --version</code> is not recognized, you have the old in-Windows WSL; updating fixes that too.</p>
+<h2 id="fix-1-install-or-update-the-wsl-kernel">Fix 1: install or update the WSL kernel</h2>
+<p>Open <strong>PowerShell as Administrator</strong>:</p>
+<pre><code class="language-powershell">wsl --update
+wsl --set-default-version 2
+wsl --shutdown
+</code></pre>
+<p>Then restart Docker Desktop (or click <strong>Restart</strong> in its dialog). On machines without Microsoft Store access, <code>wsl --update --web-download</code> downloads from GitHub instead of the Store.</p>
+<p>The manual alternative is the kernel MSI linked from the message (<code>https://aka.ms/wsl2kernel</code>), but <code>wsl --update</code> is simpler on current Windows 10/11.</p>
+<h2 id="fix-2-enable-the-required-windows-features">Fix 2: enable the required Windows features</h2>
+<p>If WSL itself isn't installed, the easiest route is:</p>
+<pre><code class="language-powershell">wsl --install
+</code></pre>
+<p>This enables the features and installs a default distribution. To enable just the features:</p>
+<pre><code class="language-powershell">dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+</code></pre>
+<p><strong>Restart Windows</strong> after enabling features; Docker won't see them until then.</p>
+<p>You can also do this in <em>Turn Windows features on or off</em>: tick <em>Virtual Machine Platform</em> and <em>Windows Subsystem for Linux</em>.</p>
+<h2 id="fix-3-virtualization-is-disabled-in-firmware">Fix 3: virtualization is disabled in firmware</h2>
+<p>WSL 2 needs hardware virtualization (Intel VT-x / AMD-V, often called "SVM Mode" on AMD boards). Check <em>Task Manager &gt; Performance &gt; CPU</em>: it must show <strong>Virtualization: Enabled</strong>. If it says Disabled, reboot into BIOS/UEFI setup and enable it.</p>
+<p>Inside a VM (e.g. Windows running in VMware or Hyper-V), nested virtualization must be enabled on the host for WSL 2 to work.</p>
+<h2 id="fix-4-your-windows-build-is-too-old">Fix 4: your Windows build is too old</h2>
+<p>WSL 2 requires a reasonably recent Windows 10 or Windows 11 build. Run <code>winver</code>; if you are on an old build, install pending Windows Updates, then repeat Fix 1.</p>
+<h2 id="fix-5-switch-docker-to-the-hyper-v-backend-proenterprise-only">Fix 5: switch Docker to the Hyper-V backend (Pro/Enterprise only)</h2>
+<p>On Windows Pro, Enterprise or Education you can avoid WSL 2: Docker Desktop <em>Settings &gt; General</em>, untick <strong>Use the WSL 2 based engine</strong>, and make sure the Hyper-V feature is enabled. Windows Home has no Hyper-V, so WSL 2 is the only option there.</p>
+<h2 id="after-it-starts">After it starts</h2>
+<p>Verify from PowerShell:</p>
+<pre><code class="language-powershell">wsl -l -v
+docker run --rm hello-world
+</code></pre>
+<p><code>wsl -l -v</code> should list <code>docker-desktop</code> with VERSION 2.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li><li><a href="/docker/docker-error-during-connect-pipe-docker-engine/">error during connect: open //./pipe/docker_engine: The system cannot find the file specified.</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-buildx-build-requires-exactly-1-argument/">ERROR: &quot;docker buildx build&quot; requires exactly 1 argument.</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

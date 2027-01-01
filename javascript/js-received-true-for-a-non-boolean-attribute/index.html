@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warning: Received `true` for a non-boolean attribute (JavaScript) — how to fix</title>
+<meta name="description" content="A custom prop with a boolean value reached a real DOM element, and React won&#x27;t write a boolean to an unknown HTML attribute. Stop forwarding the prop to the DOM (styled-components transient $props, destructuring) or convert it to a string.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-received-true-for-a-non-boolean-attribute/">
+<meta property="og:title" content="Warning: Received `true` for a non-boolean attribute (JavaScript) — how to fix"><meta property="og:description" content="A custom prop with a boolean value reached a real DOM element, and React won&#x27;t write a boolean to an unknown HTML attribute. Stop forwarding the prop to the DOM (styled-components transient $props, destructuring) or convert it to a string.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-received-true-for-a-non-boolean-attribute/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Warning: Received `true` for a non-boolean attribute (JavaScript) \u2014 how to fix", "description": "A custom prop with a boolean value reached a real DOM element, and React won't write a boolean to an unknown HTML attribute. Stop forwarding the prop to the DOM (styled-components transient $props, destructuring) or convert it to a string.", "dateModified": "2026-12-07", "url": "https://errorfix-hollis.github.io/javascript/js-received-true-for-a-non-boolean-attribute/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "Warning: Received `true` for a non-boolean attribute", "item": "https://errorfix-hollis.github.io/javascript/js-received-true-for-a-non-boolean-attribute/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>Warning: Received `true` for a non-boolean attribute (JavaScript) — how to fix</h1>
+<pre class="err"><code>Warning: Received `true` for a non-boolean attribute `active`.
+
+If you want to write it to the DOM, pass a string instead: active=&quot;true&quot; or active={value.toString()}.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> With styled-components, prefix styling-only props with <code>$</code> (<code>&lt;Button $active={isActive}&gt;</code> and use <code>props.$active</code> in the styles). In your own components, pull the prop out before spreading: <code>const { active, ...rest } = props; return &lt;button {...rest} /&gt;</code>. If you really want the attribute in the HTML, use a string or a <code>data-</code> attribute: <code>data-active={String(active)}</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>React passes unknown props on host elements (<code>&lt;div&gt;</code>, <code>&lt;button&gt;</code>, <code>&lt;a&gt;</code>) through to the DOM as attributes. HTML attributes are strings, and React only accepts booleans for attributes it knows are boolean (<code>disabled</code>, <code>checked</code>, <code>hidden</code>...). For anything else it warns and drops the value. <code>Received false for a non-boolean attribute</code> is the same warning for <code>false</code>.</p>
+<p>The warning is usually a sign that a component meant for styling or logic leaked its props onto the DOM.</p>
+<h2 id="cause-1-styled-components-most-common">Cause 1: styled-components (most common)</h2>
+<p>styled-components forwards props to the underlying HTML element when it's a valid attribute name or not filtered:</p>
+<pre><code class="language-jsx">const Tab = styled.button`
+  color: ${(p) =&gt; (p.active ? &quot;blue&quot; : &quot;gray&quot;)};
+`;
+&lt;Tab active={isActive}&gt;Home&lt;/Tab&gt;   // warning: active reaches &lt;button&gt;
+</code></pre>
+<p>Fix: use a <strong>transient prop</strong> (prefix <code>$</code>), which styled-components never passes to the DOM (v5.1+):</p>
+<pre><code class="language-jsx">const Tab = styled.button`
+  color: ${(p) =&gt; (p.$active ? &quot;blue&quot; : &quot;gray&quot;)};
+`;
+&lt;Tab $active={isActive}&gt;Home&lt;/Tab&gt;
+</code></pre>
+<p>Or filter explicitly:</p>
+<pre><code class="language-jsx">const Tab = styled.button.withConfig({
+  shouldForwardProp: (prop) =&gt; prop !== &quot;active&quot;,
+})`...`;
+</code></pre>
+<p>Emotion and MUI's <code>styled()</code> use the same <code>shouldForwardProp</code> option:</p>
+<pre><code class="language-jsx">const Tab = styled(&quot;button&quot;, { shouldForwardProp: (prop) =&gt; prop !== &quot;active&quot; })(
+  ({ active }) =&gt; ({ color: active ? &quot;blue&quot; : &quot;gray&quot; })
+);
+</code></pre>
+<h2 id="cause-2-spreading-all-props-onto-a-dom-element">Cause 2: spreading all props onto a DOM element</h2>
+<pre><code class="language-jsx">function Card(props) {
+  return &lt;div className=&quot;card&quot; {...props} /&gt;;   // forwards `elevated`, `active`, ...
+}
+&lt;Card elevated /&gt;
+</code></pre>
+<p>Destructure the custom props first:</p>
+<pre><code class="language-jsx">function Card({ elevated, active, ...rest }) {
+  return &lt;div className={elevated ? &quot;card card--elevated&quot; : &quot;card&quot;} {...rest} /&gt;;
+}
+</code></pre>
+<h2 id="cause-3-you-want-the-attribute-in-the-html">Cause 3: you want the attribute in the HTML</h2>
+<p>Use a string, as the warning suggests, or better a <code>data-*</code> attribute, which is valid HTML and easy to target in CSS:</p>
+<pre><code class="language-jsx">&lt;li data-active={String(isActive)}&gt;Home&lt;/li&gt;
+</code></pre>
+<pre><code class="language-css">li[data-active=&quot;true&quot;] { font-weight: bold; }
+</code></pre>
+<p>For ARIA attributes use strings too: <code>aria-expanded={open ? "true" : "false"}</code> (React also accepts booleans for <code>aria-*</code>).</p>
+<h2 id="cause-4-conditional-values-that-evaluate-to-a-boolean">Cause 4: conditional values that evaluate to a boolean</h2>
+<pre><code class="language-jsx">&lt;a href={url} target={external &amp;&amp; &quot;_blank&quot;}&gt;
+</code></pre>
+<p>When <code>external</code> is <code>false</code> this passes <code>false</code> to <code>target</code>. Use <code>undefined</code> to omit the attribute:</p>
+<pre><code class="language-jsx">&lt;a href={url} target={external ? &quot;_blank&quot; : undefined}&gt;
+</code></pre>
+<h2 id="related">Related</h2>
+<p>Unknown camelCase props trigger the sibling warning <a href="/javascript/js-react-does-not-recognize-the-prop-on-a-dom-element/">React does not recognize the prop on a DOM element</a>; the fixes are the same.</p>
+<p class="upd">Last updated 2026-12-07.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-each-child-in-a-list-should-have-a-unique-key-prop/">Each child in a list should have a unique &quot;key&quot; prop.</a></li><li><a href="/javascript/js-objects-are-not-valid-as-a-react-child/">Objects are not valid as a React child</a></li><li><a href="/javascript/js-react-does-not-recognize-the-prop-on-a-dom-element/">Warning: React does not recognize the `X` prop on a DOM element.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

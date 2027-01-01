@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>go: cannot find GOROOT directory — how to fix</title>
+<meta name="description" content="The GOROOT environment variable (or a GOROOT entry in your Go env file) points to a folder that no longer contains a Go installation, often after upgrading, moving or reinstalling Go.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-cannot-find-goroot-directory/">
+<meta property="og:title" content="go: cannot find GOROOT directory — how to fix"><meta property="og:description" content="The GOROOT environment variable (or a GOROOT entry in your Go env file) points to a folder that no longer contains a Go installation, often after upgrading, moving or reinstalling Go.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-cannot-find-goroot-directory/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "go: cannot find GOROOT directory \u2014 how to fix", "description": "The GOROOT environment variable (or a GOROOT entry in your Go env file) points to a folder that no longer contains a Go installation, often after upgrading, moving or reinstalling Go.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/go/go-cannot-find-goroot-directory/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "go: cannot find GOROOT directory", "item": "https://errorfix-hollis.github.io/go/go-cannot-find-goroot-directory/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>go: cannot find GOROOT directory — how to fix</h1>
+<pre class="err"><code>go: cannot find GOROOT directory: /usr/local/go
+go: cannot find GOROOT directory: c:\go
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Usually you don't need GOROOT at all: remove it with <code>unset GOROOT</code> and delete the <code>export GOROOT=...</code> line from ~/.bashrc / ~/.zshrc (on Windows, delete the GOROOT user/system variable). Then check <code>which go</code> and <code>go env GOROOT</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>GOROOT</code> is where the Go toolchain itself (compiler, standard library) is installed. The <code>go</code> command can work this out on its own from the location of the <code>go</code> binary, so normally you never set it. If <code>GOROOT</code> <strong>is</strong> set and the directory doesn't exist, <code>go</code> refuses to run with this error.</p>
+<p>Typical triggers:</p>
+<ul>
+<li>You installed Go to a new location, or installed it with a package manager, but an old <code>export GOROOT=/usr/local/go</code> is still in your shell profile.</li>
+<li>Homebrew upgraded Go and <code>GOROOT</code> pointed at a versioned Cellar path that was removed.</li>
+<li>On Windows, the installer was removed or changed, and a <code>GOROOT</code> variable still points to <code>C:\Go</code>.</li>
+</ul>
+<h2 id="step-1-see-where-it-comes-from">Step 1: see where it comes from</h2>
+<pre><code class="language-bash">echo &quot;$GOROOT&quot;
+which -a go
+grep -n GOROOT ~/.bashrc ~/.bash_profile ~/.profile ~/.zshrc 2&gt;/dev/null
+</code></pre>
+<p>Go also reads settings from its env file. Print its path:</p>
+<pre><code class="language-bash">go env GOENV
+</code></pre>
+<p>(If <code>go</code> fails entirely, look at <code>~/.config/go/env</code> on Linux, <code>~/Library/Application Support/go/env</code> on macOS, or <code>%AppData%\go\env</code> on Windows.) If that file has a <code>GOROOT=</code> line, remove it.</p>
+<h2 id="fix-1-unset-goroot-recommended">Fix 1: unset GOROOT (recommended)</h2>
+<pre><code class="language-bash">unset GOROOT
+go version
+go env GOROOT
+</code></pre>
+<p>If that works, delete the <code>export GOROOT=...</code> line from your shell profile so it doesn't come back, then open a new terminal.</p>
+<p>You still need the Go <code>bin</code> directory on your <code>PATH</code> (e.g. <code>export PATH=$PATH:/usr/local/go/bin</code>), and optionally <code>$(go env GOPATH)/bin</code> for installed tools. That's separate from GOROOT.</p>
+<h2 id="fix-2-point-goroot-at-the-real-install">Fix 2: point GOROOT at the real install</h2>
+<p>Only if you deliberately keep several Go versions in custom locations: set GOROOT to the folder that contains <code>bin/go</code> and <code>src/</code>:</p>
+<pre><code class="language-bash">ls /usr/local/go/bin/go         # check the path is real
+export GOROOT=/usr/local/go
+export PATH=$GOROOT/bin:$PATH
+</code></pre>
+<p>Make sure the <code>go</code> binary found first on <code>PATH</code> belongs to that same GOROOT, otherwise you get mismatched toolchain errors.</p>
+<h2 id="fix-3-windows">Fix 3: Windows</h2>
+<ol>
+<li>Open <strong>Edit the system environment variables</strong> → <strong>Environment Variables</strong>.</li>
+<li>Delete <code>GOROOT</code> under both <em>User variables</em> and <em>System variables</em> (or correct it to the actual folder, by default <code>C:\Program Files\Go</code>).</li>
+<li>Make sure <code>Path</code> contains the <code>bin</code> folder of your Go install.</li>
+<li>Close and reopen terminals and your editor, which keep the old environment until restarted.</li>
+</ol>
+<h2 id="fix-4-reinstall-go">Fix 4: reinstall Go</h2>
+<p>If the install directory really is gone, reinstall from go.dev/dl or your package manager, e.g.:</p>
+<pre><code class="language-bash">brew install go           # macOS
+sudo apt install golang   # Debian/Ubuntu (may be an older version)
+</code></pre>
+<h2 id="editors">Editors</h2>
+<p>VS Code's Go extension and GoLand can have their own GOROOT setting. If the terminal works but the editor still shows the error, check the editor's Go settings (in VS Code, <code>go.goroot</code> in settings.json) and restart it.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-command-not-found/">go: command not found</a></li><li><a href="/go/go-module-requires-go-running-go/">go: go.mod requires go &gt;= 1.xx (running go 1.yy; GOTOOLCHAIN=local)</a></li><li><a href="/go/go-package-is-not-in-std/">package X is not in std</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

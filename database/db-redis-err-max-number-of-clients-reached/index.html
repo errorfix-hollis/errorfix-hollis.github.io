@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERR max number of clients reached — how to fix</title>
+<meta name="description" content="Redis refused a new connection because it already has maxclients connections open. Usually an app is leaking connections; find who holds them, fix the client, and raise maxclients only if the load is real.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-redis-err-max-number-of-clients-reached/">
+<meta property="og:title" content="ERR max number of clients reached — how to fix"><meta property="og:description" content="Redis refused a new connection because it already has maxclients connections open. Usually an app is leaking connections; find who holds them, fix the client, and raise maxclients only if the load is real.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-redis-err-max-number-of-clients-reached/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERR max number of clients reached \u2014 how to fix", "description": "Redis refused a new connection because it already has maxclients connections open. Usually an app is leaking connections; find who holds them, fix the client, and raise maxclients only if the load is real.", "dateModified": "2026-12-26", "url": "https://errorfix-hollis.github.io/database/db-redis-err-max-number-of-clients-reached/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERR max number of clients reached", "item": "https://errorfix-hollis.github.io/database/db-redis-err-max-number-of-clients-reached/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERR max number of clients reached — how to fix</h1>
+<pre class="err"><code>(error) ERR max number of clients reached
+redis.exceptions.ConnectionError: max number of clients reached
+ReplyError: ERR max number of clients reached
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check usage with <code>redis-cli INFO clients</code> and <code>redis-cli CLIENT LIST</code>. Fix the leak: create one Redis client or pool per process and reuse it instead of connecting per request. Close idle connections with <code>CONFIG SET timeout 300</code>. Raise the limit with <code>CONFIG SET maxclients 20000</code> (and <code>maxclients</code> in redis.conf), making sure the OS file descriptor limit is high enough.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Redis limits the number of simultaneous client connections with the <code>maxclients</code> setting (10000 by default). When that many connections are open, every new one is accepted, sent this error and closed. Existing connections keep working.</p>
+<p>Check where you are:</p>
+<pre><code class="language-bash">redis-cli INFO clients
+redis-cli CONFIG GET maxclients
+</code></pre>
+<p><code>connected_clients</code> close to <code>maxclients</code> confirms it. If Redis itself refuses you, connect from a host that already has a session, or temporarily restart Redis to regain access.</p>
+<h2 id="cause-1-the-application-leaks-connections">Cause 1: the application leaks connections</h2>
+<p>By far the most common cause. Typical patterns:</p>
+<ul>
+<li>creating a new client inside a request handler, job or Lambda invocation and never closing it</li>
+<li>creating a new connection pool per request</li>
+<li>serverless or autoscaled apps where each instance opens its own pool</li>
+</ul>
+<p>See who holds the connections:</p>
+<pre><code class="language-bash">redis-cli CLIENT LIST | awk '{print $2}' | cut -d= -f2 | cut -d: -f1 | sort | uniq -c | sort -rn | head
+</code></pre>
+<p>This counts connections per client IP. <code>CLIENT LIST</code> also shows <code>age</code> and <code>idle</code> (seconds) and <code>name</code> for each connection.</p>
+<p>Fix it by creating the client once and reusing it:</p>
+<pre><code class="language-python"># redis-py: module-level client, shared by all requests
+import redis
+r = redis.Redis(host=&quot;localhost&quot;, port=6379, max_connections=50)
+</code></pre>
+<pre><code class="language-js">// Node (ioredis): create once at startup, import everywhere
+const Redis = require(&quot;ioredis&quot;);
+module.exports = new Redis(process.env.REDIS_URL);
+</code></pre>
+<p>Set a sensible pool size per process (for example <code>max_connections</code> in redis-py) so <code>pool size x processes x instances</code> stays below <code>maxclients</code>.</p>
+<h2 id="cause-2-idle-connections-never-closed">Cause 2: idle connections never closed</h2>
+<p>By default <code>timeout</code> is 0, so Redis never closes idle clients. Dead clients from crashed workers can pile up. Close idle connections after a number of seconds:</p>
+<pre><code class="language-bash">redis-cli CONFIG SET timeout 300
+</code></pre>
+<p>Persist it in <code>redis.conf</code> (<code>timeout 300</code>). Clients blocked in commands such as <code>BLPOP</code> or subscribed with <code>SUBSCRIBE</code> aren't closed by this timeout.</p>
+<p>To clear connections right now, kill them by address or type:</p>
+<pre><code class="language-bash">redis-cli CLIENT KILL ADDR 10.0.0.12:53122
+redis-cli CLIENT KILL TYPE normal   # drops ALL normal clients, including apps
+</code></pre>
+<h2 id="cause-3-the-limit-is-genuinely-too-low">Cause 3: the limit is genuinely too low</h2>
+<p>If the connections are legitimate, raise the limit:</p>
+<pre><code class="language-bash">redis-cli CONFIG SET maxclients 20000
+</code></pre>
+<p>and in <code>redis.conf</code>:</p>
+<pre><code>maxclients 20000
+</code></pre>
+<p>Redis needs one file descriptor per client plus some for itself. At startup it lowers <code>maxclients</code> if the process's open-file limit is too small, and logs a warning about it. Raise the limit for the service, e.g. with systemd:</p>
+<pre><code class="language-bash">sudo systemctl edit redis-server
+</code></pre>
+<pre><code class="language-ini">[Service]
+LimitNOFILE=65535
+</code></pre>
+<pre><code class="language-bash">sudo systemctl restart redis-server
+</code></pre>
+<p>In Docker: <code>docker run --ulimit nofile=65535:65535 redis</code>.</p>
+<h2 id="managed-redis-elasticache-azure-cache-upstash">Managed Redis (ElastiCache, Azure Cache, Upstash...)</h2>
+<p>Hosted plans have fixed connection limits per tier. Fix leaks first; otherwise move to a bigger tier or put a proxy/pooler in front of Redis.</p>
+<p class="upd">Last updated 2026-12-26.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-redis-could-not-connect-to-redis-connection-refused/">Could not connect to Redis at 127.0.0.1:6379: Connection refused</a></li><li><a href="/database/db-redis-noauth-authentication-required/">NOAUTH Authentication required.</a></li><li><a href="/linux/linux-too-many-open-files/">Too many open files</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

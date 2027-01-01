@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: Kubernetes cluster unreachable — how to fix</title>
+<meta name="description" content="Helm couldn&#x27;t talk to the Kubernetes API server. Usually Helm found no kubeconfig and fell back to localhost:8080, or the kubeconfig it uses points at the wrong or an unavailable cluster, or its credentials no longer work.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-helm-kubernetes-cluster-unreachable/">
+<meta property="og:title" content="Error: Kubernetes cluster unreachable — how to fix"><meta property="og:description" content="Helm couldn&#x27;t talk to the Kubernetes API server. Usually Helm found no kubeconfig and fell back to localhost:8080, or the kubeconfig it uses points at the wrong or an unavailable cluster, or its credentials no longer work.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-helm-kubernetes-cluster-unreachable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: Kubernetes cluster unreachable \u2014 how to fix", "description": "Helm couldn't talk to the Kubernetes API server. Usually Helm found no kubeconfig and fell back to localhost:8080, or the kubeconfig it uses points at the wrong or an unavailable cluster, or its credentials no longer work.", "dateModified": "2026-11-30", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-helm-kubernetes-cluster-unreachable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Error: Kubernetes cluster unreachable", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-helm-kubernetes-cluster-unreachable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Error: Kubernetes cluster unreachable — how to fix</h1>
+<pre class="err"><code>Error: INSTALLATION FAILED: Kubernetes cluster unreachable: Get &quot;http://localhost:8080/version&quot;: dial tcp 127.0.0.1:8080: connect: connection refused
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> First check <code>kubectl cluster-info</code> works in the same shell. If kubectl works but Helm doesn't, pass the config explicitly: <code>helm install ... --kubeconfig ~/.kube/config</code> or <code>export KUBECONFIG=~/.kube/config</code>. On k3s use <code>export KUBECONFIG=/etc/rancher/k3s/k3s.yaml</code>. With sudo, the root user has a different (empty) kubeconfig.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Helm uses the same client configuration as kubectl: the <code>KUBECONFIG</code> environment variable, or <code>~/.kube/config</code> if that's unset, and the current context in it. Before installing or upgrading it calls the API server (<code>/version</code>). <code>Kubernetes cluster unreachable</code> means that call failed. The part after the colon tells you why:</p>
+<table>
+<thead>
+<tr>
+<th>Detail</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>http://localhost:8080/version ... connection refused</code></td>
+<td>No kubeconfig found; Helm fell back to the default address</td>
+</tr>
+<tr>
+<td><code>dial tcp &lt;ip&gt;:6443: i/o timeout</code></td>
+<td>Kubeconfig found, but the API server isn't reachable (network, VPN, cluster down)</td>
+</tr>
+<tr>
+<td><code>the server has asked for the client to provide credentials</code></td>
+<td>Reached the cluster, credentials rejected or expired</td>
+</tr>
+<tr>
+<td><code>exec plugin: invalid apiVersion</code></td>
+<td>The kubeconfig's auth plugin command is too old</td>
+</tr>
+</tbody>
+</table>
+<p>Always compare with kubectl in the same shell:</p>
+<pre><code class="language-bash">kubectl config current-context
+kubectl cluster-info
+</code></pre>
+<h2 id="cause-1-helm-cant-find-the-kubeconfig-localhost8080">Cause 1: Helm can't find the kubeconfig (<code>localhost:8080</code>)</h2>
+<p>The kubeconfig is somewhere other than <code>~/.kube/config</code> and <code>KUBECONFIG</code> isn't set in this shell, script or CI job.</p>
+<h2 id="fix-1">Fix 1</h2>
+<pre><code class="language-bash">export KUBECONFIG=$HOME/.kube/config
+helm list -A
+</code></pre>
+<p>or pass it per command:</p>
+<pre><code class="language-bash">helm upgrade --install my-app ./chart --kubeconfig /path/to/config --kube-context my-cluster
+</code></pre>
+<h2 id="cause-2-k3s-microk8s-kubeadm-keep-the-config-elsewhere">Cause 2: k3s / MicroK8s / kubeadm keep the config elsewhere</h2>
+<p>k3s writes its kubeconfig to <code>/etc/rancher/k3s/k3s.yaml</code>, and its bundled <code>k3s kubectl</code> reads it, so kubectl works while a separately installed Helm does not.</p>
+<h2 id="fix-2">Fix 2</h2>
+<p>For k3s:</p>
+<pre><code class="language-bash">export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+</code></pre>
+<p>The file is readable only by root by default. Rather than running Helm as root, copy it for your user:</p>
+<pre><code class="language-bash">mkdir -p ~/.kube
+sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
+sudo chown $(id -u):$(id -g) ~/.kube/config
+chmod 600 ~/.kube/config
+</code></pre>
+<p>For MicroK8s: <code>microk8s config &gt; ~/.kube/config</code>. After <code>kubeadm init</code>, copy <code>/etc/kubernetes/admin.conf</code> to <code>~/.kube/config</code> the same way.</p>
+<h2 id="cause-3-running-helm-with-sudo">Cause 3: running Helm with sudo</h2>
+<p><code>sudo helm ...</code> runs as root, whose home is <code>/root</code>, so Helm looks for <code>/root/.kube/config</code> and finds nothing.</p>
+<h2 id="fix-3">Fix 3</h2>
+<p>Run Helm as your normal user, without sudo. If you must use sudo, pass the file explicitly: <code>sudo helm ... --kubeconfig /home/me/.kube/config</code>.</p>
+<h2 id="cause-4-wrong-context-or-unreachable-api-server">Cause 4: wrong context or unreachable API server</h2>
+<p>The current context points at a deleted cluster, a cluster behind a VPN, or a local cluster (minikube, kind, Docker Desktop) that isn't running.</p>
+<h2 id="fix-4">Fix 4</h2>
+<pre><code class="language-bash">kubectl config get-contexts
+kubectl config use-context the-right-one
+minikube status        # or: kind get clusters
+</code></pre>
+<p>Start the local cluster or connect the VPN, then retry.</p>
+<h2 id="cause-5-expired-or-outdated-cloud-credentials">Cause 5: expired or outdated cloud credentials</h2>
+<p>Managed clusters use short-lived tokens produced by a command in the kubeconfig (<code>aws</code>, <code>gcloud</code>, <code>kubelogin</code>). If that tool is logged out or too old, authentication fails.</p>
+<h2 id="fix-5">Fix 5</h2>
+<p>Log in again and regenerate the kubeconfig entry:</p>
+<pre><code class="language-bash">aws eks update-kubeconfig --name my-cluster --region eu-west-1
+gcloud container clusters get-credentials my-cluster --region europe-west1
+az aks get-credentials --resource-group my-rg --name my-cluster
+</code></pre>
+<p>For <code>exec plugin: invalid apiVersion "client.authentication.k8s.io/v1alpha1"</code>, update the AWS CLI and run <code>aws eks update-kubeconfig</code> again so the entry uses a supported API version.</p>
+<h2 id="cause-6-terraforms-helm-provider">Cause 6: Terraform's Helm provider</h2>
+<p>With the Terraform <code>helm</code> provider, this error means the provider's <code>kubernetes</code> block is missing or points at a cluster that doesn't exist yet during the plan. Configure the host, CA certificate and token explicitly from the cluster resource or data source, rather than relying on a local kubeconfig.</p>
+<p class="upd">Last updated 2026-11-30.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-helm-another-operation-is-in-progress/">Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress</a></li><li><a href="/kubernetes/k8s-you-must-be-logged-in-to-the-server-unauthorized/">error: You must be logged in to the server (Unauthorized)</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

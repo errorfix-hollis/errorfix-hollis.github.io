@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gzip: stdin: not in gzip format (Linux) — how to fix</title>
+<meta name="description" content="tar -z or gunzip was given a file that is not gzip-compressed: often a plain tar, an xz/bzip2/zip archive, or an HTML error page saved by a failed download. Check the real type with file and extract it the right way.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-gzip-stdin-not-in-gzip-format/">
+<meta property="og:title" content="gzip: stdin: not in gzip format (Linux) — how to fix"><meta property="og:description" content="tar -z or gunzip was given a file that is not gzip-compressed: often a plain tar, an xz/bzip2/zip archive, or an HTML error page saved by a failed download. Check the real type with file and extract it the right way.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-gzip-stdin-not-in-gzip-format/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "gzip: stdin: not in gzip format (Linux) \u2014 how to fix", "description": "tar -z or gunzip was given a file that is not gzip-compressed: often a plain tar, an xz/bzip2/zip archive, or an HTML error page saved by a failed download. Check the real type with file and extract it the right way.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/linux/linux-gzip-stdin-not-in-gzip-format/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "gzip: stdin: not in gzip format", "item": "https://errorfix-hollis.github.io/linux/linux-gzip-stdin-not-in-gzip-format/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>gzip: stdin: not in gzip format (Linux) — how to fix</h1>
+<pre class="err"><code>gzip: stdin: not in gzip format
+tar: Child returned status 1
+tar: Error is not recoverable: exiting now
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>file archive.tar.gz</code> to see what it really is. Plain tar: <code>tar -xf archive.tar.gz</code> (no <code>z</code>). xz: <code>tar -xJf</code>. bzip2: <code>tar -xjf</code>. Zip: <code>unzip</code>. If <code>file</code> says HTML or ASCII text, the download failed: re-download with <code>curl -fL -o file URL</code> or <code>wget</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>tar -xzf</code> pipes the file through <code>gzip -d</code>. gzip checks the first two bytes for its magic number (<code>1f 8b</code>) and, when they are missing, prints <code>not in gzip format</code>. tar then reports that its child process failed. The file name ending in <code>.gz</code> or <code>.tgz</code> means nothing: the content is something else.</p>
+<p>Find out what it really is:</p>
+<pre><code class="language-bash">file archive.tar.gz
+head -c 300 archive.tar.gz     # look at the start of the file
+ls -l archive.tar.gz           # suspiciously small?
+</code></pre>
+<h2 id="cause-1-it-is-an-uncompressed-tar">Cause 1: it is an uncompressed tar</h2>
+<p><code>file</code> says <code>POSIX tar archive</code>. Some servers or browsers decompress the file on download but keep the <code>.gz</code> name. Drop the <code>z</code>:</p>
+<pre><code class="language-bash">tar -xf archive.tar.gz
+</code></pre>
+<p>GNU tar and macOS (bsdtar) detect the compression automatically when extracting with plain <code>tar -xf</code>, so that form works for most archives.</p>
+<h2 id="cause-2-a-different-compression-format">Cause 2: a different compression format</h2>
+<table>
+<thead>
+<tr>
+<th><code>file</code> output</th>
+<th>Extract with</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>XZ compressed data</code></td>
+<td><code>tar -xJf file.tar.xz</code></td>
+</tr>
+<tr>
+<td><code>bzip2 compressed data</code></td>
+<td><code>tar -xjf file.tar.bz2</code></td>
+</tr>
+<tr>
+<td><code>Zstandard compressed data</code></td>
+<td><code>tar --zstd -xf file.tar.zst</code> (GNU tar)</td>
+</tr>
+<tr>
+<td><code>Zip archive data</code></td>
+<td><code>unzip file.zip</code></td>
+</tr>
+<tr>
+<td><code>7-zip archive data</code></td>
+<td><code>7z x file.7z</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="cause-3-the-download-saved-an-html-page">Cause 3: the download saved an HTML page</h2>
+<p><code>file</code> says <code>HTML document</code> or <code>ASCII text</code>, and the file is a few KB. You saved a redirect, login, 404 or "rate limited" page instead of the archive. Look at it:</p>
+<pre><code class="language-bash">head -c 500 archive.tar.gz
+</code></pre>
+<p>Common reasons:</p>
+<ul>
+<li><code>curl</code> without <code>-L</code> saved the redirect response (GitHub release and archive links redirect). Use:</li>
+</ul>
+<p><code>bash
+  curl -fL -o archive.tar.gz "https://example.com/archive.tar.gz"</code></p>
+<p><code>-f</code> makes curl fail on HTTP errors instead of saving the error page.
+- The URL points to a web page (a "download" page, a Google Drive or SourceForge landing page) rather than the file itself.
+- The URL needs authentication (private repo, expired token).</p>
+<h2 id="cause-4-incomplete-or-corrupted-download">Cause 4: incomplete or corrupted download</h2>
+<p>If <code>file</code> says gzip but extraction stops with <code>unexpected end of file</code>, the transfer was cut. Test the archive and compare checksums:</p>
+<pre><code class="language-bash">gzip -t archive.tar.gz
+sha256sum archive.tar.gz          # Linux
+shasum -a 256 archive.tar.gz      # macOS
+</code></pre>
+<p>Re-download if the checksum does not match the one published. Resume an interrupted download with <code>curl -C - -fLO URL</code> or <code>wget -c URL</code>.</p>
+<h2 id="cause-5-the-file-was-transferred-as-text">Cause 5: the file was transferred as text</h2>
+<p>FTP in ASCII mode or a tool that converts line endings corrupts binary files. Transfer again in binary mode (<code>scp</code>, <code>rsync</code>, <code>sftp</code> are always binary).</p>
+<h2 id="cause-6-piping-from-another-command">Cause 6: piping from another command</h2>
+<p>In <code>curl -s URL | tar -xz</code>, any error page is piped straight into tar and you get the same message. Add <code>-fL</code> to curl so it fails loudly, or download to a file first and check it with <code>file</code>.</p>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-cannot-execute-binary-file/">cannot execute binary file: Exec format error</a></li><li><a href="/linux/linux-cp-cannot-stat-no-such-file-or-directory/">cp: cannot stat &#x27;file&#x27;: No such file or directory</a></li><li><a href="/linux/linux-no-space-left-on-device/">No space left on device</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

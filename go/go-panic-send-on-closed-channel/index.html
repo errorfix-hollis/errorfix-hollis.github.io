@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>panic: send on closed channel (Go) — how to fix</title>
+<meta name="description" content="A goroutine sent a value on a channel after it had been closed. In Go only the sender side should close a channel, and only once all senders are done. Here&#x27;s the pattern with sync.WaitGroup that fixes it, plus the related close of closed channel panic.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-panic-send-on-closed-channel/">
+<meta property="og:title" content="panic: send on closed channel (Go) — how to fix"><meta property="og:description" content="A goroutine sent a value on a channel after it had been closed. In Go only the sender side should close a channel, and only once all senders are done. Here&#x27;s the pattern with sync.WaitGroup that fixes it, plus the related close of closed channel panic.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-panic-send-on-closed-channel/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "panic: send on closed channel (Go) \u2014 how to fix", "description": "A goroutine sent a value on a channel after it had been closed. In Go only the sender side should close a channel, and only once all senders are done. Here's the pattern with sync.WaitGroup that fixes it, plus the related close of closed channel panic.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/go/go-panic-send-on-closed-channel/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "panic: send on closed channel", "item": "https://errorfix-hollis.github.io/go/go-panic-send-on-closed-channel/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>panic: send on closed channel (Go) — how to fix</h1>
+<pre class="err"><code>panic: send on closed channel
+
+goroutine 7 [running]:
+main.worker(0xc000012345, 0x3)
+	/home/me/app/main.go:14 +0x45
+created by main.main in goroutine 1
+	/home/me/app/main.go:25 +0x8d
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Close a channel only from the sending side, after every sender has finished. With several senders, use a <code>sync.WaitGroup</code> and one closer goroutine: <code>go func() { wg.Wait(); close(ch) }()</code>. Never close a channel from the receiver to stop senders; signal them with a separate <code>done</code> channel or <code>context.Context</code> instead. <code>panic: close of closed channel</code> means <code>close</code> ran twice: guard it with <code>sync.Once</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Sending on a closed channel always panics in Go. There's no way to check "is it closed?" before sending that is safe under concurrency, so the program has to be structured so that no send can happen after <code>close</code>. The stack trace shows the goroutine and line of the send.</p>
+<p>Rules that prevent it:</p>
+<ol>
+<li>Only a sender closes a channel, never a receiver.</li>
+<li>Close it once, after <em>all</em> senders are done.</li>
+<li>A channel doesn't need closing at all unless a receiver needs to know there's no more data (e.g. to end a <code>for range</code> loop).</li>
+</ol>
+<p>Run your tests with <code>go test -race</code> too: these bugs often come with data races.</p>
+<h2 id="cause-1-closing-while-other-senders-are-still-running">Cause 1: closing while other senders are still running</h2>
+<pre><code class="language-go">ch := make(chan int)
+for i := 0; i &lt; 3; i++ {
+    go func(n int) { ch &lt;- n * n }(i)
+}
+close(ch)             // senders may not have sent yet -&gt; panic
+for v := range ch { fmt.Println(v) }
+</code></pre>
+<p>Fix: track senders with a <code>WaitGroup</code>, and close from one extra goroutine once they've all returned:</p>
+<pre><code class="language-go">ch := make(chan int)
+var wg sync.WaitGroup
+for i := 0; i &lt; 3; i++ {
+    wg.Add(1)
+    go func(n int) {
+        defer wg.Done()
+        ch &lt;- n * n
+    }(i)
+}
+go func() {
+    wg.Wait()
+    close(ch)
+}()
+for v := range ch {
+    fmt.Println(v)
+}
+</code></pre>
+<p>Call <code>wg.Add</code> before starting the goroutine, not inside it.</p>
+<h2 id="cause-2-the-receiver-closes-to-stop-the-producers">Cause 2: the receiver closes to stop the producers</h2>
+<pre><code class="language-go">for v := range results {
+    if v == target {
+        close(results)   // workers still sending -&gt; panic
+        break
+    }
+}
+</code></pre>
+<p>Use a separate signal the workers listen to, and let them return. A <code>context.Context</code> is the idiomatic way:</p>
+<pre><code class="language-go">ctx, cancel := context.WithCancel(context.Background())
+defer cancel()
+
+worker := func(ctx context.Context, out chan&lt;- int) {
+    for i := 0; ; i++ {
+        select {
+        case out &lt;- i:
+        case &lt;-ctx.Done():
+            return
+        }
+    }
+}
+</code></pre>
+<p>When the consumer is done it calls <code>cancel()</code>. Each send sits in a <code>select</code> with <code>ctx.Done()</code>, so blocked senders return instead of sending. The channel is then closed (if at all) by whoever owns the senders, after they've returned, as in Cause 1.</p>
+<h2 id="cause-3-panic-close-of-closed-channel">Cause 3: <code>panic: close of closed channel</code></h2>
+<p>The sibling error: two code paths (two workers, a defer plus an explicit call, a retry) both call <code>close</code>. Restructure so one owner closes, or make the close idempotent:</p>
+<pre><code class="language-go">type Stream struct {
+    ch        chan Event
+    closeOnce sync.Once
+}
+
+func (s *Stream) Close() {
+    s.closeOnce.Do(func() { close(s.ch) })
+}
+</code></pre>
+<p><code>sync.Once</code> stops the double close, but it doesn't stop <em>sends</em> after the close. Senders still need to stop first (Cause 1 or 2).</p>
+<h2 id="cause-4-sending-after-shutdown-in-a-long-lived-component">Cause 4: sending after shutdown in a long-lived component</h2>
+<p>Servers and pub/sub types often close an internal channel in <code>Shutdown()</code> while request handlers still call <code>Publish()</code>. Use a mutex-protected <code>closed</code> flag that both <code>Publish</code> and <code>Close</code> check, so the check and the send can't interleave with the close:</p>
+<pre><code class="language-go">func (b *Bus) Publish(e Event) bool {
+    b.mu.RLock()
+    defer b.mu.RUnlock()
+    if b.closed {
+        return false
+    }
+    b.ch &lt;- e   // may block; with a full channel use select + a done channel instead
+    return true
+}
+
+func (b *Bus) Close() {
+    b.mu.Lock()
+    defer b.mu.Unlock()
+    if !b.closed {
+        b.closed = true
+        close(b.ch)
+    }
+}
+</code></pre>
+<p>Keep in mind that a <code>Publish</code> blocked on a full channel holds the read lock, so <code>Close</code> waits for it. If that can't happen in your design, make the send non-blocking or buffered.</p>
+<h2 id="dont-recover-from-it">Don't recover from it</h2>
+<p>Catching the panic with <code>recover()</code> hides a real ordering bug and can lose data. Fix who closes the channel and when.</p>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-fatal-error-concurrent-map-writes/">fatal error: concurrent map writes</a></li><li><a href="/go/go-invalid-memory-address-or-nil-pointer-dereference/">panic: runtime error: invalid memory address or nil pointer dereference</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Internal error occurred: failed calling webhook (Kubernetes) — how to fix</title>
+<meta name="description" content="The API server must call an admission webhook (ingress-nginx, cert-manager, Istio, Kyverno, ...) before it accepts your object, and that call failed. Find which webhook it is, then fix its service and pods or remove a leftover webhook configuration.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-failed-calling-webhook/">
+<meta property="og:title" content="Internal error occurred: failed calling webhook (Kubernetes) — how to fix"><meta property="og:description" content="The API server must call an admission webhook (ingress-nginx, cert-manager, Istio, Kyverno, ...) before it accepts your object, and that call failed. Find which webhook it is, then fix its service and pods or remove a leftover webhook configuration.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-failed-calling-webhook/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Internal error occurred: failed calling webhook (Kubernetes) \u2014 how to fix", "description": "The API server must call an admission webhook (ingress-nginx, cert-manager, Istio, Kyverno, ...) before it accepts your object, and that call failed. Find which webhook it is, then fix its service and pods or remove a leftover webhook configuration.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-failed-calling-webhook/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Internal error occurred: failed calling webhook", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-failed-calling-webhook/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Internal error occurred: failed calling webhook (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Error from server (InternalError): error when creating &quot;ingress.yaml&quot;: Internal error occurred: failed calling webhook &quot;validate.nginx.ingress.kubernetes.io&quot;: failed to call webhook: Post &quot;https://ingress-nginx-controller-admission.ingress-nginx.svc:443/networking/v1/ingresses?timeout=10s&quot;: service &quot;ingress-nginx-controller-admission&quot; not found
+Internal error occurred: failed calling webhook &quot;webhook.cert-manager.io&quot;: failed to call webhook: Post &quot;https://cert-manager-webhook.cert-manager.svc:443/validate?timeout=30s&quot;: no endpoints available for service &quot;cert-manager-webhook&quot;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find the webhook: <code>kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations</code>. Check its backing service and pods: <code>kubectl -n &lt;ns&gt; get svc,endpoints,pods</code>. If the controller is down, fix or restart it. If the app was uninstalled and the config is a leftover, delete it: <code>kubectl delete validatingwebhookconfiguration &lt;name&gt;</code>. On private GKE/EKS clusters, allow the control plane to reach the webhook pod port through the firewall.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Admission webhooks are HTTPS endpoints that the API server calls before storing an object. Tools register them through <code>ValidatingWebhookConfiguration</code> and <code>MutatingWebhookConfiguration</code> resources. If the call fails and the webhook's <code>failurePolicy</code> is <code>Fail</code> (the common default), your <code>kubectl apply</code> or <code>helm install</code> is rejected.</p>
+<p>The message names the webhook (<code>validate.nginx.ingress.kubernetes.io</code>, <code>webhook.cert-manager.io</code>, ...) and ends with the actual reason. Read that last part:</p>
+<table>
+<thead>
+<tr>
+<th>Reason at the end</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>service "..." not found</code></td>
+<td>the webhook's service was deleted (often after uninstalling the tool)</td>
+</tr>
+<tr>
+<td><code>no endpoints available for service</code></td>
+<td>service exists but no ready pod behind it</td>
+</tr>
+<tr>
+<td><code>context deadline exceeded</code> / <code>i/o timeout</code></td>
+<td>API server cannot reach the pod (network/firewall) or the pod is too slow</td>
+</tr>
+<tr>
+<td><code>x509: certificate signed by unknown authority</code> / <code>certificate has expired</code></td>
+<td>the webhook's <code>caBundle</code> does not match its serving certificate</td>
+</tr>
+<tr>
+<td><code>connection refused</code></td>
+<td>pod running but not listening on the webhook port</td>
+</tr>
+</tbody>
+</table>
+<h2 id="find-the-webhook-configuration">Find the webhook configuration</h2>
+<pre><code class="language-bash">kubectl get validatingwebhookconfigurations
+kubectl get mutatingwebhookconfigurations
+kubectl get validatingwebhookconfiguration ingress-nginx-admission -o yaml | grep -A6 clientConfig
+</code></pre>
+<p><code>clientConfig.service</code> shows the namespace, name and port the API server calls.</p>
+<h2 id="cause-1-leftover-config-after-uninstall">Cause 1: leftover config after uninstall</h2>
+<p>You removed ingress-nginx (or cert-manager, etc.) by deleting its namespace, but the cluster-scoped webhook configuration stayed. Every matching resource now fails. If the tool is really gone, delete the configuration:</p>
+<pre><code class="language-bash">kubectl delete validatingwebhookconfiguration ingress-nginx-admission
+</code></pre>
+<p>Uninstall with <code>helm uninstall</code> in future so cluster-scoped objects are removed too.</p>
+<h2 id="cause-2-the-webhook-pods-are-not-ready">Cause 2: the webhook pods are not ready</h2>
+<pre><code class="language-bash">kubectl -n ingress-nginx get pods,svc,endpoints
+kubectl -n ingress-nginx describe pod &lt;controller-pod&gt;
+kubectl -n ingress-nginx logs &lt;controller-pod&gt;
+</code></pre>
+<p>Fix why the controller is not running (image pull, crash, scheduling), or restart it:</p>
+<pre><code class="language-bash">kubectl -n ingress-nginx rollout restart deployment ingress-nginx-controller
+</code></pre>
+<p>Right after installing cert-manager, its webhook takes a short while to become ready; wait for it before creating Issuers:</p>
+<pre><code class="language-bash">kubectl -n cert-manager wait --for=condition=Available deployment --all --timeout=120s
+</code></pre>
+<h2 id="cause-3-control-plane-cannot-reach-the-pod-timeouts">Cause 3: control plane cannot reach the pod (timeouts)</h2>
+<p>On private GKE clusters, the control plane can only reach nodes on a few ports by default. The webhook service listens on 443 but forwards to the pod's container port (for ingress-nginx usually 8443), and that port must be allowed in a firewall rule from the control plane's CIDR to the nodes. Check the target port:</p>
+<pre><code class="language-bash">kubectl -n ingress-nginx get svc ingress-nginx-controller-admission -o jsonpath='{.spec.ports[*].targetPort}'
+</code></pre>
+<p>On EKS, check that the cluster security group allows traffic to that port on the nodes. With custom CNIs (e.g. Calico on EKS) where pods are not reachable from the control plane, the webhook pod may need <code>hostNetwork: true</code>; follow the tool's docs for that setup.</p>
+<h2 id="cause-4-certificate-mismatch">Cause 4: certificate mismatch</h2>
+<p>The <code>caBundle</code> in the webhook config must sign the certificate the pod serves. This breaks after reinstalling or when a cert job failed. For ingress-nginx, the admission certificate is created by a job; reinstalling or upgrading the Helm release recreates it. For webhooks managed by cert-manager's CA injector, check that cert-manager itself is healthy.</p>
+<h2 id="temporary-workaround">Temporary workaround</h2>
+<p>To unblock urgent deployments while you fix the webhook, you can change <code>failurePolicy</code> to <code>Ignore</code> in the configuration. This skips validation, so revert it once the webhook works again.</p>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-error-from-server-notfound/">Error from server (NotFound): pods &quot;...&quot; not found</a></li><li><a href="/kubernetes/k8s-unable-to-connect-to-the-server-dial-tcp-i-o-timeout/">Unable to connect to the server: dial tcp: i/o timeout</a></li><li><a href="/kubernetes/k8s-x509-certificate-has-expired-or-is-not-yet-valid/">x509: certificate has expired or is not yet valid</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

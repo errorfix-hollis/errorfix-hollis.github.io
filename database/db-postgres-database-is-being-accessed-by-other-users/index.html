@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: database is being accessed by other users (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL refuses to DROP, RENAME or use as a template a database that has other open connections. Some session (your app, a GUI like pgAdmin/DBeaver, psql in another terminal, a connection pool) is still connected to it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-database-is-being-accessed-by-other-users/">
+<meta property="og:title" content="ERROR: database is being accessed by other users (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL refuses to DROP, RENAME or use as a template a database that has other open connections. Some session (your app, a GUI like pgAdmin/DBeaver, psql in another terminal, a connection pool) is still connected to it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-database-is-being-accessed-by-other-users/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: database is being accessed by other users (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL refuses to DROP, RENAME or use as a template a database that has other open connections. Some session (your app, a GUI like pgAdmin/DBeaver, psql in another terminal, a connection pool) is still connected to it.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/database/db-postgres-database-is-being-accessed-by-other-users/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: database is being accessed by other users", "item": "https://errorfix-hollis.github.io/database/db-postgres-database-is-being-accessed-by-other-users/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: database is being accessed by other users (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  database &quot;mydb&quot; is being accessed by other users
+DETAIL:  There is 1 other session using the database.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> On PostgreSQL 13+: <code>DROP DATABASE mydb WITH (FORCE);</code> or <code>dropdb --force mydb</code>. On older versions, connect to another database (e.g. <code>postgres</code>) and terminate the sessions first: <code>SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'mydb' AND pid &lt;&gt; pg_backend_pid();</code>, then <code>DROP DATABASE mydb;</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>DROP DATABASE</code>, <code>ALTER DATABASE ... RENAME TO</code>, and <code>CREATE DATABASE ... TEMPLATE x</code> need the database to have <strong>no other connections</strong>. The DETAIL line tells you how many sessions are in the way (and sometimes mentions prepared transactions).</p>
+<p>You also can't drop the database you're currently connected to; that gives a different error (<code>cannot drop the currently open database</code>). Run these commands while connected to <code>postgres</code> or another database.</p>
+<h2 id="step-1-see-who-is-connected">Step 1: see who is connected</h2>
+<pre><code class="language-sql">SELECT pid, usename, application_name, client_addr, state, backend_start
+FROM pg_stat_activity
+WHERE datname = 'mydb';
+</code></pre>
+<p><code>application_name</code> usually identifies the culprit: <code>pgAdmin 4</code>, <code>DBeaver</code>, <code>psql</code>, or your app/driver name.</p>
+<h2 id="fix-1-drop-with-force-postgresql-13">Fix 1: DROP ... WITH (FORCE) (PostgreSQL 13+)</h2>
+<pre><code class="language-sql">DROP DATABASE mydb WITH (FORCE);
+</code></pre>
+<p>or from the shell:</p>
+<pre><code class="language-bash">dropdb --force mydb
+</code></pre>
+<p>This terminates the other sessions and drops the database in one step. Check your version with <code>SELECT version();</code>.</p>
+<h2 id="fix-2-terminate-sessions-manually-any-version">Fix 2: terminate sessions manually (any version)</h2>
+<pre><code class="language-sql">-- optional: stop new connections while you work
+ALTER DATABASE mydb WITH ALLOW_CONNECTIONS false;
+
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = 'mydb'
+  AND pid &lt;&gt; pg_backend_pid();
+
+DROP DATABASE mydb;
+</code></pre>
+<p>Without the <code>ALLOW_CONNECTIONS false</code> step, an app with a connection pool may reconnect between the terminate and the drop, and you get the error again. Terminating other users' sessions requires superuser or membership in <code>pg_signal_backend</code> (and you can't terminate superuser sessions without being superuser).</p>
+<p>If you're keeping the database (e.g. for a rename), re-enable connections afterwards:</p>
+<pre><code class="language-sql">ALTER DATABASE mydb_new WITH ALLOW_CONNECTIONS true;
+</code></pre>
+<h2 id="cause-a-gui-or-second-terminal">Cause: a GUI or second terminal</h2>
+<p>pgAdmin and DBeaver keep connections open to every database you've browsed, even when idle. Disconnect from the database in the GUI (right-click → Disconnect) or close the tool. Also check for a forgotten <code>psql mydb</code> in another terminal.</p>
+<h2 id="cause-your-app-or-test-runner-is-still-running">Cause: your app or test runner is still running</h2>
+<p>Dev servers, Celery/Sidekiq workers and connection poolers (PgBouncer) hold connections. Stop them before dropping, or use <code>WITH (FORCE)</code>. With PgBouncer, connections from the pooler show up with the pooler's address; <code>PAUSE mydb;</code> or restarting the pooler releases them.</p>
+<h2 id="cause-template-database-in-use-create-database">Cause: template database in use (CREATE DATABASE)</h2>
+<pre><code>ERROR:  source database &quot;template1&quot; is being accessed by other users
+</code></pre>
+<p><code>CREATE DATABASE</code> copies <code>template1</code> by default and needs it idle. Someone is connected to <code>template1</code> (often a GUI). Disconnect it, or create from <code>template0</code>:</p>
+<pre><code class="language-sql">CREATE DATABASE newdb TEMPLATE template0;
+</code></pre>
+<p>Django and Rails test setups that create/drop test databases hit both forms of this error when a previous test run or shell is still connected; close it and rerun.</p>
+<h2 id="cause-prepared-transactions">Cause: prepared transactions</h2>
+<p>If DETAIL says <code>There is 1 prepared transaction using the database.</code>, a two-phase-commit transaction is pending. Find it with <code>SELECT * FROM pg_prepared_xacts;</code> and finish it with <code>COMMIT PREPARED 'gid'</code> or <code>ROLLBACK PREPARED 'gid'</code> while connected to that database.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-database-does-not-exist/">FATAL: database &quot;myapp&quot; does not exist</a></li><li><a href="/database/db-postgres-must-be-owner-of-table/">ERROR: must be owner of table</a></li><li><a href="/database/db-postgres-sorry-too-many-clients-already/">FATAL: sorry, too many clients already</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

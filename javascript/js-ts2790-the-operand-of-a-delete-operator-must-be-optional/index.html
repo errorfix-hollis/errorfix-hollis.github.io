@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2790: The operand of a &#x27;delete&#x27; operator must be optional. (TypeScript) — how to fix</title>
+<meta name="description" content="With strictNullChecks, TypeScript won&#x27;t let you delete a property the type says is required, because the object would no longer match its type. Make the property optional or build a new object without it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2790-the-operand-of-a-delete-operator-must-be-optional/">
+<meta property="og:title" content="TS2790: The operand of a &#x27;delete&#x27; operator must be optional. (TypeScript) — how to fix"><meta property="og:description" content="With strictNullChecks, TypeScript won&#x27;t let you delete a property the type says is required, because the object would no longer match its type. Make the property optional or build a new object without it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2790-the-operand-of-a-delete-operator-must-be-optional/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2790: The operand of a 'delete' operator must be optional. (TypeScript) \u2014 how to fix", "description": "With strictNullChecks, TypeScript won't let you delete a property the type says is required, because the object would no longer match its type. Make the property optional or build a new object without it.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/javascript/js-ts2790-the-operand-of-a-delete-operator-must-be-optional/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2790: The operand of a 'delete' operator must be optional.", "item": "https://errorfix-hollis.github.io/javascript/js-ts2790-the-operand-of-a-delete-operator-must-be-optional/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2790: The operand of a &#x27;delete&#x27; operator must be optional. (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS2790: The operand of a &#x27;delete&#x27; operator must be optional.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Don't delete required properties. Create a copy without the field instead: <code>const { password, ...safeUser } = user;</code>. If the property really can be absent, mark it optional in the type (<code>password?: string</code>). Typing the result as <code>Omit&lt;User, 'password'&gt;</code> keeps everything type-safe.</p>
+<h2 id="what-it-means">What it means</h2>
+<pre><code class="language-ts">interface User {
+  id: number;
+  email: string;
+  password: string;
+}
+
+function toPublic(user: User) {
+  delete user.password;   // TS2790
+  return user;
+}
+</code></pre>
+<p>After <code>delete</code>, <code>user.password</code> would be <code>undefined</code>, but the type <code>User</code> promises it is always a <code>string</code>. TypeScript (from version 4.0, when <code>strictNullChecks</code> or <code>strict</code> is on) reports TS2790 for <code>delete</code> on a property whose type doesn't allow <code>undefined</code> (it isn't optional and isn't typed <code>any</code>, <code>unknown</code> or <code>... | undefined</code>).</p>
+<h2 id="fix-1-create-a-new-object-without-the-property-recommended">Fix 1: create a new object without the property (recommended)</h2>
+<p>Use object rest destructuring. It doesn't mutate the original and gives a correctly typed result:</p>
+<pre><code class="language-ts">function toPublic(user: User) {
+  const { password, ...publicUser } = user;
+  return publicUser;   // type: { id: number; email: string }
+}
+</code></pre>
+<p>If a linter complains that <code>password</code> is unused, rename it to an underscore name (<code>password: _password</code>) or adjust the rule's ignore pattern.</p>
+<p>To name the resulting type, use <code>Omit</code>:</p>
+<pre><code class="language-ts">type PublicUser = Omit&lt;User, &quot;password&quot;&gt;;
+
+function toPublic(user: User): PublicUser {
+  const { password, ...rest } = user;
+  return rest;
+}
+</code></pre>
+<h2 id="fix-2-the-property-really-is-optional">Fix 2: the property really is optional</h2>
+<p>If objects of this type can legitimately lack the field, say so in the type:</p>
+<pre><code class="language-ts">interface User {
+  id: number;
+  email: string;
+  password?: string;
+}
+
+delete user.password;   // OK
+</code></pre>
+<p>Only do this if it's true everywhere the type is used; otherwise every reader now has to handle <code>undefined</code>.</p>
+<h2 id="fix-3-deleting-dynamic-keys-from-a-dictionary">Fix 3: deleting dynamic keys from a dictionary</h2>
+<p>For maps of arbitrary keys, use an index signature or <code>Record&lt;string, ...&gt;</code>, which allows <code>delete</code>:</p>
+<pre><code class="language-ts">const cache: Record&lt;string, number&gt; = {};
+cache[&quot;a&quot;] = 1;
+delete cache[&quot;a&quot;];   // OK: index signature properties can be deleted
+</code></pre>
+<p>A <code>Record</code> with fixed keys, such as <code>Record&lt;"a" | "b", number&gt;</code>, makes every key required, so <code>delete</code> gives TS2790. Use <code>Partial&lt;Record&lt;"a" | "b", number&gt;&gt;</code> there.</p>
+<p>Better still, use a <code>Map</code>, which is built for adding and removing keys:</p>
+<pre><code class="language-ts">const cache = new Map&lt;string, number&gt;();
+cache.set(&quot;a&quot;, 1);
+cache.delete(&quot;a&quot;);
+</code></pre>
+<h2 id="fix-4-deliberate-mutation-of-a-typed-object">Fix 4: deliberate mutation of a typed object</h2>
+<p>If you must mutate in place (for example, stripping a field from a large object before serializing it), widen the type at that point so the code is honest about it:</p>
+<pre><code class="language-ts">const obj: Partial&lt;User&gt; = user;
+delete obj.password;
+</code></pre>
+<p>Avoid silencing the error with <code>// @ts-ignore</code> or <code>as any</code>: the rest of your code will still believe <code>password</code> is a string.</p>
+<h2 id="why-not-turn-strictnullchecks-off">Why not turn strictNullChecks off?</h2>
+<p>Disabling <code>strictNullChecks</code> hides this error but also hides every possible <code>null</code>/<code>undefined</code> bug in the project. Fixing the few <code>delete</code> calls is far cheaper.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-ts2322-type-is-not-assignable-to-type/">TS2322: Type &#x27;X&#x27; is not assignable to type &#x27;Y&#x27;</a></li><li><a href="/javascript/js-ts2339-property-does-not-exist-on-type/">Property &#x27;x&#x27; does not exist on type &#x27;Y&#x27;</a></li><li><a href="/javascript/js-ts2741-property-is-missing-in-type-but-required-in-type/">Property &#x27;x&#x27; is missing in type &#x27;...&#x27; but required in type &#x27;...&#x27;. ts(2741)</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

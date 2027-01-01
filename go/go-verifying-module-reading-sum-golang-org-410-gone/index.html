@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>verifying module: reading https://sum.golang.org/lookup/...: 410 Gone — how to fix</title>
+<meta name="description" content="The Go command asked the public checksum database (sum.golang.org) to verify a module version, and it answered that it can&#x27;t find it. Either the module is private (the public servers can&#x27;t see it), or that version/tag doesn&#x27;t exist.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-verifying-module-reading-sum-golang-org-410-gone/">
+<meta property="og:title" content="verifying module: reading https://sum.golang.org/lookup/...: 410 Gone — how to fix"><meta property="og:description" content="The Go command asked the public checksum database (sum.golang.org) to verify a module version, and it answered that it can&#x27;t find it. Either the module is private (the public servers can&#x27;t see it), or that version/tag doesn&#x27;t exist.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-verifying-module-reading-sum-golang-org-410-gone/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "verifying module: reading https://sum.golang.org/lookup/...: 410 Gone \u2014 how to fix", "description": "The Go command asked the public checksum database (sum.golang.org) to verify a module version, and it answered that it can't find it. Either the module is private (the public servers can't see it), or that version/tag doesn't exist.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/go/go-verifying-module-reading-sum-golang-org-410-gone/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "verifying module: reading https://sum.golang.org/lookup/...: 410 Gone", "item": "https://errorfix-hollis.github.io/go/go-verifying-module-reading-sum-golang-org-410-gone/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>verifying module: reading https://sum.golang.org/lookup/...: 410 Gone — how to fix</h1>
+<pre class="err"><code>go: github.com/acme/internal-lib@v1.4.0: verifying module: github.com/acme/internal-lib@v1.4.0: reading https://sum.golang.org/lookup/github.com/acme/internal-lib@v1.4.0: 410 Gone
+	server response: not found: github.com/acme/internal-lib@v1.4.0: invalid version: unknown revision v1.4.0
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> For private modules, tell Go to skip the public proxy and checksum DB: <code>go env -w GOPRIVATE=github.com/acme/*</code> and make sure git can authenticate (e.g. <code>git config --global url."git@github.com:".insteadOf "https://github.com/"</code>). For public modules, check the version exists: <code>go list -m -versions github.com/owner/repo</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>By default, Go downloads modules through <code>proxy.golang.org</code> and verifies their hashes against the checksum database <code>sum.golang.org</code>. Both are public services: they can only fetch code from public repositories. When the lookup fails they reply <code>404 Not Found</code> or <code>410 Gone</code>, and the <code>server response:</code> line underneath says why — the important part is usually <code>unknown revision</code> or <code>repository not found</code>.</p>
+<p>Two very different situations produce this.</p>
+<h2 id="cause-1-the-module-is-private">Cause 1: the module is private</h2>
+<p>The public servers can't clone your company's or your own private repo, so verification fails. Mark the module path as private; Go then fetches it directly with git and skips the proxy and checksum database for it:</p>
+<pre><code class="language-bash">go env -w GOPRIVATE='github.com/acme/*'
+# several patterns, comma-separated:
+go env -w GOPRIVATE='github.com/acme/*,gitlab.example.com/*'
+</code></pre>
+<p><code>GOPRIVATE</code> sets the defaults for <code>GONOPROXY</code> and <code>GONOSUMDB</code>, so you normally don't need those separately. Check what's in effect with <code>go env GOPRIVATE GONOSUMDB GONOPROXY</code>.</p>
+<p>Then make sure git itself can access the repo, because Go now clones it directly. With SSH keys:</p>
+<pre><code class="language-bash">git config --global url.&quot;git@github.com:&quot;.insteadOf &quot;https://github.com/&quot;
+</code></pre>
+<p>or with an HTTPS token in <code>~/.netrc</code>:</p>
+<pre><code>machine github.com login your-user password &lt;personal-access-token&gt;
+</code></pre>
+<p>Test outside Go: <code>git ls-remote https://github.com/acme/internal-lib</code> should list refs without prompting.</p>
+<p>In CI and Docker builds, set <code>GOPRIVATE</code> as an environment variable (<code>ENV GOPRIVATE=github.com/acme/*</code> or in the pipeline config), since <code>go env -w</code> on your laptop doesn't carry over.</p>
+<h2 id="cause-2-the-version-doesnt-exist-public-module">Cause 2: the version doesn't exist (public module)</h2>
+<p>If the module is public, <code>unknown revision vX.Y.Z</code> means there's no such tag. Typical reasons:</p>
+<ul>
+<li>A typo in <code>go.mod</code> or the <code>go get</code> command.</li>
+<li>The tag was never pushed (<code>git push origin v1.4.0</code>), or was deleted.</li>
+<li>The tag isn't valid semver for Go (<code>1.4.0</code> without the <code>v</code>, or a <code>v2+</code> major version without the <code>/v2</code> module path suffix).</li>
+</ul>
+<p>List what actually exists:</p>
+<pre><code class="language-bash">go list -m -versions github.com/owner/repo
+</code></pre>
+<p>and pick a real version:</p>
+<pre><code class="language-bash">go get github.com/owner/repo@latest
+go mod tidy
+</code></pre>
+<h2 id="cause-3-a-fork-or-replace-pointing-at-a-private-copy">Cause 3: a fork or replace pointing at a private copy</h2>
+<p>If you use a fork via <code>replace</code> and the fork is private, add its path to <code>GOPRIVATE</code> too. A <code>replace</code> to a local directory (<code>=&gt; ../repo</code>) needs no network at all.</p>
+<h2 id="dont-just-disable-verification">Don't just disable verification</h2>
+<p>Setting <code>GOSUMDB=off</code> or <code>GONOSUMDB=*</code> globally makes the error go away, but it removes protection against tampered dependencies. Scope the exception to your private paths with <code>GOPRIVATE</code> instead.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-missing-go-sum-entry/">missing go.sum entry for module providing package</a></li><li><a href="/go/go-module-found-but-does-not-contain-package/">module found, but does not contain package</a></li><li><a href="/go/go-no-required-module-provides-package/">no required module provides package</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

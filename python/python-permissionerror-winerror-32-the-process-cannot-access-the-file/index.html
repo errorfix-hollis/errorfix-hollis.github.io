@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PermissionError: [WinError 32] The process cannot access the file because it is being used by another process (Python) — how to fix</title>
+<meta name="description" content="On Windows, a file that is open cannot be deleted, renamed or moved. Something still holds a handle to it: often your own Python code, otherwise another app such as Excel, an editor, antivirus, or OneDrive.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-permissionerror-winerror-32-the-process-cannot-access-the-file/">
+<meta property="og:title" content="PermissionError: [WinError 32] The process cannot access the file because it is being used by another process (Python) — how to fix"><meta property="og:description" content="On Windows, a file that is open cannot be deleted, renamed or moved. Something still holds a handle to it: often your own Python code, otherwise another app such as Excel, an editor, antivirus, or OneDrive.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-permissionerror-winerror-32-the-process-cannot-access-the-file/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "PermissionError: [WinError 32] The process cannot access the file because it is being used by another process (Python) \u2014 how to fix", "description": "On Windows, a file that is open cannot be deleted, renamed or moved. Something still holds a handle to it: often your own Python code, otherwise another app such as Excel, an editor, antivirus, or OneDrive.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/python/python-permissionerror-winerror-32-the-process-cannot-access-the-file/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "PermissionError: [WinError 32] The process cannot access the file because it is being used by another process", "item": "https://errorfix-hollis.github.io/python/python-permissionerror-winerror-32-the-process-cannot-access-the-file/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>PermissionError: [WinError 32] The process cannot access the file because it is being used by another process (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;C:\app\cleanup.py&quot;, line 9, in &lt;module&gt;
+    os.remove(&quot;report.xlsx&quot;)
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: &#x27;report.xlsx&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Close the file before <code>os.remove</code>/<code>os.rename</code>/<code>shutil.move</code>: use <code>with open(...)</code> and do the delete after the block. Close library objects too (<code>Image.open</code> in a <code>with</code>, <code>ExcelWriter</code> in a <code>with</code>, <code>logging</code> handlers via <code>handler.close()</code>). If another program holds it, close it or find it with Resource Monitor (CPU &gt; Associated Handles) or Sysinternals <code>handle.exe</code>, and retry for transient locks.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Windows locks open files by default: while any process holds a handle without delete sharing, <code>os.remove()</code>, <code>os.rename()</code>, <code>os.replace()</code>, <code>shutil.move()</code> and <code>shutil.rmtree()</code> fail with WinError 32. On Linux and macOS the same code usually works, which is why this often shows up only on Windows.</p>
+<p>Your first suspect is your own process.</p>
+<h2 id="cause-1-your-code-still-has-the-file-open">Cause 1: your code still has the file open</h2>
+<pre><code class="language-python"># Wrong: file is still open when we delete it
+f = open(&quot;data.csv&quot;)
+rows = f.read()
+os.remove(&quot;data.csv&quot;)      # WinError 32
+</code></pre>
+<p>Fix: close it first; a <code>with</code> block does it for you.</p>
+<pre><code class="language-python">with open(&quot;data.csv&quot;) as f:
+    rows = f.read()
+os.remove(&quot;data.csv&quot;)      # file is closed here
+</code></pre>
+<p>Watch the indentation: calling <code>os.remove</code> <em>inside</em> the <code>with</code> block still fails.</p>
+<h2 id="cause-2-a-library-keeps-the-file-open">Cause 2: a library keeps the file open</h2>
+<p>Several libraries open files lazily or keep them open:</p>
+<pre><code class="language-python"># Pillow keeps the file open until the image is closed
+from PIL import Image
+with Image.open(&quot;in.png&quot;) as img:
+    img.load()
+    size = img.size
+os.remove(&quot;in.png&quot;)
+
+# pandas ExcelWriter: close it (the with block does)
+import pandas as pd
+with pd.ExcelWriter(&quot;out.xlsx&quot;) as writer:
+    df.to_excel(writer)
+
+# logging FileHandler holds the log file open
+handler.close()
+logger.removeHandler(handler)
+os.rename(&quot;app.log&quot;, &quot;app.old.log&quot;)
+</code></pre>
+<p>Same idea for <code>zipfile.ZipFile</code>, <code>sqlite3</code> connections (<code>conn.close()</code>), and <code>subprocess.Popen</code> handles you passed a file to.</p>
+<h2 id="cause-3-another-program-has-it-open">Cause 3: another program has it open</h2>
+<p>Excel, Word and some editors lock files they have open. Close the file there. If you don't know who holds it:</p>
+<ul>
+<li><strong>Resource Monitor</strong>: run <code>resmon</code>, CPU tab, type the file name in <em>Associated Handles</em>.</li>
+<li><strong>Sysinternals Handle</strong>: <code>handle.exe report.xlsx</code> lists the process and PID.</li>
+</ul>
+<p>A second copy of your own script (or a Jupyter kernel still running) counts too.</p>
+<h2 id="cause-4-short-lived-locks-antivirus-indexer-onedrive">Cause 4: short-lived locks (antivirus, indexer, OneDrive)</h2>
+<p>Right after you write a file, Windows Defender, the search indexer, or a sync client (OneDrive, Dropbox) may open it briefly. A small retry loop fixes it:</p>
+<pre><code class="language-python">import os, time
+
+def remove_with_retry(path, attempts=5, delay=0.5):
+    for i in range(attempts):
+        try:
+            os.remove(path)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(delay)
+</code></pre>
+<p>Working outside a synced folder (e.g. not under OneDrive's Documents) also avoids it.</p>
+<h2 id="cause-5-deleting-a-directory-that-a-process-is-using">Cause 5: deleting a directory that a process is using</h2>
+<p><code>shutil.rmtree()</code> fails if any file inside is open, or if a process (including a terminal) has that directory as its current working directory. <code>os.chdir()</code> elsewhere first, and stop processes running from it (e.g. a venv's <code>python.exe</code> you're trying to delete).</p>
+<h2 id="not-the-same-error">Not the same error</h2>
+<p><code>[Errno 13] Permission denied</code> is about access rights or opening a directory as a file; see <a href="/python/python-permissionerror-errno-13-permission-denied/">PermissionError: [Errno 13]</a>.</p>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-filenotfounderror-no-such-file-or-directory/">FileNotFoundError: [Errno 2] No such file or directory</a></li><li><a href="/python/python-permissionerror-errno-13-permission-denied/">PermissionError: [Errno 13] Permission denied</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li><li><a href="/python/python-attributeerror-dict-object-has-no-attribute-iteritems/">AttributeError: &#x27;dict&#x27; object has no attribute &#x27;iteritems&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

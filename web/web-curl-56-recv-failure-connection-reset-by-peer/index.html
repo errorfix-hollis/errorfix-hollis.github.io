@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>curl: (56) Recv failure: Connection reset by peer — how to fix</title>
+<meta name="description" content="curl exit code 56 means the connection was established but then the other side (or something in between) killed it with a TCP reset. Usually a wrong protocol or port, a crashed or not-ready server, or a proxy/firewall. Here&#x27;s how to find it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-curl-56-recv-failure-connection-reset-by-peer/">
+<meta property="og:title" content="curl: (56) Recv failure: Connection reset by peer — how to fix"><meta property="og:description" content="curl exit code 56 means the connection was established but then the other side (or something in between) killed it with a TCP reset. Usually a wrong protocol or port, a crashed or not-ready server, or a proxy/firewall. Here&#x27;s how to find it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-curl-56-recv-failure-connection-reset-by-peer/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "curl: (56) Recv failure: Connection reset by peer \u2014 how to fix", "description": "curl exit code 56 means the connection was established but then the other side (or something in between) killed it with a TCP reset. Usually a wrong protocol or port, a crashed or not-ready server, or a proxy/firewall. Here's how to find it.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/web/web-curl-56-recv-failure-connection-reset-by-peer/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "curl: (56) Recv failure: Connection reset by peer", "item": "https://errorfix-hollis.github.io/web/web-curl-56-recv-failure-connection-reset-by-peer/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>curl: (56) Recv failure: Connection reset by peer — how to fix</h1>
+<pre class="err"><code>curl: (56) Recv failure: Connection reset by peer
+curl: (56) OpenSSL SSL_read: Connection reset by peer, errno 104
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>curl -v</code> and see when the reset happens. Right after connecting to a port mapped from Docker: the app inside listens on 127.0.0.1, so bind it to 0.0.0.0. Using <code>https://</code> on an HTTP port (or the reverse): fix the scheme. Server just started: wait for it to be ready. Otherwise check the server logs, proxy settings (<code>env | grep -i proxy</code>) and firewalls/IDS between you and the host.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Exit code 56 (<code>CURLE_RECV_ERROR</code>) is a failure while <em>receiving</em> data. "Connection reset by peer" (errno 104, <code>ECONNRESET</code>) means a TCP RST packet arrived: the connection existed, then the remote end, or a device in the middle, aborted it. Compare:</p>
+<ul>
+<li>exit 7 <code>Connection refused</code>: nothing listening, connection never opened</li>
+<li>exit 28: no answer at all</li>
+<li>exit 56 reset: connected, then killed</li>
+</ul>
+<p><code>curl -v</code> shows the timing. If the reset arrives straight after <code>Connected to</code>, suspect causes 1-3. If it comes after the request was sent, or mid-download, suspect causes 4-5.</p>
+<h2 id="cause-1-docker-port-published-but-the-app-listens-on-127001">Cause 1: Docker port published, but the app listens on 127.0.0.1</h2>
+<p>This is the classic case with <code>docker run -p 8080:8080</code>. Docker's proxy accepts the connection on the host, tries the container, finds nothing listening on the container's external interface, and resets. Bind the app to all interfaces inside the container:</p>
+<pre><code class="language-bash"># Flask
+flask run --host=0.0.0.0 --port=8080
+# Django
+python manage.py runserver 0.0.0.0:8080
+# Uvicorn
+uvicorn main:app --host 0.0.0.0 --port 8080
+# Vite dev server
+vite --host 0.0.0.0
+</code></pre>
+<p>For Node, <code>app.listen(8080)</code> without a host binds all interfaces; <code>app.listen(8080, '127.0.0.1')</code> does not. Check inside the container: <code>docker exec &lt;c&gt; ss -ltn</code> (or <code>netstat -ltn</code>) should show <code>0.0.0.0:8080</code> or <code>:::8080</code>, not <code>127.0.0.1:8080</code>. Also confirm the right container port: <code>-p host:container</code>.</p>
+<h2 id="cause-2-wrong-protocol-for-the-port">Cause 2: wrong protocol for the port</h2>
+<p>Sending TLS to a plain HTTP server, or talking to a non-HTTP service (database, SSH, Redis) on that port, often ends in a reset. Check the scheme: <code>http://host:8080</code> vs <code>https://host:8443</code>.</p>
+<h2 id="cause-3-server-not-ready-or-crashing">Cause 3: server not ready or crashing</h2>
+<p>A server that is still starting, or crashes on each request, resets connections. Check its logs (<code>docker logs &lt;c&gt;</code>, <code>journalctl -u &lt;service&gt;</code>), and retry after it reports ready. With curl in scripts: <code>curl --retry 5 --retry-connrefused --retry-delay 2 ...</code>.</p>
+<h2 id="cause-4-a-proxy-load-balancer-or-firewall-cuts-it">Cause 4: a proxy, load balancer or firewall cuts it</h2>
+<p>Corporate proxies, IDS/IPS appliances and some ISPs reset connections they don't like (blocked domains, unknown TLS, large uploads). Check for proxy variables:</p>
+<pre><code class="language-bash">env | grep -i proxy
+curl -v --noproxy '*' https://example.com/
+</code></pre>
+<p>Try from another network to confirm. Load balancers may also reset connections that stay idle longer than their idle timeout.</p>
+<h2 id="cause-5-server-limits-hit-during-uploaddownload">Cause 5: server limits hit during upload/download</h2>
+<p>The server may abort when a request body is too large or a request runs past its timeout. Look at the server's error log for the request; for nginx see <code>client_max_body_size</code> (<a href="/web/web-nginx-413-request-entity-too-large/">413 Request Entity Too Large</a>). For HTTP/2 issues, test with <code>curl --http1.1</code>.</p>
+<h2 id="cause-6-tls-version-or-cipher-rejected-old-servers">Cause 6: TLS version or cipher rejected (old servers)</h2>
+<p><code>OpenSSL SSL_read: Connection reset by peer</code> during the handshake can mean the server rejected the TLS version. Test explicitly:</p>
+<pre><code class="language-bash">curl -v --tlsv1.2 https://example.com/
+openssl s_client -connect example.com:443 -servername example.com
+</code></pre>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/node-error-socket-hang-up-econnreset/">Error: socket hang up (ECONNRESET)</a></li><li><a href="/web/web-curl-7-failed-to-connect-connection-refused/">curl: (7) Failed to connect to localhost port 8080: Connection refused</a></li><li><a href="/web/web-err-connection-reset/">ERR_CONNECTION_RESET</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

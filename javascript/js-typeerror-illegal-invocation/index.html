@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: Illegal invocation (JavaScript) — how to fix</title>
+<meta name="description" content="A built-in browser method (fetch, querySelector, localStorage methods and similar) was called with the wrong `this`, usually because it was detached from its object. Also thrown by jQuery $.ajax when passing FormData without processData false.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-typeerror-illegal-invocation/">
+<meta property="og:title" content="TypeError: Illegal invocation (JavaScript) — how to fix"><meta property="og:description" content="A built-in browser method (fetch, querySelector, localStorage methods and similar) was called with the wrong `this`, usually because it was detached from its object. Also thrown by jQuery $.ajax when passing FormData without processData false.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-typeerror-illegal-invocation/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: Illegal invocation (JavaScript) \u2014 how to fix", "description": "A built-in browser method (fetch, querySelector, localStorage methods and similar) was called with the wrong `this`, usually because it was detached from its object. Also thrown by jQuery $.ajax when passing FormData without processData false.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/javascript/js-typeerror-illegal-invocation/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: Illegal invocation", "item": "https://errorfix-hollis.github.io/javascript/js-typeerror-illegal-invocation/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TypeError: Illegal invocation (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught TypeError: Illegal invocation
+    at app.js:12:5
+Uncaught (in promise) TypeError: Failed to execute &#x27;fetch&#x27; on &#x27;Window&#x27;: Illegal invocation
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Don't call detached built-in methods: call them on their object (<code>document.querySelector(...)</code>) or bind them: <code>const qs = document.querySelector.bind(document)</code>. For <code>fetch</code> stored on an object, use <code>fetch: (...a) =&gt; window.fetch(...a)</code> or <code>.bind(window)</code>. With jQuery and FormData set <code>processData: false, contentType: false</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Many browser APIs are implemented natively and check that <code>this</code> is the right kind of object. <code>document.querySelector</code> must be called with a <code>Document</code> as <code>this</code>, <code>fetch</code> with <code>window</code>, <code>localStorage.getItem</code> with a <code>Storage</code>. When you copy the method into a variable or another object and call it from there, <code>this</code> changes and Chrome throws <code>Illegal invocation</code> (Firefox says something like <code>'querySelector' called on an object that does not implement interface Document</code>).</p>
+<pre><code class="language-javascript">const qs = document.querySelector;
+qs(&quot;#app&quot;);            // TypeError: Illegal invocation
+</code></pre>
+<h2 id="cause-1-storing-a-method-in-a-variable">Cause 1: storing a method in a variable</h2>
+<p>Fix by binding or by wrapping in a function:</p>
+<pre><code class="language-javascript">const qs = document.querySelector.bind(document);
+qs(&quot;#app&quot;);
+
+// or
+const qs2 = (sel) =&gt; document.querySelector(sel);
+</code></pre>
+<p>The same applies to destructuring:</p>
+<pre><code class="language-javascript">const { getItem } = localStorage;
+getItem(&quot;token&quot;);                      // Illegal invocation
+localStorage.getItem(&quot;token&quot;);         // fine
+</code></pre>
+<h2 id="cause-2-fetch-passed-into-an-object-or-library">Cause 2: <code>fetch</code> passed into an object or library</h2>
+<p>A frequent case is giving <code>window.fetch</code> to an API client, where it is then called as <code>this.fetch(...)</code> or <code>options.fetch(...)</code>:</p>
+<pre><code class="language-javascript">const client = createClient({ fetch: window.fetch });   // called as client.fetch() -&gt; wrong this
+</code></pre>
+<p>Fix:</p>
+<pre><code class="language-javascript">const client = createClient({ fetch: window.fetch.bind(window) });
+// or
+const client2 = createClient({ fetch: (...args) =&gt; fetch(...args) });
+</code></pre>
+<p>Same for class fields: <code>this.fetcher = fetch</code> and then <code>this.fetcher(url)</code> fails; use <code>this.fetcher = fetch.bind(window)</code>.</p>
+<h2 id="cause-3-jquery-ajax-with-formdata">Cause 3: jQuery <code>$.ajax</code> with FormData</h2>
+<p>jQuery tries to turn the <code>data</code> object into a query string. With a <code>FormData</code> object that walks into native methods and throws <code>Illegal invocation</code>. Tell jQuery to send it as-is:</p>
+<pre><code class="language-javascript">const fd = new FormData(document.querySelector(&quot;#upload&quot;));
+$.ajax({
+  url: &quot;/upload&quot;,
+  type: &quot;POST&quot;,
+  data: fd,
+  processData: false,   // don't serialize
+  contentType: false,   // let the browser set multipart boundary
+});
+</code></pre>
+<p>The same error appears if <code>data</code> contains a DOM element (e.g. <code>{ file: $("#file")[0] }</code> instead of the value). Pass values, not elements.</p>
+<h2 id="cause-4-passing-methods-as-callbacks">Cause 4: passing methods as callbacks</h2>
+<p>Callbacks are called without their object:</p>
+<pre><code class="language-javascript">[&quot;a&quot;, &quot;b&quot;].forEach(console.log);   // fine in modern browsers, but:
+setTimeout(obj.nativeMethod, 100); // loses `this`
+</code></pre>
+<p>Wrap them: <code>setTimeout(() =&gt; obj.nativeMethod(), 100)</code>.</p>
+<h2 id="cause-5-calling-with-call-apply-on-the-wrong-object">Cause 5: calling with <code>.call</code> / <code>.apply</code> on the wrong object</h2>
+<p><code>HTMLElement.prototype.click.call({})</code> fails because <code>{}</code> isn't an element. Make sure the first argument to <code>.call()</code> is a real instance.</p>
+<h2 id="how-to-find-it">How to find it</h2>
+<p>The stack trace points to the call site. Look at that line for a method used without its owner object (<code>fn(...)</code> instead of <code>obj.fn(...)</code>), then bind or wrap it.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li><li><a href="/javascript/js-is-not-a-function/">TypeError: x is not a function</a></li><li><a href="/javascript/js-typeerror-failed-to-fetch/">TypeError: Failed to fetch</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

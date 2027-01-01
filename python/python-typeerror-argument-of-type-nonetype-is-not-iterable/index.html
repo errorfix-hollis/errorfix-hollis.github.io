@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: argument of type &#x27;NoneType&#x27; is not iterable (Python) — how to fix</title>
+<meta name="description" content="You used the `in` operator (or `not in`) on a value that is `None`. Python can only check membership in strings, lists, dicts, sets and other containers, so the left side of `in` was fine but the right side was `None`.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-typeerror-argument-of-type-nonetype-is-not-iterable/">
+<meta property="og:title" content="TypeError: argument of type &#x27;NoneType&#x27; is not iterable (Python) — how to fix"><meta property="og:description" content="You used the `in` operator (or `not in`) on a value that is `None`. Python can only check membership in strings, lists, dicts, sets and other containers, so the left side of `in` was fine but the right side was `None`.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-typeerror-argument-of-type-nonetype-is-not-iterable/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: argument of type 'NoneType' is not iterable (Python) \u2014 how to fix", "description": "You used the `in` operator (or `not in`) on a value that is `None`. Python can only check membership in strings, lists, dicts, sets and other containers, so the left side of `in` was fine but the right side was `None`.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/python/python-typeerror-argument-of-type-nonetype-is-not-iterable/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: argument of type 'NoneType' is not iterable", "item": "https://errorfix-hollis.github.io/python/python-typeerror-argument-of-type-nonetype-is-not-iterable/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>TypeError: argument of type &#x27;NoneType&#x27; is not iterable (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;app.py&quot;, line 12, in &lt;module&gt;
+    if &quot;admin&quot; in user_roles:
+TypeError: argument of type &#x27;NoneType&#x27; is not iterable
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find the variable on the right of <code>in</code> and see why it is <code>None</code> (a function with no <code>return</code>, <code>dict.get()</code> / <code>os.environ.get()</code> on a missing key, a failed <code>re.search</code>). Guard it: <code>if value and "x" in value:</code> or give a default: <code>"x" in (value or "")</code> / <code>os.environ.get("VAR", "")</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>x in y</code> calls <code>y.__contains__(x)</code> (or iterates over <code>y</code>). When <code>y</code> is <code>None</code>, there is nothing to search, so Python raises this error. The traceback line always contains <code>in</code> or <code>not in</code>; the value <strong>after</strong> it is <code>None</code>.</p>
+<p>The same message with another type (<code>argument of type 'int' is not iterable</code>) means you tested membership in a number.</p>
+<p>Quick check:</p>
+<pre><code class="language-python">print(repr(user_roles), type(user_roles))
+</code></pre>
+<h2 id="cause-1-a-function-that-returns-nothing">Cause 1: a function that returns nothing</h2>
+<p>A function without a <code>return</code> statement (or with a code path that falls off the end) returns <code>None</code>:</p>
+<pre><code class="language-python">def get_roles(user):
+    if user.is_active:
+        return user.roles
+    # inactive users -&gt; returns None
+
+if &quot;admin&quot; in get_roles(user):   # TypeError for inactive users
+    ...
+</code></pre>
+<p>Fix: return an empty container on every path:</p>
+<pre><code class="language-python">def get_roles(user):
+    if user.is_active:
+        return user.roles
+    return []
+</code></pre>
+<p>Watch out for in-place methods too: <code>list.sort()</code>, <code>list.append()</code> and <code>dict.update()</code> return <code>None</code>, so <code>items = items.sort()</code> leaves you with <code>None</code>.</p>
+<h2 id="cause-2-dictget-or-osenvironget-on-a-missing-key">Cause 2: <code>dict.get()</code> or <code>os.environ.get()</code> on a missing key</h2>
+<pre><code class="language-python">tags = post.get(&quot;tags&quot;)          # None if &quot;tags&quot; is missing
+if &quot;python&quot; in tags: ...
+
+if &quot;prod&quot; in os.environ.get(&quot;APP_ENV&quot;):   # None if not set
+    ...
+</code></pre>
+<p>Fix: pass a default:</p>
+<pre><code class="language-python">tags = post.get(&quot;tags&quot;, [])
+if &quot;prod&quot; in os.environ.get(&quot;APP_ENV&quot;, &quot;&quot;):
+    ...
+</code></pre>
+<p>Note that a JSON value of <code>null</code> still gives <code>None</code> even with a default, because the key exists. Use <code>post.get("tags") or []</code> to cover both.</p>
+<h2 id="cause-3-a-regex-or-lookup-that-found-nothing">Cause 3: a regex or lookup that found nothing</h2>
+<p><code>re.search()</code>, <code>re.match()</code>, BeautifulSoup's <code>find()</code> and many ORM <code>first()</code> calls return <code>None</code> when there is no match:</p>
+<pre><code class="language-python">m = re.search(r&quot;id=(\d+)&quot;, url)
+if &quot;1&quot; in m.group(1): ...       # AttributeError if m is None
+
+link = soup.find(&quot;a&quot;)
+if &quot;http&quot; in link.get(&quot;href&quot;):  # href attribute missing -&gt; None
+    ...
+</code></pre>
+<p>Check before using the result:</p>
+<pre><code class="language-python">href = link.get(&quot;href&quot;) if link else None
+if href and &quot;http&quot; in href:
+    ...
+</code></pre>
+<h2 id="fix-guard-the-membership-test">Fix: guard the membership test</h2>
+<p>When <code>None</code> is a legitimate value, short-circuit it:</p>
+<pre><code class="language-python">if user_roles and &quot;admin&quot; in user_roles:
+    ...
+
+# or normalise once
+user_roles = user_roles or []
+</code></pre>
+<p><code>and</code> stops evaluating as soon as <code>user_roles</code> is falsy, so the <code>in</code> never runs on <code>None</code>.</p>
+<p>If <code>None</code> should never happen, raise a clear error early instead of hiding it:</p>
+<pre><code class="language-python">if user_roles is None:
+    raise ValueError(f&quot;no roles loaded for user {user.id}&quot;)
+</code></pre>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-attributeerror-nonetype-object-has-no-attribute/">AttributeError: &#x27;NoneType&#x27; object has no attribute</a></li><li><a href="/python/python-typeerror-nonetype-object-is-not-iterable/">TypeError: &#x27;NoneType&#x27; object is not iterable</a></li><li><a href="/python/python-typeerror-nonetype-object-is-not-subscriptable/">TypeError: &#x27;NoneType&#x27; object is not subscriptable</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

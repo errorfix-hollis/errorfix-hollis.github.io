@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>curl: (7) Failed to connect to localhost port 8080: Connection refused — how to fix</title>
+<meta name="description" content="curl reached the host but nothing accepted the connection on that port: the server isn&#x27;t running, listens on a different address or port, or a container port isn&#x27;t published. Here&#x27;s how to find which.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-curl-7-failed-to-connect-connection-refused/">
+<meta property="og:title" content="curl: (7) Failed to connect to localhost port 8080: Connection refused — how to fix"><meta property="og:description" content="curl reached the host but nothing accepted the connection on that port: the server isn&#x27;t running, listens on a different address or port, or a container port isn&#x27;t published. Here&#x27;s how to find which.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-curl-7-failed-to-connect-connection-refused/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "curl: (7) Failed to connect to localhost port 8080: Connection refused \u2014 how to fix", "description": "curl reached the host but nothing accepted the connection on that port: the server isn't running, listens on a different address or port, or a container port isn't published. Here's how to find which.", "dateModified": "2026-12-26", "url": "https://errorfix-hollis.github.io/web/web-curl-7-failed-to-connect-connection-refused/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "curl: (7) Failed to connect to localhost port 8080: Connection refused", "item": "https://errorfix-hollis.github.io/web/web-curl-7-failed-to-connect-connection-refused/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>curl: (7) Failed to connect to localhost port 8080: Connection refused — how to fix</h1>
+<pre class="err"><code>curl: (7) Failed to connect to localhost port 8080 after 0 ms: Connection refused
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 2 ms: Couldn&#x27;t connect to server
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check something is listening: <code>ss -ltnp | grep :8080</code> (macOS: <code>lsof -nP -iTCP:8080 -sTCP:LISTEN</code>). Start the server or fix the port. If it listens on 127.0.0.1 only, bind to 0.0.0.0 for remote access. Try <code>curl -4 http://127.0.0.1:8080</code> in case localhost resolves to IPv6. For Docker, publish the port with <code>-p 8080:8080</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>curl exit code 7 means it could not open a TCP connection. "Connection refused" specifically means the target machine answered and actively rejected it: no process is listening on that address and port (or a firewall sends a reject). It is not a DNS or certificate problem. A timeout would show "Connection timed out" instead.</p>
+<p>Run with <code>-v</code> to see exactly which IP and port curl tried:</p>
+<pre><code class="language-bash">curl -v http://localhost:8080/
+</code></pre>
+<h2 id="cause-1-the-server-isnt-running-or-crashed">Cause 1: the server isn't running (or crashed)</h2>
+<p>Check whether anything listens on the port.</p>
+<p>Linux:</p>
+<pre><code class="language-bash">ss -ltnp | grep :8080
+</code></pre>
+<p>macOS:</p>
+<pre><code class="language-bash">lsof -nP -iTCP:8080 -sTCP:LISTEN
+</code></pre>
+<p>No output means nothing is listening. Start the service and check its logs for startup errors (port already in use, config error, crash):</p>
+<pre><code class="language-bash">sudo systemctl status myapp
+journalctl -u myapp -n 50
+</code></pre>
+<h2 id="cause-2-wrong-port-or-scheme">Cause 2: wrong port or scheme</h2>
+<p>The app may be on a different port than you think (3000 vs 8080, 5173 for Vite, 8000 for Django/uvicorn). The <code>ss</code>/<code>lsof</code> output shows the real one. Also check <code>http</code> vs <code>https</code>: that gives a different error, but people often fix one and break the other.</p>
+<h2 id="cause-3-localhost-resolves-to-ipv6-server-is-on-ipv4">Cause 3: localhost resolves to IPv6, server is on IPv4</h2>
+<p><code>localhost</code> can resolve to <code>::1</code> first. If the server only listens on <code>127.0.0.1</code>, the IPv6 attempt is refused. In the <code>curl -v</code> output you'll see <code>Trying [::1]:8080</code>. Force IPv4 or use the address directly:</p>
+<pre><code class="language-bash">curl -4 http://localhost:8080/
+curl http://127.0.0.1:8080/
+</code></pre>
+<p>Or make the server listen on both (<code>::</code> or a dual-stack bind).</p>
+<h2 id="cause-4-server-listens-on-127001-only">Cause 4: server listens on 127.0.0.1 only</h2>
+<p>A server bound to <code>127.0.0.1</code> accepts connections only from the same machine. From another host (or from a container to the host) you get refused. In <code>ss</code> output, <code>127.0.0.1:8080</code> means local only; <code>0.0.0.0:8080</code> or <code>*:8080</code> means all interfaces.</p>
+<p>Bind to all interfaces, e.g.:</p>
+<pre><code class="language-bash">python -m http.server 8080 --bind 0.0.0.0
+uvicorn main:app --host 0.0.0.0 --port 8080
+npm run dev -- --host 0.0.0.0     # Vite
+</code></pre>
+<h2 id="cause-5-docker-port-not-published-or-wrong-target">Cause 5: Docker port not published or wrong target</h2>
+<p>From the host, a container port is only reachable if it's published:</p>
+<pre><code class="language-bash">docker run -p 8080:80 nginx     # host 8080 -&gt; container 80
+docker ps                        # PORTS column shows 0.0.0.0:8080-&gt;80/tcp
+</code></pre>
+<p>Inside a container, <code>localhost</code> is the container itself, not the host or another container. Use the Compose service name (<code>curl http://api:8080</code>) or, for the host on Docker Desktop, <code>host.docker.internal</code>. The app inside the container must listen on <code>0.0.0.0</code>, not <code>127.0.0.1</code>.</p>
+<h2 id="cause-6-firewall-or-proxy">Cause 6: firewall or proxy</h2>
+<p>A host firewall with REJECT rules produces "refused" too. Check <code>sudo ufw status</code> or <code>sudo iptables -L -n</code>. If <code>http_proxy</code>/<code>https_proxy</code> are set, curl connects to the proxy instead; <code>curl -v</code> shows this. Bypass for a test:</p>
+<pre><code class="language-bash">curl --noproxy '*' http://localhost:8080/
+</code></pre>
+<p class="upd">Last updated 2026-12-26.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-ports-are-not-available/">Error response from daemon: Ports are not available: exposing port TCP 0.0.0.0:5432 -&gt; 0.0.0.0:0</a></li><li><a href="/npm/node-error-connect-econnrefused/">Error: connect ECONNREFUSED 127.0.0.1:3000</a></li><li><a href="/web/web-err-connection-refused/">ERR_CONNECTION_REFUSED</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

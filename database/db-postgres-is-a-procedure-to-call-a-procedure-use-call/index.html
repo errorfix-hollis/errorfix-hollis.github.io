@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: is a procedure HINT: To call a procedure, use CALL. (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL 11+ separates procedures (CREATE PROCEDURE) from functions, and procedures can&#x27;t be called with SELECT. Use CALL, or turn the routine into a function if you need a return value inside a query.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-is-a-procedure-to-call-a-procedure-use-call/">
+<meta property="og:title" content="ERROR: is a procedure HINT: To call a procedure, use CALL. (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL 11+ separates procedures (CREATE PROCEDURE) from functions, and procedures can&#x27;t be called with SELECT. Use CALL, or turn the routine into a function if you need a return value inside a query.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-is-a-procedure-to-call-a-procedure-use-call/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: is a procedure HINT: To call a procedure, use CALL. (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL 11+ separates procedures (CREATE PROCEDURE) from functions, and procedures can't be called with SELECT. Use CALL, or turn the routine into a function if you need a return value inside a query.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/database/db-postgres-is-a-procedure-to-call-a-procedure-use-call/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: is a procedure HINT: To call a procedure, use CALL.", "item": "https://errorfix-hollis.github.io/database/db-postgres-is-a-procedure-to-call-a-procedure-use-call/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: is a procedure HINT: To call a procedure, use CALL. (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  archive_orders(integer) is a procedure
+LINE 1: SELECT archive_orders(30);
+               ^
+HINT:  To call a procedure, use CALL.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Call it with <code>CALL archive_orders(30);</code> instead of <code>SELECT archive_orders(30);</code>. From drivers, send a plain <code>CALL ...</code> statement (psycopg: <code>cur.execute("CALL archive_orders(%s)", (30,))</code>, not <code>callproc</code>). If you need it in a SELECT, recreate it as <code>CREATE FUNCTION ... RETURNS ...</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Since PostgreSQL 11 there are two kinds of routines:</p>
+<ul>
+<li><strong>Functions</strong> (<code>CREATE FUNCTION</code>): return a value, used in expressions: <code>SELECT f(1);</code>, <code>SELECT * FROM f(1);</code></li>
+<li><strong>Procedures</strong> (<code>CREATE PROCEDURE</code>): invoked as a statement with <code>CALL p(1);</code>. They don't take part in expressions, but they can <code>COMMIT</code> and <code>ROLLBACK</code> inside their body.</li>
+</ul>
+<p>Calling a procedure with <code>SELECT</code> gives this error. The mirror image is:</p>
+<pre><code class="language-text">ERROR:  f(integer) is not a procedure
+HINT:  To call a function, use SELECT.
+</code></pre>
+<p>Check what you have:</p>
+<pre><code class="language-sql">SELECT proname, prokind FROM pg_proc WHERE proname = 'archive_orders';
+-- prokind: f = function, p = procedure, a = aggregate, w = window
+</code></pre>
+<p>In psql, <code>\df archive_orders</code> shows the type in the <code>Type</code> column (<code>func</code> or <code>proc</code>).</p>
+<h2 id="fix-1-use-call">Fix 1: use CALL</h2>
+<pre><code class="language-sql">CALL archive_orders(30);
+</code></pre>
+<p>Named arguments work too: <code>CALL archive_orders(days =&gt; 30);</code></p>
+<h2 id="fix-2-calling-from-application-code">Fix 2: calling from application code</h2>
+<p>Send <code>CALL</code> as an ordinary statement.</p>
+<p>Python (psycopg2 / psycopg 3):</p>
+<pre><code class="language-python">cur.execute(&quot;CALL archive_orders(%s)&quot;, (30,))
+conn.commit()
+</code></pre>
+<p><code>cursor.callproc()</code> in psycopg2 runs <code>SELECT * FROM name(...)</code>, so it only works for functions.</p>
+<p>Java (JDBC):</p>
+<pre><code class="language-java">try (PreparedStatement ps = conn.prepareStatement(&quot;CALL archive_orders(?)&quot;)) {
+    ps.setInt(1, 30);
+    ps.execute();
+}
+</code></pre>
+<p>The JDBC escape syntax <code>{call archive_orders(?)}</code> is translated by pgjdbc into a <code>SELECT</code> by default, which fails for procedures. Use a plain <code>CALL</code> statement as above, or set the connection property <code>escapeSyntaxCallMode=callIfNoReturn</code> (or <code>call</code>) so <code>{call ...}</code> is sent as <code>CALL</code>.</p>
+<p>Node (pg):</p>
+<pre><code class="language-js">await client.query(&quot;CALL archive_orders($1)&quot;, [30]);
+</code></pre>
+<h2 id="fix-3-you-need-a-result-in-a-query">Fix 3: you need a result in a query</h2>
+<p>Procedures can return values only through <code>INOUT</code>/<code>OUT</code> parameters (CALL returns them as a single row). If you want to use the result in <code>SELECT</code>, <code>WHERE</code> or <code>JOIN</code>, make it a function:</p>
+<pre><code class="language-sql">DROP PROCEDURE archive_orders(integer);
+
+CREATE FUNCTION archive_orders(days integer)
+RETURNS integer
+LANGUAGE plpgsql AS $$
+DECLARE n integer;
+BEGIN
+  DELETE FROM orders WHERE created_at &lt; now() - make_interval(days =&gt; days);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+
+SELECT archive_orders(30);
+</code></pre>
+<p>Keep it a procedure if it needs <code>COMMIT</code> in the middle (batch jobs), since functions can't control transactions.</p>
+<h2 id="fix-4-transaction-control-errors-after-switching-to-call">Fix 4: transaction control errors after switching to CALL</h2>
+<p><code>COMMIT</code> inside a procedure only works when <code>CALL</code> is not inside an explicit transaction block started by the client. If you get <code>invalid transaction termination</code>, run the <code>CALL</code> in autocommit mode (psycopg: <code>conn.autocommit = True</code>) rather than inside <code>BEGIN ... COMMIT</code>.</p>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-current-transaction-is-aborted/">ERROR: current transaction is aborted, commands ignored until end of transaction block</a></li><li><a href="/database/db-postgres-function-does-not-exist/">ERROR: function does not exist</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

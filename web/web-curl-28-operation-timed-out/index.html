@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>curl: (28) Operation timed out — how to fix</title>
+<meta name="description" content="curl exit code 28 means a timeout fired: either the TCP connection never completed (firewall, wrong IP, blocked port) or the server accepted it but didn&#x27;t answer in time. Here&#x27;s how to tell them apart and fix each.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-curl-28-operation-timed-out/">
+<meta property="og:title" content="curl: (28) Operation timed out — how to fix"><meta property="og:description" content="curl exit code 28 means a timeout fired: either the TCP connection never completed (firewall, wrong IP, blocked port) or the server accepted it but didn&#x27;t answer in time. Here&#x27;s how to tell them apart and fix each.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-curl-28-operation-timed-out/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "curl: (28) Operation timed out \u2014 how to fix", "description": "curl exit code 28 means a timeout fired: either the TCP connection never completed (firewall, wrong IP, blocked port) or the server accepted it but didn't answer in time. Here's how to tell them apart and fix each.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/web/web-curl-28-operation-timed-out/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "curl: (28) Operation timed out", "item": "https://errorfix-hollis.github.io/web/web-curl-28-operation-timed-out/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>curl: (28) Operation timed out — how to fix</h1>
+<pre class="err"><code>curl: (28) Failed to connect to example.com port 443 after 75003 ms: Couldn&#x27;t connect to server
+curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received
+curl: (28) Connection timed out after 10001 milliseconds
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>curl -v --connect-timeout 10 https://host/</code> and see where it stops. Stuck at <code>Trying 1.2.3.4:443...</code> means a network/firewall/security-group problem or IPv6 not routed (try <code>curl -4</code>). Connected but <code>0 bytes received</code> means the server is slow: raise <code>--max-time</code>, or fix the slow endpoint. Check proxies with <code>env | grep -i proxy</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Exit code 28 (<code>CURLE_OPERATION_TIMEDOUT</code>) means a time limit ran out. There are two very different situations:</p>
+<ul>
+<li><strong>Connect phase timed out</strong>: <code>Failed to connect ... after N ms</code> or <code>Connection timed out after N milliseconds</code>. Packets to the server got no reply. Usually a firewall silently dropping traffic, a wrong IP, or a broken route.</li>
+<li><strong>Transfer timed out</strong>: <code>Operation timed out after N milliseconds with 0 bytes received</code> (or some bytes). The connection worked, but the response didn't finish within <code>--max-time</code> / <code>-m</code>.</li>
+</ul>
+<p>Use verbose mode to see which:</p>
+<pre><code class="language-bash">curl -v --connect-timeout 10 https://example.com/
+</code></pre>
+<p>If the last line is <code>* Trying 203.0.113.10:443...</code>, it's the connect phase. If you see <code>* Connected to ...</code> and TLS/request lines, then a pause, it's the server.</p>
+<h2 id="cause-1-firewall-or-security-group-drops-the-port">Cause 1: firewall or security group drops the port</h2>
+<p>A dropped packet gives a timeout; a rejected one gives <code>Connection refused</code> (exit 7). Check the cloud security group / network ACL, <code>ufw</code>/<code>firewalld</code>/<code>iptables</code> on the server, and whether the service listens on a public interface:</p>
+<pre><code class="language-bash"># on the server
+ss -ltnp | grep ':443'                 # Linux
+lsof -nP -iTCP:443 -sTCP:LISTEN        # macOS
+sudo ufw status
+</code></pre>
+<p>Test raw TCP from the client: <code>nc -vz -w 5 example.com 443</code>.</p>
+<h2 id="cause-2-ipv6-address-that-isnt-routed">Cause 2: IPv6 address that isn't routed</h2>
+<p>If <code>Trying</code> shows an IPv6 address (<code>[2001:db8::1]:443</code>) and hangs, your network may have broken IPv6. Force IPv4 to confirm:</p>
+<pre><code class="language-bash">curl -4 -v https://example.com/
+</code></pre>
+<p>If that works, fix IPv6 on the network or keep <code>-4</code> for scripts.</p>
+<h2 id="cause-3-wrong-ip-dns-points-somewhere-stale">Cause 3: wrong IP (DNS points somewhere stale)</h2>
+<p>Compare what curl tries with what you expect:</p>
+<pre><code class="language-bash">getent hosts example.com                      # Linux
+dscacheutil -q host -a name example.com       # macOS
+</code></pre>
+<p>An old A record, an <code>/etc/hosts</code> entry, or a private IP not reachable from where you run curl all produce timeouts.</p>
+<h2 id="cause-4-proxy-required-or-wrongly-set">Cause 4: proxy required or wrongly set</h2>
+<p>In corporate networks direct connections are dropped and only the proxy works; elsewhere, a stale <code>https_proxy</code> points at a proxy that no longer exists. Check <code>env | grep -i proxy</code>, then try with <code>-x http://proxy:3128</code> or <code>--noproxy '*'</code>.</p>
+<h2 id="cause-5-the-server-is-slow-transfer-timeout">Cause 5: the server is slow (transfer timeout)</h2>
+<p>If you set <code>-m 30</code> / <code>--max-time 30</code> and the endpoint needs longer, raise it or remove it. For large downloads use a low-speed limit instead of a total time:</p>
+<pre><code class="language-bash">curl --connect-timeout 10 --speed-limit 1000 --speed-time 60 -O https://example.com/big.iso
+</code></pre>
+<p>That aborts only if speed stays under 1000 bytes/s for 60 seconds. For APIs that hang with <code>0 bytes received</code>, check the server's logs: a stuck database query or an upstream call is the usual reason, and a reverse proxy in front may return <a href="/web/web-504-gateway-timeout/">504 Gateway Timeout</a> instead.</p>
+<h2 id="cause-6-docker-localhost-confusion">Cause 6: Docker / localhost confusion</h2>
+<p>From inside a container, <code>localhost</code> is the container itself. Use the service name on a shared network, or <code>host.docker.internal</code> (Docker Desktop; on Linux add <code>--add-host=host.docker.internal:host-gateway</code>).</p>
+<h2 id="retries-in-scripts">Retries in scripts</h2>
+<p>For flaky networks:</p>
+<pre><code class="language-bash">curl --retry 3 --retry-delay 2 --connect-timeout 10 -m 60 https://example.com/api
+</code></pre>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-connection-timed-out/">ssh: connect to host port 22: Connection timed out</a></li><li><a href="/web/web-curl-7-failed-to-connect-connection-refused/">curl: (7) Failed to connect to localhost port 8080: Connection refused</a></li><li><a href="/web/web-err-connection-timed-out/">ERR_CONNECTION_TIMED_OUT</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

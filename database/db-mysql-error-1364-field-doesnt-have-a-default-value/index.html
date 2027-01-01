@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1364 (HY000): Field doesn&#x27;t have a default value (MySQL) — how to fix</title>
+<meta name="description" content="Your INSERT leaves out a NOT NULL column that has no default, and MySQL&#x27;s strict mode refuses to guess a value. Supply the value, or give the column a default (AUTO_INCREMENT for an id).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1364-field-doesnt-have-a-default-value/">
+<meta property="og:title" content="ERROR 1364 (HY000): Field doesn&#x27;t have a default value (MySQL) — how to fix"><meta property="og:description" content="Your INSERT leaves out a NOT NULL column that has no default, and MySQL&#x27;s strict mode refuses to guess a value. Supply the value, or give the column a default (AUTO_INCREMENT for an id).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1364-field-doesnt-have-a-default-value/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1364 (HY000): Field doesn't have a default value (MySQL) \u2014 how to fix", "description": "Your INSERT leaves out a NOT NULL column that has no default, and MySQL's strict mode refuses to guess a value. Supply the value, or give the column a default (AUTO_INCREMENT for an id).", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1364-field-doesnt-have-a-default-value/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1364 (HY000): Field doesn't have a default value", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1364-field-doesnt-have-a-default-value/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1364 (HY000): Field doesn&#x27;t have a default value (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1364 (HY000): Field &#x27;status&#x27; doesn&#x27;t have a default value
+ERROR 1364 (HY000): Field &#x27;id&#x27; doesn&#x27;t have a default value
+SQLSTATE[HY000]: General error: 1364 Field &#x27;status&#x27; doesn&#x27;t have a default value
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Include the column in the INSERT, or give it a default: <code>ALTER TABLE users ALTER COLUMN status SET DEFAULT 'active';</code>. If the field is <code>id</code>, it's missing auto-increment: <code>ALTER TABLE users MODIFY id INT NOT NULL AUTO_INCREMENT;</code>. Don't turn off strict mode; it only hides missing data.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The column named in the error is <code>NOT NULL</code>, has no <code>DEFAULT</code>, and isn't in your <code>INSERT</code>. With strict SQL mode, which is on by default in MySQL 8, the insert is rejected.</p>
+<pre><code class="language-sql">CREATE TABLE users (
+  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(255) NOT NULL,
+  status VARCHAR(20) NOT NULL
+);
+
+INSERT INTO users (email) VALUES ('a@example.com');
+-- ERROR 1364 (HY000): Field 'status' doesn't have a default value
+</code></pre>
+<p>List every column of a table that must be supplied:</p>
+<pre><code class="language-sql">SELECT column_name
+FROM information_schema.columns
+WHERE table_schema = DATABASE() AND table_name = 'users'
+  AND is_nullable = 'NO' AND column_default IS NULL
+  AND extra NOT LIKE '%auto_increment%';
+</code></pre>
+<h2 id="fix-1-supply-the-value">Fix 1: supply the value</h2>
+<p>If the value is really required, the query is what's wrong:</p>
+<pre><code class="language-sql">INSERT INTO users (email, status) VALUES ('a@example.com', 'active');
+</code></pre>
+<h2 id="fix-2-give-the-column-a-default">Fix 2: give the column a default</h2>
+<pre><code class="language-sql">ALTER TABLE users ALTER COLUMN status SET DEFAULT 'active';
+</code></pre>
+<p>For a creation time:</p>
+<pre><code class="language-sql">ALTER TABLE users
+  ADD COLUMN created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;
+</code></pre>
+<p><code>TEXT</code>, <code>BLOB</code> and <code>JSON</code> columns don't accept a plain literal default (error 1101). In MySQL 8, write it as an expression, in parentheses:</p>
+<pre><code class="language-sql">ALTER TABLE users MODIFY bio TEXT NOT NULL DEFAULT ('');
+</code></pre>
+<h2 id="fix-3-allow-null">Fix 3: allow NULL</h2>
+<p>If "unknown" is a valid state, let the column be empty:</p>
+<pre><code class="language-sql">ALTER TABLE users MODIFY bio TEXT NULL;
+</code></pre>
+<p><code>MODIFY</code> replaces the whole column definition, so repeat any attributes you want to keep. <code>SHOW CREATE TABLE users;</code> prints the current ones.</p>
+<h2 id="fix-4-the-field-is-id">Fix 4: the field is 'id'</h2>
+<p>The primary key was created without <code>AUTO_INCREMENT</code>:</p>
+<pre><code class="language-sql">ALTER TABLE users MODIFY id INT NOT NULL AUTO_INCREMENT;
+</code></pre>
+<p>Keep the column's existing type (for example <code>BIGINT UNSIGNED</code>). The column must be a key; if it isn't one yet, add <code>PRIMARY KEY</code> at the end. If another table references it, MySQL refuses with error 1833, and you need to drop that foreign key first and add it back afterwards.</p>
+<h2 id="fix-5-laravel-says-its-missing-but-you-passed-it">Fix 5: Laravel says it's missing, but you passed it</h2>
+<p>With <code>User::create([...])</code>, attributes that aren't in the model's <code>$fillable</code> array are silently discarded, so the column never reaches the query. Add it:</p>
+<pre><code class="language-php">protected $fillable = ['email', 'status'];
+</code></pre>
+<h2 id="why-not-just-disable-strict-mode">Why not just disable strict mode?</h2>
+<p>Many answers suggest removing <code>STRICT_TRANS_TABLES</code> from <code>sql_mode</code>. The error then becomes a warning, and MySQL stores an implicit value: an empty string for text, <code>0</code> for numbers. You end up with users whose email is <code>''</code> and no sign that anything went wrong. Use it only as a stopgap for an old application you can't change.</p>
+<h2 id="error-1364-or-1048">Error 1364 or 1048?</h2>
+<p><code>Column 'status' cannot be null</code> (1048) means you <em>did</em> send the column, with the value <code>NULL</code>. A default doesn't help there, because an explicit <code>NULL</code> isn't replaced by it. Leave the column out of the statement or write <code>DEFAULT</code> as its value.</p>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1265-data-truncated-for-column/">ERROR 1265 (01000): Data truncated for column</a></li><li><a href="/database/db-mysql-error-1366-incorrect-string-value/">ERROR 1366 (HY000): Incorrect string value</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li><li><a href="/database/db-mongodb-mongoparseerror-invalid-scheme/">MongoParseError: Invalid scheme, expected connection string to start with &quot;mongodb://&quot; or &quot;mongodb+srv://&quot;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warning: Cannot modify header information - headers already sent by — how to fix</title>
+<meta name="description" content="PHP already sent part of the page, so header(), setcookie() or session_start() can&#x27;t add headers anymore. Go to the file and line after &quot;output started at&quot; and remove or move the output there.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-php-cannot-modify-header-information-headers-already-sent/">
+<meta property="og:title" content="Warning: Cannot modify header information - headers already sent by — how to fix"><meta property="og:description" content="PHP already sent part of the page, so header(), setcookie() or session_start() can&#x27;t add headers anymore. Go to the file and line after &quot;output started at&quot; and remove or move the output there.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-php-cannot-modify-header-information-headers-already-sent/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Warning: Cannot modify header information - headers already sent by \u2014 how to fix", "description": "PHP already sent part of the page, so header(), setcookie() or session_start() can't add headers anymore. Go to the file and line after \"output started at\" and remove or move the output there.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/web/web-php-cannot-modify-header-information-headers-already-sent/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "Warning: Cannot modify header information - headers already sent by", "item": "https://errorfix-hollis.github.io/web/web-php-cannot-modify-header-information-headers-already-sent/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>Warning: Cannot modify header information - headers already sent by — how to fix</h1>
+<pre class="err"><code>Warning: Cannot modify header information - headers already sent by (output started at /var/www/html/config.php:12) in /var/www/html/login.php on line 25
+Warning: session_start(): Session cannot be started after headers have already been sent
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Open the file and line shown after <code>output started at</code>: that's the cause, not the line with <code>header()</code>. Remove the output there (often a blank line outside the PHP tags, an <code>echo</code> or a BOM), or move your <code>header()</code>, <code>setcookie()</code> and <code>session_start()</code> calls above all output.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>HTTP headers go out before the page content. When PHP sends the first character of content, the headers go with it and can't be changed. A later redirect, cookie or session start fails with this warning.</p>
+<p>The message contains two locations:</p>
+<pre><code>headers already sent by (output started at /var/www/html/config.php:12)
+in /var/www/html/login.php on line 25
+</code></pre>
+<ul>
+<li><code>config.php:12</code> is where the output began. <strong>Fix this one.</strong></li>
+<li><code>login.php</code> line 25 is only where <code>header()</code> was called.</li>
+</ul>
+<h2 id="cause-1-html-or-echo-before-header">Cause 1: HTML or echo before header()</h2>
+<pre><code class="language-php">&lt;h1&gt;Login&lt;/h1&gt;
+&lt;?php
+if ($ok) {
+    header('Location: /dashboard.php');   // too late
+}
+</code></pre>
+<p>Handle the logic first and print the page afterwards:</p>
+<pre><code class="language-php">&lt;?php
+session_start();
+if ($ok) {
+    header('Location: /dashboard.php');
+    exit;
+}
+?&gt;
+&lt;h1&gt;Login&lt;/h1&gt;
+</code></pre>
+<p>Always write <code>exit</code> after a redirect, or the rest of the script keeps running.</p>
+<h2 id="cause-2-a-blank-line-outside-the-php-tags">Cause 2: a blank line outside the PHP tags</h2>
+<p>A blank line or space before <code>&lt;?php</code> is output. So are extra blank lines after a closing <code>?&gt;</code>, which is easy to miss in an included file. If the message points to the last lines of a config or functions file, this is why.</p>
+<p>In files that contain only PHP, leave out the closing <code>?&gt;</code> completely. That makes the problem impossible at the end of the file.</p>
+<h2 id="cause-3-a-bom-at-the-start-of-the-file">Cause 3: a BOM at the start of the file</h2>
+<p>If the message says line 1 and you can't see anything there, the file may begin with an invisible UTF-8 byte order mark. Find such files (bash or zsh, Linux and macOS):</p>
+<pre><code class="language-bash">grep -rl $'^\xEF\xBB\xBF' --include='*.php' .
+</code></pre>
+<p>Remove the three bytes:</p>
+<pre><code class="language-bash">tail -c +4 config.php &gt; config.fixed.php
+</code></pre>
+<p>Check the new file and replace the original. Then save it as UTF-8 without BOM in your editor, so it doesn't come back.</p>
+<h2 id="cause-4-another-warning-was-printed-first">Cause 4: another warning was printed first</h2>
+<pre><code>Warning: Undefined variable $user in /var/www/html/login.php on line 3
+Warning: Cannot modify header information - headers already sent by (output started at /var/www/html/login.php:3)
+</code></pre>
+<p>The first warning is itself output. Fix that one and the second disappears. On a live site, errors should go to a log rather than the page. In <code>php.ini</code>:</p>
+<pre><code class="language-ini">display_errors = Off
+log_errors = On
+</code></pre>
+<h2 id="cause-5-it-works-locally-but-not-on-the-server">Cause 5: it works locally but not on the server</h2>
+<p>This is often down to <code>output_buffering</code>. With buffering on, PHP holds back the first part of the output, so small mistakes go unnoticed. PHP's sample <code>php.ini</code> files set it to <code>4096</code>; without a <code>php.ini</code> it's off. Compare both machines on a page that calls <code>phpinfo()</code>.</p>
+<p>Don't rely on the setting. Fix the output, since the warning can return as soon as a page prints more than the buffer holds.</p>
+<h2 id="finding-hidden-output">Finding hidden output</h2>
+<p>To see where output started, put this just before the failing call:</p>
+<pre><code class="language-php">if (headers_sent($file, $line)) {
+    die(&quot;Output started in $file on line $line&quot;);
+}
+</code></pre>
+<h2 id="quick-workaround">Quick workaround</h2>
+<p>If you can't restructure old code right away, start a buffer in the very first line of the entry script:</p>
+<pre><code class="language-php">&lt;?php
+ob_start();
+</code></pre>
+<p>PHP then keeps the output until the script ends, and headers can still be set. It doesn't help if there's a BOM or a blank line before <code>&lt;?php</code> in that same file.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-419-page-expired/">419 Page Expired</a></li><li><a href="/web/web-500-internal-server-error/">500 Internal Server Error</a></li><li><a href="/web/web-err-too-many-redirects/">ERR_TOO_MANY_REDIRECTS</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

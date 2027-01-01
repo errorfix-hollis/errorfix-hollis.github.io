@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>failed to solve: process did not complete successfully: exit code: 137 (Docker) — how to fix</title>
+<meta name="description" content="Exit code 137 during docker build means a RUN step was killed with SIGKILL, almost always by the out-of-memory killer. Give the builder more memory or make the step use less.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-failed-to-solve-exit-code-137/">
+<meta property="og:title" content="failed to solve: process did not complete successfully: exit code: 137 (Docker) — how to fix"><meta property="og:description" content="Exit code 137 during docker build means a RUN step was killed with SIGKILL, almost always by the out-of-memory killer. Give the builder more memory or make the step use less.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-failed-to-solve-exit-code-137/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "failed to solve: process did not complete successfully: exit code: 137 (Docker) \u2014 how to fix", "description": "Exit code 137 during docker build means a RUN step was killed with SIGKILL, almost always by the out-of-memory killer. Give the builder more memory or make the step use less.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/docker/docker-failed-to-solve-exit-code-137/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "failed to solve: process did not complete successfully: exit code: 137", "item": "https://errorfix-hollis.github.io/docker/docker-failed-to-solve-exit-code-137/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>failed to solve: process did not complete successfully: exit code: 137 (Docker) — how to fix</h1>
+<pre class="err"><code>ERROR: failed to solve: process &quot;/bin/sh -c npm run build&quot; did not complete successfully: exit code: 137
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> 137 = 128 + 9 (SIGKILL), usually OOM. Raise the memory limit (Docker Desktop: Settings &gt; Resources; WSL2: <code>memory=</code> in <code>%UserProfile%\.wslconfig</code>), add swap on Linux hosts, and reduce the step's memory use: lower parallelism (<code>make -j2</code>, <code>cargo build -j 2</code>) or cap Node with <code>NODE_OPTIONS=--max-old-space-size=2048</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Exit codes above 128 mean "killed by signal (code - 128)". 137 - 128 = 9, which is <code>SIGKILL</code>. During a build, nothing normally sends SIGKILL except the kernel's <strong>OOM killer</strong>, which fires when the build container (or the whole VM on Docker Desktop) runs out of memory.</p>
+<p>Typical memory-hungry steps: <code>npm run build</code> / webpack / Next.js builds, <code>cargo build</code>, C++ compiles with many parallel jobs, <code>pip install</code> of packages that compile from source, and Java/Gradle builds.</p>
+<p>Confirm on a Linux host:</p>
+<pre><code class="language-bash">sudo dmesg -T | grep -i -E &quot;killed process|out of memory&quot;
+free -h
+</code></pre>
+<p>While the build runs, <code>docker stats</code> in another terminal shows memory use of the build container.</p>
+<h2 id="fix-1-give-docker-more-memory">Fix 1: give Docker more memory</h2>
+<p><strong>Docker Desktop (Mac/Windows, Hyper-V backend):</strong> Settings &gt; Resources &gt; Memory. Raise it (4 GB is often too little for frontend builds), then Apply &amp; restart.</p>
+<p><strong>Docker Desktop with WSL2 backend:</strong> memory is controlled by WSL. Create or edit <code>%UserProfile%\.wslconfig</code>:</p>
+<pre><code class="language-ini">[wsl2]
+memory=8GB
+swap=8GB
+</code></pre>
+<p>Then run <code>wsl --shutdown</code> and restart Docker Desktop.</p>
+<p><strong>Linux host / CI runner:</strong> the build can use all host RAM, so the machine itself is too small. Add swap or use a bigger runner:</p>
+<pre><code class="language-bash">sudo fallocate -l 4G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+</code></pre>
+<h2 id="fix-2-reduce-parallelism">Fix 2: reduce parallelism</h2>
+<p>Many build tools start one job per CPU, each using its own memory.</p>
+<pre><code class="language-dockerfile"># C/C++
+RUN make -j2
+
+# Rust
+RUN cargo build --release -j 2
+
+# Gradle
+RUN ./gradlew build --no-daemon --max-workers=2
+</code></pre>
+<h2 id="fix-3-cap-the-nodejs-heap">Fix 3: cap the Node.js heap</h2>
+<p>If Node grows its heap until the container is killed, set a limit below the available memory so V8 garbage-collects harder instead:</p>
+<pre><code class="language-dockerfile">ENV NODE_OPTIONS=--max-old-space-size=2048
+RUN npm run build
+</code></pre>
+<p>If the build then fails with <code>JavaScript heap out of memory</code>, it really needs more memory than that: go back to Fix 1. Disabling source maps in production builds also cuts memory use noticeably for webpack-based tools.</p>
+<h2 id="fix-4-do-less-work-in-one-step">Fix 4: do less work in one step</h2>
+<ul>
+<li>Build only what the image needs (<code>npm ci --omit=dev</code> for runtime stages, build artifacts in a separate stage).</li>
+<li>Add a <code>.dockerignore</code> so <code>node_modules</code>, <code>.git</code> and build output aren't copied into the context.</li>
+<li>Split one huge <code>RUN</code> that installs and compiles everything into steps, so a retry can reuse the cache.</li>
+</ul>
+<h2 id="not-oom">Not OOM?</h2>
+<p>If <code>dmesg</code> shows nothing and memory was fine, something else sent SIGKILL: a CI job timeout that kills the process, or a manual <code>docker builder prune</code>/restart mid-build. Check the CI logs for a timeout message.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-container-exited-with-code-137/">Container exited with code 137</a></li><li><a href="/docker/docker-failed-to-solve-did-not-complete-successfully/">failed to solve: process &quot;/bin/sh -c ...&quot; did not complete successfully: exit code: 1</a></li><li><a href="/npm/node-javascript-heap-out-of-memory/">FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

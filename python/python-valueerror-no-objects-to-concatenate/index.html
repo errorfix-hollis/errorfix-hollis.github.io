@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ValueError: No objects to concatenate (Python) — how to fix</title>
+<meta name="description" content="pandas.concat() was called with an empty list (or only None values). Usually the loop that should collect DataFrames found no files or no data.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-valueerror-no-objects-to-concatenate/">
+<meta property="og:title" content="ValueError: No objects to concatenate (Python) — how to fix"><meta property="og:description" content="pandas.concat() was called with an empty list (or only None values). Usually the loop that should collect DataFrames found no files or no data.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-valueerror-no-objects-to-concatenate/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ValueError: No objects to concatenate (Python) \u2014 how to fix", "description": "pandas.concat() was called with an empty list (or only None values). Usually the loop that should collect DataFrames found no files or no data.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/python/python-valueerror-no-objects-to-concatenate/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ValueError: No objects to concatenate", "item": "https://errorfix-hollis.github.io/python/python-valueerror-no-objects-to-concatenate/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ValueError: No objects to concatenate (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;merge.py&quot;, line 9, in &lt;module&gt;
+    df = pd.concat(frames, ignore_index=True)
+ValueError: No objects to concatenate
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check that the list you pass to <code>pd.concat()</code> is not empty: print <code>len(frames)</code>. Fix the glob pattern or path (use an absolute path), and guard with <code>df = pd.concat(frames) if frames else pd.DataFrame()</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>pd.concat()</code> needs at least one DataFrame or Series. If the sequence you give it is empty, or contains only <code>None</code> (which pandas drops), there is nothing to join and it raises <code>ValueError: No objects to concatenate</code>.</p>
+<pre><code class="language-python">import pandas as pd
+pd.concat([])            # ValueError: No objects to concatenate
+pd.concat([None, None])  # same
+</code></pre>
+<p>So the real question is: why is your list empty?</p>
+<h2 id="cause-1-the-glob-pattern-matched-no-files">Cause 1: the glob pattern matched no files</h2>
+<p>The most common case: reading many CSVs from a folder.</p>
+<pre><code class="language-python">import glob
+files = glob.glob(&quot;data/*.csv&quot;)
+frames = [pd.read_csv(f) for f in files]
+df = pd.concat(frames)        # fails if files == []
+</code></pre>
+<p><code>glob</code> silently returns <code>[]</code> when nothing matches. Check:</p>
+<pre><code class="language-python">print(len(files), files[:5])
+import os; print(os.getcwd())
+</code></pre>
+<p>Fixes:</p>
+<ul>
+<li>Relative paths are resolved from the <strong>current working directory</strong>, not the script folder. Build an absolute path:</li>
+</ul>
+<p><code>python
+  from pathlib import Path
+  base = Path(__file__).resolve().parent
+  files = sorted(base.glob("data/*.csv"))</code></p>
+<ul>
+<li>Check the extension and case: <code>*.csv</code> does not match <code>report.CSV</code> on Linux.</li>
+<li>For subfolders use <code>glob.glob("data/**/*.csv", recursive=True)</code> or <code>Path.rglob("*.csv")</code>.</li>
+</ul>
+<h2 id="cause-2-the-loop-filtered-everything-out">Cause 2: the loop filtered everything out</h2>
+<pre><code class="language-python">frames = []
+for f in files:
+    tmp = pd.read_csv(f)
+    if tmp[&quot;year&quot;].eq(2024).any():
+        frames.append(tmp)
+</code></pre>
+<p>If no file passes the condition, <code>frames</code> stays empty. Print inside the loop or count matches.</p>
+<h2 id="cause-3-the-function-returns-none">Cause 3: the function returns None</h2>
+<p>If you build the list from a helper that forgets to <code>return</code>, every element is <code>None</code>:</p>
+<pre><code class="language-python">def load(path):
+    df = pd.read_csv(path)
+    df[&quot;src&quot;] = path        # no return!
+
+frames = [load(f) for f in files]   # [None, None, ...]
+</code></pre>
+<p>Add <code>return df</code>.</p>
+<h2 id="cause-4-an-api-or-query-returned-no-data">Cause 4: an API or query returned no data</h2>
+<p>When frames come from paginated API calls or database chunks, an empty result produces an empty list. Handle it explicitly.</p>
+<h2 id="guard-against-the-empty-case">Guard against the empty case</h2>
+<p>If "no data" is a valid outcome, don't crash:</p>
+<pre><code class="language-python">df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=[&quot;id&quot;, &quot;value&quot;])
+</code></pre>
+<p>Or fail with a clear message:</p>
+<pre><code class="language-python">if not files:
+    raise FileNotFoundError(f&quot;No CSV files found in {base / 'data'}&quot;)
+</code></pre>
+<p>Note: <code>DataFrame.append()</code> was removed in pandas 2.0, so collecting frames in a list and calling <code>pd.concat</code> once is the recommended pattern. It is also much faster than concatenating inside the loop.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li><li><a href="/python/python-filenotfounderror-no-such-file-or-directory/">FileNotFoundError: [Errno 2] No such file or directory</a></li><li><a href="/python/python-keyerror/">KeyError</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dict-object-has-no-attribute-iteritems/">AttributeError: &#x27;dict&#x27; object has no attribute &#x27;iteritems&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

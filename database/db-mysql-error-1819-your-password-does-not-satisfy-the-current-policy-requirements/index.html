@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1819 (HY000): Your password does not satisfy the current policy requirements (MySQL) — how to fix</title>
+<meta name="description" content="The MySQL `validate_password` component (or plugin) is enabled and the password in your `CREATE USER`, `ALTER USER` or `SET PASSWORD` is too short or too simple for the configured policy.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1819-your-password-does-not-satisfy-the-current-policy-requirements/">
+<meta property="og:title" content="ERROR 1819 (HY000): Your password does not satisfy the current policy requirements (MySQL) — how to fix"><meta property="og:description" content="The MySQL `validate_password` component (or plugin) is enabled and the password in your `CREATE USER`, `ALTER USER` or `SET PASSWORD` is too short or too simple for the configured policy.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1819-your-password-does-not-satisfy-the-current-policy-requirements/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1819 (HY000): Your password does not satisfy the current policy requirements (MySQL) \u2014 how to fix", "description": "The MySQL `validate_password` component (or plugin) is enabled and the password in your `CREATE USER`, `ALTER USER` or `SET PASSWORD` is too short or too simple for the configured policy.", "dateModified": "2026-12-21", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1819-your-password-does-not-satisfy-the-current-policy-requirements/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1819 (HY000): Your password does not satisfy the current policy requirements", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1819-your-password-does-not-satisfy-the-current-policy-requirements/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1819 (HY000): Your password does not satisfy the current policy requirements (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1819 (HY000): Your password does not satisfy the current policy requirements
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the rules with <code>SHOW VARIABLES LIKE 'validate_password%';</code> and use a password that meets them (default MEDIUM: at least 8 characters with upper case, lower case, a digit and a special character). For a local dev box you can relax it: <code>SET GLOBAL validate_password.policy = LOW;</code> (MySQL 8; <code>validate_password_policy</code> on 5.7).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>MySQL's password validation checks every new password. Running <code>mysql_secure_installation</code> and answering "yes" to <em>VALIDATE PASSWORD</em> enables it, and some packages enable it by default. With the default <code>MEDIUM</code> policy a password needs:</p>
+<ul>
+<li>at least <code>validate_password.length</code> characters (default 8),</li>
+<li>at least one upper-case and one lower-case letter,</li>
+<li>at least one digit,</li>
+<li>at least one special (non-alphanumeric) character.</li>
+</ul>
+<p><code>LOW</code> checks only the length; <code>STRONG</code> additionally rejects passwords that match words in a dictionary file.</p>
+<h2 id="step-1-see-the-active-policy">Step 1: see the active policy</h2>
+<pre><code class="language-sql">SHOW VARIABLES LIKE 'validate_password%';
+</code></pre>
+<p>MySQL 8.0+ uses the <em>component</em> with dotted names (<code>validate_password.policy</code>, <code>validate_password.length</code>). MySQL 5.7 uses the <em>plugin</em> with underscores (<code>validate_password_policy</code>, <code>validate_password_length</code>). If the query returns nothing, validation isn't active and the error came from somewhere else.</p>
+<p>You can test a candidate password:</p>
+<pre><code class="language-sql">SELECT VALIDATE_PASSWORD_STRENGTH('MyS3cret!pass');   -- 0..100; policy MEDIUM needs 75
+</code></pre>
+<h2 id="fix-1-use-a-compliant-password-recommended">Fix 1: use a compliant password (recommended)</h2>
+<pre><code class="language-sql">CREATE USER 'app'@'localhost' IDENTIFIED BY 'Tr0ub4dor&amp;3-Horse';
+ALTER USER 'root'@'localhost' IDENTIFIED BY 'N3w-Strong#Pass';
+</code></pre>
+<p>Generate one with <code>openssl rand -base64 18</code> and add a symbol and digit if needed. Avoid the username inside the password: the check rejects that too (controlled by <code>validate_password.check_user_name</code>, ON by default).</p>
+<h2 id="fix-2-relax-the-policy-development-machines">Fix 2: relax the policy (development machines)</h2>
+<p>MySQL 8:</p>
+<pre><code class="language-sql">SET GLOBAL validate_password.policy = LOW;
+SET GLOBAL validate_password.length = 6;
+</code></pre>
+<p>MySQL 5.7:</p>
+<pre><code class="language-sql">SET GLOBAL validate_password_policy = LOW;
+SET GLOBAL validate_password_length = 6;
+</code></pre>
+<p><code>SET GLOBAL</code> is lost on restart. On MySQL 8 use <code>SET PERSIST</code> instead to keep it, or add to the <code>[mysqld]</code> section of <code>my.cnf</code>:</p>
+<pre><code class="language-ini">[mysqld]
+validate_password.policy = LOW
+</code></pre>
+<h2 id="fix-3-remove-validation-entirely-dev-only">Fix 3: remove validation entirely (dev only)</h2>
+<p>MySQL 8 component:</p>
+<pre><code class="language-sql">UNINSTALL COMPONENT 'file://component_validate_password';
+</code></pre>
+<p>MySQL 5.7 plugin:</p>
+<pre><code class="language-sql">UNINSTALL PLUGIN validate_password;
+</code></pre>
+<p>Don't do this on a server reachable from a network.</p>
+<h2 id="ubuntu-stuck-in-mysql_secure_installation">Ubuntu: stuck in mysql_secure_installation</h2>
+<p>On Ubuntu, <code>root</code> authenticates with <code>auth_socket</code>, and <code>mysql_secure_installation</code> may loop with this error or with "SET PASSWORD has no significance for user root". Log in as the system root and set the password and plugin yourself:</p>
+<pre><code class="language-bash">sudo mysql
+</code></pre>
+<pre><code class="language-sql">ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY 'N3w-Strong#Pass';
+FLUSH PRIVILEGES;
+</code></pre>
+<p>Then run <code>mysql_secure_installation</code> again. If your client is old and can't use <code>caching_sha2_password</code>, see <a href="/database/db-mysql-authentication-plugin-caching-sha2-password-cannot-be-loaded/">authentication plugin caching_sha2_password cannot be loaded</a>.</p>
+<p class="upd">Last updated 2026-12-21.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-authentication-plugin-caching-sha2-password-cannot-be-loaded/">Authentication plugin &#x27;caching_sha2_password&#x27; cannot be loaded</a></li><li><a href="/database/db-mysql-error-1130-host-is-not-allowed-to-connect/">ERROR 1130 (HY000): Host is not allowed to connect to this MySQL server</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>500 Internal Server Error — how to fix</title>
+<meta name="description" content="The server hit an unhandled error while building the response. The browser can&#x27;t tell you why; the real message is in the server&#x27;s error log or application log.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-500-internal-server-error/">
+<meta property="og:title" content="500 Internal Server Error — how to fix"><meta property="og:description" content="The server hit an unhandled error while building the response. The browser can&#x27;t tell you why; the real message is in the server&#x27;s error log or application log.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-500-internal-server-error/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "500 Internal Server Error \u2014 how to fix", "description": "The server hit an unhandled error while building the response. The browser can't tell you why; the real message is in the server's error log or application log.", "dateModified": "2026-12-13", "url": "https://errorfix-hollis.github.io/web/web-500-internal-server-error/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "500 Internal Server Error", "item": "https://errorfix-hollis.github.io/web/web-500-internal-server-error/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>500 Internal Server Error — how to fix</h1>
+<pre class="err"><code>500 Internal Server Error
+HTTP ERROR 500
+This page isn&#x27;t working. example.com is currently unable to handle this request.
+The server encountered an internal error or misconfiguration and was unable to complete your request.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the server log first: <code>sudo tail -n 50 /var/log/nginx/error.log</code> or <code>/var/log/apache2/error.log</code>, and your app's log (<code>journalctl -u myapp -n 100</code>). Fix the exception or config error it shows, e.g. a bad <code>.htaccess</code> directive, wrong file permissions, a missing env var or a crashed database connection.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>HTTP 500 is the generic "something went wrong on the server" status. The request reached the server, but the code or configuration handling it failed and no more specific status was chosen. The page in the browser almost never contains the cause — by design, so internals are not leaked to visitors. Your job is to find the log line written at the same moment. (See the <a href="/tools/http-status-codes/">HTTP status codes reference</a> for how 500 differs from 502/503/504.)</p>
+<h2 id="step-1-find-the-real-error">Step 1: find the real error</h2>
+<pre><code class="language-bash"># nginx (also shows upstream/PHP-FPM errors)
+sudo tail -n 50 /var/log/nginx/error.log
+
+# Apache
+sudo tail -n 50 /var/log/apache2/error.log      # Debian/Ubuntu
+sudo tail -n 50 /var/log/httpd/error_log        # RHEL/Fedora
+
+# app running as a systemd service
+journalctl -u myapp -n 100 --no-pager
+
+# container
+docker logs --tail 100 mycontainer
+</code></pre>
+<p>Reproduce the request while running <code>tail -f</code> on the log so you see the matching line.</p>
+<h2 id="cause-1-unhandled-exception-in-your-application">Cause 1: unhandled exception in your application</h2>
+<p>Most 500s are a stack trace in the app log: a <code>NullPointerException</code>, <code>KeyError</code>, undefined variable, failed DB query, and so on. Fix the exception, then add error handling so expected failures return a proper 4xx instead.</p>
+<p>For local debugging only, turn on detailed errors:</p>
+<ul>
+<li>PHP: <code>ini_set('display_errors', 1); error_reporting(E_ALL);</code></li>
+<li>Django: <code>DEBUG = True</code> in settings (never in production)</li>
+<li>Flask: <code>flask run --debug</code></li>
+<li>Express: errors are printed to the terminal running <code>node</code></li>
+</ul>
+<h2 id="cause-2-bad-htaccess-or-server-config-apache">Cause 2: bad <code>.htaccess</code> or server config (Apache)</h2>
+<p>A typo or a directive for a module that isn't enabled gives a 500 for every request. The error log shows something like:</p>
+<pre><code>/var/www/html/.htaccess: Invalid command 'RewriteEngine', perhaps misspelled or defined by a module not included in the server configuration
+</code></pre>
+<p>Enable the module or fix the line:</p>
+<pre><code class="language-bash">sudo a2enmod rewrite
+sudo apachectl configtest
+sudo systemctl reload apache2
+</code></pre>
+<p>To confirm <code>.htaccess</code> is the culprit, rename it temporarily and reload the page.</p>
+<h2 id="cause-3-file-permissions">Cause 3: file permissions</h2>
+<p>The web server user (<code>www-data</code>, <code>nginx</code>, <code>apache</code>) must be able to read your files and traverse every parent directory; upload/cache folders need write access.</p>
+<pre><code class="language-bash">namei -l /var/www/html/index.php        # shows permissions on each path component
+sudo chown -R www-data:www-data /var/www/html/storage
+</code></pre>
+<p>Use the <a href="/tools/chmod-calculator/">chmod calculator</a> if you are unsure which mode to set. Avoid <code>chmod 777</code>.</p>
+<h2 id="cause-4-missing-configuration-or-environment-variables">Cause 4: missing configuration or environment variables</h2>
+<p>The app starts but crashes per request because a secret, API key or <code>DATABASE_URL</code> isn't set in the production environment (it worked locally because of a <code>.env</code> file). Check the variables the service actually sees:</p>
+<pre><code class="language-bash">sudo cat /proc/$(pgrep -f myapp | head -1)/environ | tr '\0' '\n'
+</code></pre>
+<h2 id="cause-5-a-dependency-is-down">Cause 5: a dependency is down</h2>
+<p>If the database, cache or an upstream API is unreachable, many frameworks surface it as a 500. The log will show a connection refused or timeout; fix that service first.</p>
+<h2 id="after-fixing">After fixing</h2>
+<p>Clear any framework/opcode caches, reload the server, and request the page again with <code>curl -i https://example.com/path</code> to confirm the status line is no longer <code>500</code>.</p>
+<p class="upd">Last updated 2026-12-13.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-spring-whitelabel-error-page/">Whitelabel Error Page</a></li><li><a href="/web/web-503-service-unavailable/">503 Service Unavailable</a></li><li><a href="/web/web-nginx-502-bad-gateway/">502 Bad Gateway (nginx)</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

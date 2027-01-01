@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MountVolume.SetUp failed for volume : secret not found (Kubernetes) — how to fix</title>
+<meta name="description" content="The pod mounts a Secret that doesn&#x27;t exist in the pod&#x27;s namespace (yet), so kubelet can&#x27;t set up the volume and the pod stays in ContainerCreating. Create the Secret in the right namespace or mark it optional.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-secret-not-found/">
+<meta property="og:title" content="MountVolume.SetUp failed for volume : secret not found (Kubernetes) — how to fix"><meta property="og:description" content="The pod mounts a Secret that doesn&#x27;t exist in the pod&#x27;s namespace (yet), so kubelet can&#x27;t set up the volume and the pod stays in ContainerCreating. Create the Secret in the right namespace or mark it optional.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-secret-not-found/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MountVolume.SetUp failed for volume : secret not found (Kubernetes) \u2014 how to fix", "description": "The pod mounts a Secret that doesn't exist in the pod's namespace (yet), so kubelet can't set up the volume and the pod stays in ContainerCreating. Create the Secret in the right namespace or mark it optional.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-secret-not-found/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "MountVolume.SetUp failed for volume : secret not found", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-mountvolume-setup-failed-secret-not-found/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>MountVolume.SetUp failed for volume : secret not found (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Warning  FailedMount  12s (x7 over 44s)  kubelet  MountVolume.SetUp failed for volume &quot;tls&quot; : secret &quot;app-tls&quot; not found
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check <code>kubectl get secret app-tls -n &lt;pod-namespace&gt;</code>. Create it there (<code>kubectl create secret generic app-tls --from-file=... -n &lt;ns&gt;</code>), fix a typo in <code>secretName</code>, or wait for the controller that creates it (cert-manager, external-secrets). If the pod can run without it, set <code>optional: true</code> on the volume.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A pod spec references a Secret in a <code>volumes:</code> entry. Before starting containers, kubelet fetches that Secret to populate the volume. If the Secret doesn't exist, kubelet keeps retrying, emits <code>FailedMount</code> events, and the pod stays in <code>ContainerCreating</code>.</p>
+<p>See the events:</p>
+<pre><code class="language-bash">kubectl describe pod &lt;pod&gt; -n &lt;ns&gt;
+kubectl get events -n &lt;ns&gt; --field-selector reason=FailedMount
+</code></pre>
+<p>Secrets referenced through <code>env.valueFrom.secretKeyRef</code> or <code>envFrom</code> fail differently, with <code>CreateContainerConfigError</code>.</p>
+<h2 id="cause-1-the-secret-is-in-another-namespace-or-doesnt-exist">Cause 1: the Secret is in another namespace (or doesn't exist)</h2>
+<p>Pods can only use Secrets from their own namespace.</p>
+<pre><code class="language-bash">kubectl get secret app-tls -n &lt;pod-namespace&gt;
+kubectl get secrets -A | grep app-tls
+</code></pre>
+<p>If it exists elsewhere, recreate it in the pod's namespace. Copy it (drop the metadata that ties it to the old namespace):</p>
+<pre><code class="language-bash">kubectl get secret app-tls -n other -o yaml \
+  | sed -e '/namespace:/d' -e '/resourceVersion:/d' -e '/uid:/d' -e '/creationTimestamp:/d' \
+  | kubectl apply -n &lt;pod-namespace&gt; -f -
+</code></pre>
+<p>Or create it fresh:</p>
+<pre><code class="language-bash">kubectl create secret generic app-config --from-file=config.json -n &lt;ns&gt;
+kubectl create secret tls app-tls --cert=tls.crt --key=tls.key -n &lt;ns&gt;
+</code></pre>
+<h2 id="cause-2-name-mismatch">Cause 2: name mismatch</h2>
+<p>Compare the exact <code>secretName</code> in the pod spec with the real Secret name:</p>
+<pre><code class="language-yaml">volumes:
+  - name: tls
+    secret:
+      secretName: app-tls
+</code></pre>
+<pre><code class="language-bash">kubectl get pod &lt;pod&gt; -n &lt;ns&gt; -o jsonpath='{.spec.volumes[*].secret.secretName}'
+</code></pre>
+<p>Helm charts often build the name from the release name (<code>myrelease-app-tls</code>), so a renamed release or a values override can point at a Secret that was never created.</p>
+<h2 id="cause-3-the-secret-is-created-by-a-controller-that-hasnt-finished">Cause 3: the Secret is created by a controller that hasn't finished</h2>
+<ul>
+<li><strong>cert-manager:</strong> the TLS Secret appears only after the <code>Certificate</code> is issued. Check <code>kubectl get certificate -n &lt;ns&gt;</code> and <code>kubectl describe certificate &lt;name&gt; -n &lt;ns&gt;</code>; fix the issuer/ACME challenge and the pod starts once the Secret exists.</li>
+<li><strong>External Secrets / Sealed Secrets / Vault:</strong> check the <code>ExternalSecret</code> or <code>SealedSecret</code> status and the controller logs.</li>
+<li><strong>Apply order:</strong> with <code>kubectl apply -f dir/</code> the Deployment may be created first. That's fine; kubelet retries and the pod starts once the Secret is applied.</li>
+</ul>
+<h2 id="cause-4-the-secret-is-genuinely-optional">Cause 4: the Secret is genuinely optional</h2>
+<p>If the app can run without it, tell Kubernetes so:</p>
+<pre><code class="language-yaml">volumes:
+  - name: extra-certs
+    secret:
+      secretName: extra-certs
+      optional: true
+</code></pre>
+<p>With <code>optional: true</code> the volume is mounted empty when the Secret is missing.</p>
+<h2 id="cause-5-service-account-token-secrets">Cause 5: service account token Secrets</h2>
+<p>Since Kubernetes 1.24, token Secrets are no longer generated automatically for service accounts. Old manifests that mount <code>&lt;sa-name&gt;-token-xxxxx</code> fail with this error. Use a projected service account token (mounted by default), or create a <code>kubernetes.io/service-account-token</code> Secret explicitly.</p>
+<p>After fixing, the pod retries by itself. To speed it up, delete the pod so the Deployment creates a new one: <code>kubectl delete pod &lt;pod&gt; -n &lt;ns&gt;</code>.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li><li><a href="/kubernetes/k8s-createcontainerconfigerror/">CreateContainerConfigError</a></li><li><a href="/kubernetes/k8s-mountvolume-setup-failed-configmap-not-found/">MountVolume.SetUp failed for volume : configmap not found</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

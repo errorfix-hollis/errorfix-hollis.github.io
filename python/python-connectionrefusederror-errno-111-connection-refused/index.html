@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ConnectionRefusedError: [Errno 111] Connection refused (Python) — how to fix</title>
+<meta name="description" content="Python reached the target host, but nothing was listening on that port, so the OS rejected the connection. The server isn&#x27;t running, is on another port or interface, or you&#x27;re connecting to the wrong host (common inside Docker).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-connectionrefusederror-errno-111-connection-refused/">
+<meta property="og:title" content="ConnectionRefusedError: [Errno 111] Connection refused (Python) — how to fix"><meta property="og:description" content="Python reached the target host, but nothing was listening on that port, so the OS rejected the connection. The server isn&#x27;t running, is on another port or interface, or you&#x27;re connecting to the wrong host (common inside Docker).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-connectionrefusederror-errno-111-connection-refused/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ConnectionRefusedError: [Errno 111] Connection refused (Python) \u2014 how to fix", "description": "Python reached the target host, but nothing was listening on that port, so the OS rejected the connection. The server isn't running, is on another port or interface, or you're connecting to the wrong host (common inside Docker).", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/python/python-connectionrefusederror-errno-111-connection-refused/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "ConnectionRefusedError: [Errno 111] Connection refused", "item": "https://errorfix-hollis.github.io/python/python-connectionrefusederror-errno-111-connection-refused/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>ConnectionRefusedError: [Errno 111] Connection refused (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;client.py&quot;, line 5, in &lt;module&gt;
+    s.connect((&quot;localhost&quot;, 8000))
+ConnectionRefusedError: [Errno 111] Connection refused
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check that something is listening: <code>ss -ltnp | grep 8000</code> (or <code>nc -zv host 8000</code>). Start the server, fix the host/port, make the server bind to <code>0.0.0.0</code> instead of <code>127.0.0.1</code> if you connect from another machine/container, and inside Docker use the service name instead of <code>localhost</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The TCP connection attempt got an immediate reset (RST) back. That happens when the host is reachable but <strong>no process is listening on that IP and port</strong>. It's not a timeout (that would be a firewall dropping packets or an unreachable host) and not an auth problem.</p>
+<p>On Windows the same error reads <code>ConnectionRefusedError: [WinError 10061] No connection could be made because the target machine actively refused it</code>.</p>
+<p>Libraries wrap it: <code>requests</code> shows <code>Max retries exceeded ... [Errno 111] Connection refused</code>, <code>redis-py</code> shows <code>Error 111 connecting to localhost:6379</code>, <code>psycopg2</code> shows <code>connection refused</code> for port 5432.</p>
+<p>First check what's actually listening:</p>
+<pre><code class="language-bash">ss -ltnp                 # Linux: all listening TCP ports with process
+nc -zv localhost 8000    # quick test of one port
+</code></pre>
+<h2 id="cause-1-the-server-isnt-running">Cause 1: the server isn't running</h2>
+<p>The service crashed, never started, or is still starting. Check it:</p>
+<pre><code class="language-bash">systemctl status postgresql      # or redis-server, nginx, your app...
+docker ps                        # is the container up?
+</code></pre>
+<p>If your client starts at the same time as the server (scripts, compose, CI), add a retry loop instead of a single connect:</p>
+<pre><code class="language-python">import socket, time
+
+for attempt in range(30):
+    try:
+        s = socket.create_connection((&quot;db&quot;, 5432), timeout=2)
+        break
+    except ConnectionRefusedError:
+        time.sleep(1)
+else:
+    raise RuntimeError(&quot;server never came up&quot;)
+</code></pre>
+<h2 id="cause-2-wrong-port-or-host">Cause 2: wrong port or host</h2>
+<p>Compare the port in your client with the one the server prints at startup or the one in <code>ss -ltnp</code>. Environment variables that are unset often fall back to a default port you didn't expect.</p>
+<h2 id="cause-3-server-bound-to-127001-only">Cause 3: server bound to 127.0.0.1 only</h2>
+<p>A server listening on <code>127.0.0.1:8000</code> only accepts connections from the same machine (and the same container). If <code>ss -ltnp</code> shows <code>127.0.0.1:8000</code>, make it bind to all interfaces:</p>
+<pre><code class="language-bash">flask run --host 0.0.0.0
+uvicorn main:app --host 0.0.0.0 --port 8000
+python -m http.server 8000 --bind 0.0.0.0
+</code></pre>
+<p>For databases, change <code>bind</code> (Redis), <code>listen_addresses</code> (PostgreSQL) or <code>bind-address</code> (MySQL) and restart.</p>
+<h2 id="cause-4-localhost-inside-docker">Cause 4: <code>localhost</code> inside Docker</h2>
+<p>Inside a container, <code>localhost</code> is the container itself, not your host and not other containers. In Docker Compose, connect to the <strong>service name</strong>:</p>
+<pre><code class="language-python"># docker-compose service called &quot;redis&quot;
+r = redis.Redis(host=&quot;redis&quot;, port=6379)
+</code></pre>
+<p>To reach a service on the host from a container, use <code>host.docker.internal</code> (Docker Desktop; on Linux add <code>--add-host=host.docker.internal:host-gateway</code>).</p>
+<h2 id="cause-5-ipv6-vs-ipv4">Cause 5: IPv6 vs IPv4</h2>
+<p><code>localhost</code> may resolve to <code>::1</code> first. If the server listens only on IPv4 (<code>0.0.0.0</code> / <code>127.0.0.1</code>), connect to <code>127.0.0.1</code> explicitly to rule this out.</p>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/node-error-connect-econnrefused/">Error: connect ECONNREFUSED 127.0.0.1:3000</a></li><li><a href="/python/python-oserror-errno-98-address-already-in-use/">OSError: [Errno 98] Address already in use</a></li><li><a href="/python/python-requests-connectionerror-max-retries-exceeded/">requests.exceptions.ConnectionError: HTTPConnectionPool: Max retries exceeded with url</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

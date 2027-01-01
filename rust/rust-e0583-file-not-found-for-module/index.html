@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0583]: file not found for module (Rust) — how to fix</title>
+<meta name="description" content="`mod utils;` tells rustc to load the module from a file, and that file isn&#x27;t where Rust looks. Put it at the path from the help line, or use `use` instead of `mod` if the module is already declared elsewhere.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0583-file-not-found-for-module/">
+<meta property="og:title" content="error[E0583]: file not found for module (Rust) — how to fix"><meta property="og:description" content="`mod utils;` tells rustc to load the module from a file, and that file isn&#x27;t where Rust looks. Put it at the path from the help line, or use `use` instead of `mod` if the module is already declared elsewhere.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0583-file-not-found-for-module/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0583]: file not found for module (Rust) \u2014 how to fix", "description": "`mod utils;` tells rustc to load the module from a file, and that file isn't where Rust looks. Put it at the path from the help line, or use `use` instead of `mod` if the module is already declared elsewhere.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/rust/rust-e0583-file-not-found-for-module/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0583]: file not found for module", "item": "https://errorfix-hollis.github.io/rust/rust-e0583-file-not-found-for-module/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0583]: file not found for module (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0583]: file not found for module `utils`
+ --&gt; src/main.rs:1:1
+  |
+1 | mod utils;
+  | ^^^^^^^^^^
+  |
+  = help: to create the module `utils`, create file &quot;src/utils.rs&quot; or &quot;src/utils/mod.rs&quot;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> For <code>mod utils;</code> in <code>src/main.rs</code> or <code>src/lib.rs</code>, create <code>src/utils.rs</code> (or <code>src/utils/mod.rs</code>). For <code>mod helpers;</code> inside <code>src/utils.rs</code>, the file goes in <code>src/utils/helpers.rs</code>. Declare each module once with <code>mod</code>; everywhere else import it with <code>use crate::utils::...</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In Rust, files are not picked up automatically. A module exists only if some parent declares it with <code>mod name;</code>. When rustc sees <code>mod name;</code> (with a semicolon, not a <code>{ ... }</code> block), it looks for the module's source in a file whose path depends on <strong>where the declaration is</strong>. If neither candidate file exists, you get E0583, and the <code>help:</code> line names the exact paths it tried.</p>
+<h2 id="the-lookup-rules">The lookup rules</h2>
+<p>For a declaration <code>mod utils;</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Declared in</th>
+<th>Rust looks for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/main.rs</code> or <code>src/lib.rs</code> (crate root)</td>
+<td><code>src/utils.rs</code> or <code>src/utils/mod.rs</code></td>
+</tr>
+<tr>
+<td><code>src/foo/mod.rs</code></td>
+<td><code>src/foo/utils.rs</code> or <code>src/foo/utils/mod.rs</code></td>
+</tr>
+<tr>
+<td><code>src/foo.rs</code></td>
+<td><code>src/foo/utils.rs</code> or <code>src/foo/utils/mod.rs</code></td>
+</tr>
+</tbody>
+</table>
+<p>The last row surprises people: a submodule declared in <code>src/foo.rs</code> lives in the folder <code>src/foo/</code>, not next to <code>foo.rs</code>.</p>
+<h2 id="cause-1-the-file-is-missing-or-misnamed">Cause 1: the file is missing or misnamed</h2>
+<p>Create the file at the path from the help message:</p>
+<pre><code>src/
+├── main.rs      // mod utils;
+└── utils.rs
+</code></pre>
+<p>Watch for:</p>
+<ul>
+<li>Hyphens: a module can't be named <code>my-utils</code>. Name the file <code>my_utils.rs</code> and declare <code>mod my_utils;</code>.</li>
+<li>Case: <code>Utils.rs</code> vs <code>mod utils;</code> fails on case-sensitive file systems (Linux, CI) even if it works on macOS/Windows.</li>
+<li>The file is in the wrong folder (e.g. at the project root instead of <code>src/</code>).</li>
+</ul>
+<h2 id="cause-2-nested-module-in-the-wrong-place">Cause 2: nested module in the wrong place</h2>
+<pre><code>src/
+├── main.rs        // mod network;
+├── network.rs     // mod client;   &lt;- E0583
+└── client.rs      // wrong place
+</code></pre>
+<p><code>client</code> is a child of <code>network</code>, so move it:</p>
+<pre><code>src/
+├── main.rs
+├── network.rs
+└── network/
+    └── client.rs
+</code></pre>
+<h2 id="cause-3-using-mod-where-you-meant-use">Cause 3: using <code>mod</code> where you meant <code>use</code></h2>
+<p><code>mod</code> <em>declares</em> a module; it should appear once, in the parent. To use a module from a sibling file, import it:</p>
+<pre><code class="language-rust">// src/main.rs
+mod config;
+mod server;
+
+// src/server.rs
+use crate::config::Settings;   // not: mod config;
+</code></pre>
+<p>Writing <code>mod config;</code> inside <code>server.rs</code> makes Rust look for <code>src/server/config.rs</code>, which triggers E0583.</p>
+<h2 id="cause-4-binaries-in-srcbin">Cause 4: binaries in <code>src/bin/</code></h2>
+<p>Each file in <code>src/bin/</code> is its own crate root, so <code>mod helpers;</code> in <code>src/bin/tool.rs</code> looks for <code>src/bin/helpers.rs</code> or <code>src/bin/helpers/mod.rs</code>. Shared code is better placed in the library (<code>src/lib.rs</code>) and used as <code>use my_crate::helpers;</code>.</p>
+<h2 id="cause-5-the-file-is-generated-or-elsewhere">Cause 5: the file is generated or elsewhere</h2>
+<p>If the module file is deliberately at a non-standard location (e.g. generated by a build script), point to it with the <code>#[path]</code> attribute:</p>
+<pre><code class="language-rust">#[path = &quot;generated/bindings.rs&quot;]
+mod bindings;
+</code></pre>
+<p>For files generated into <code>OUT_DIR</code>, the usual pattern is an inline module with <code>include!</code>:</p>
+<pre><code class="language-rust">mod bindings {
+    include!(concat!(env!(&quot;OUT_DIR&quot;), &quot;/bindings.rs&quot;));
+}
+</code></pre>
+<h2 id="cause-6-conditional-modules">Cause 6: conditional modules</h2>
+<p><code>#[cfg(test)] mod tests;</code> or a platform-specific <code>#[cfg(windows)] mod win;</code> only fails when that configuration is compiled (e.g. only in <code>cargo test</code>). The file is still required at the same path.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-e0425-cannot-find-value-in-this-scope/">error[E0425]: cannot find value `x` in this scope</a></li><li><a href="/rust/rust-e0432-unresolved-import/">error[E0432]: unresolved import</a></li><li><a href="/rust/rust-e0433-failed-to-resolve/">error[E0433]: failed to resolve: use of undeclared crate or module</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

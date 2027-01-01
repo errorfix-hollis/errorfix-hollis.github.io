@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WslRegisterDistribution failed with error: 0x80370102 (Docker) — how to fix</title>
+<meta name="description" content="WSL 2 can&#x27;t start its lightweight VM because hardware virtualization isn&#x27;t available to Windows: it&#x27;s disabled in the BIOS/UEFI, the Virtual Machine Platform feature is off, or the hypervisor is disabled at boot. Docker Desktop&#x27;s WSL 2 backend fails for the same reason.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-wslregisterdistribution-failed-with-error-0x80370102/">
+<meta property="og:title" content="WslRegisterDistribution failed with error: 0x80370102 (Docker) — how to fix"><meta property="og:description" content="WSL 2 can&#x27;t start its lightweight VM because hardware virtualization isn&#x27;t available to Windows: it&#x27;s disabled in the BIOS/UEFI, the Virtual Machine Platform feature is off, or the hypervisor is disabled at boot. Docker Desktop&#x27;s WSL 2 backend fails for the same reason.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-wslregisterdistribution-failed-with-error-0x80370102/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "WslRegisterDistribution failed with error: 0x80370102 (Docker) \u2014 how to fix", "description": "WSL 2 can't start its lightweight VM because hardware virtualization isn't available to Windows: it's disabled in the BIOS/UEFI, the Virtual Machine Platform feature is off, or the hypervisor is disabled at boot. Docker Desktop's WSL 2 backend fails for the same reason.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/docker/docker-wslregisterdistribution-failed-with-error-0x80370102/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "WslRegisterDistribution failed with error: 0x80370102", "item": "https://errorfix-hollis.github.io/docker/docker-wslregisterdistribution-failed-with-error-0x80370102/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>WslRegisterDistribution failed with error: 0x80370102 (Docker) — how to fix</h1>
+<pre class="err"><code>Installing, this may take a few minutes...
+WslRegisterDistribution failed with error: 0x80370102
+Please enable the Virtual Machine Platform Windows feature and ensure virtualization is enabled in the BIOS.
+For information please visit https://aka.ms/enablevirtualization
+Press any key to continue...
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Enable virtualization (Intel VT-x / AMD SVM) in BIOS/UEFI, then in an admin PowerShell run <code>dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart</code> and <code>bcdedit /set hypervisorlaunchtype auto</code>, and reboot. Check Task Manager → Performance → CPU shows 'Virtualization: Enabled'. Inside a VM, enable nested virtualization on the host.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>WSL 2 runs Linux in a small Hyper-V based virtual machine. Error <code>0x80370102</code> means Windows couldn't start that VM because the required virtualization support isn't working. You'll see it when first launching Ubuntu (or another distro) after <code>wsl --install</code>, and Docker Desktop with the WSL 2 backend fails for the same reason.</p>
+<p>Check the current state first. In <strong>Task Manager → Performance → CPU</strong>, look for <strong>Virtualization: Enabled</strong>. Or in PowerShell:</p>
+<pre><code class="language-powershell">systeminfo | findstr /i &quot;Virtualization Hyper-V&quot;
+</code></pre>
+<p>If it says a hypervisor has been detected, the firmware side is fine and the problem is in Windows.</p>
+<h2 id="fix-1-enable-virtualization-in-biosuefi">Fix 1: enable virtualization in BIOS/UEFI</h2>
+<p>If Task Manager shows <strong>Virtualization: Disabled</strong>, reboot into the firmware setup (often <code>F2</code>, <code>F10</code>, <code>Del</code> or <code>Esc</code> at power-on; on Windows 11 also <em>Settings → System → Recovery → Advanced startup → UEFI Firmware Settings</em>). The option is usually called:</p>
+<ul>
+<li>Intel: <strong>Intel Virtualization Technology</strong>, <strong>VT-x</strong> or <strong>Intel VT</strong></li>
+<li>AMD: <strong>SVM Mode</strong> or <strong>AMD-V</strong></li>
+</ul>
+<p>Enable it, save and reboot.</p>
+<h2 id="fix-2-turn-on-virtual-machine-platform-and-wsl">Fix 2: turn on Virtual Machine Platform (and WSL)</h2>
+<p>Run PowerShell <strong>as Administrator</strong>:</p>
+<pre><code class="language-powershell">dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+</code></pre>
+<p>Reboot, then:</p>
+<pre><code class="language-powershell">wsl --update
+wsl --install -d Ubuntu
+</code></pre>
+<p>You can also tick <strong>Virtual Machine Platform</strong> and <strong>Windows Subsystem for Linux</strong> in <em>Turn Windows features on or off</em> (<code>optionalfeatures.exe</code>).</p>
+<h2 id="fix-3-the-hypervisor-is-disabled-at-boot">Fix 3: the hypervisor is disabled at boot</h2>
+<p>Some tools (older VirtualBox/VMware setups, Android emulators, troubleshooting guides) set the boot hypervisor to off. Check and restore it from an admin prompt:</p>
+<pre><code class="language-powershell">bcdedit /enum | findstr -i hypervisorlaunchtype
+bcdedit /set hypervisorlaunchtype auto
+</code></pre>
+<p>Reboot afterwards.</p>
+<h2 id="fix-4-windows-is-itself-a-virtual-machine">Fix 4: Windows is itself a virtual machine</h2>
+<p>If you run Windows inside Hyper-V, VMware, VirtualBox or a cloud VM, WSL 2 needs <strong>nested virtualization</strong> enabled on the host.</p>
+<p>Hyper-V host (VM must be powered off):</p>
+<pre><code class="language-powershell">Set-VMProcessor -VMName &quot;Win11-Dev&quot; -ExposeVirtualizationExtensions $true
+</code></pre>
+<p>VMware Workstation: VM settings → Processors → enable <em>Virtualize Intel VT-x/EPT or AMD-V/RVI</em>. On cloud providers, choose an instance type that supports nested virtualization.</p>
+<h2 id="fix-5-memory-integrity-security-software">Fix 5: Memory Integrity / security software</h2>
+<p>Rarely, third-party antivirus or virtualization-based security conflicts keep the VM from starting. If everything above is enabled and the error persists, check for pending Windows updates and try temporarily disabling third-party security software to test.</p>
+<h2 id="workaround-use-wsl-1">Workaround: use WSL 1</h2>
+<p>If you can't enable virtualization (locked-down company laptop, old CPU), WSL 1 doesn't need it:</p>
+<pre><code class="language-powershell">wsl --set-default-version 1
+wsl --install -d Ubuntu
+# or convert an existing distro
+wsl --set-version Ubuntu 1
+</code></pre>
+<p>WSL 1 is fine for many command-line tasks, but <strong>Docker Desktop requires WSL 2 or Hyper-V</strong>, so for Docker you have to get virtualization working.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-cannot-connect-to-the-docker-daemon/">Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?</a></li><li><a href="/docker/docker-error-during-connect-pipe-docker-engine/">error during connect: open //./pipe/docker_engine: The system cannot find the file specified.</a></li><li><a href="/docker/docker-wsl-2-installation-is-incomplete/">WSL 2 installation is incomplete.</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

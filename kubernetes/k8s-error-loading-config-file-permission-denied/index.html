@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: error loading config file: permission denied (Kubernetes) — how to fix</title>
+<meta name="description" content="kubectl found a kubeconfig file but your user can&#x27;t read it, usually because it belongs to root. Copy it to ~/.kube/config and make yourself the owner.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-error-loading-config-file-permission-denied/">
+<meta property="og:title" content="error: error loading config file: permission denied (Kubernetes) — how to fix"><meta property="og:description" content="kubectl found a kubeconfig file but your user can&#x27;t read it, usually because it belongs to root. Copy it to ~/.kube/config and make yourself the owner.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-error-loading-config-file-permission-denied/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: error loading config file: permission denied (Kubernetes) \u2014 how to fix", "description": "kubectl found a kubeconfig file but your user can't read it, usually because it belongs to root. Copy it to ~/.kube/config and make yourself the owner.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-error-loading-config-file-permission-denied/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: error loading config file: permission denied", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-error-loading-config-file-permission-denied/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: error loading config file: permission denied (Kubernetes) — how to fix</h1>
+<pre class="err"><code>error: error loading config file &quot;/etc/rancher/k3s/k3s.yaml&quot;: open /etc/rancher/k3s/k3s.yaml: permission denied
+error: error loading config file &quot;/home/me/.kube/config&quot;: open /home/me/.kube/config: permission denied
+error: error loading config file &quot;/etc/kubernetes/admin.conf&quot;: open /etc/kubernetes/admin.conf: permission denied
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Copy the admin config to your home and own it: <code>mkdir -p ~/.kube &amp;&amp; sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config &amp;&amp; sudo chown $(id -u):$(id -g) ~/.kube/config</code>, then <code>export KUBECONFIG=~/.kube/config</code>. With kubeadm the source is <code>/etc/kubernetes/admin.conf</code>. If <code>~/.kube/config</code> itself is owned by root, only the <code>chown</code> is needed.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>This is an ordinary file permission problem on your machine; kubectl hasn't contacted the cluster yet. The path in the message is the file it tried to open. kubectl uses the <code>--kubeconfig</code> flag, then the <code>KUBECONFIG</code> variable, then <code>~/.kube/config</code>.</p>
+<pre><code class="language-bash">echo &quot;$KUBECONFIG&quot;
+ls -l ~/.kube/config
+id -un
+</code></pre>
+<h2 id="fix-1-k3s-etcrancherk3sk3syaml">Fix 1: k3s (<code>/etc/rancher/k3s/k3s.yaml</code>)</h2>
+<p>k3s writes its kubeconfig as root with mode 600. Give your user a private copy:</p>
+<pre><code class="language-bash">mkdir -p ~/.kube
+sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
+sudo chown $(id -u):$(id -g) ~/.kube/config
+chmod 600 ~/.kube/config
+export KUBECONFIG=~/.kube/config
+kubectl get nodes
+</code></pre>
+<p>The <code>kubectl</code> bundled with k3s reads <code>/etc/rancher/k3s/k3s.yaml</code> by default, so the <code>export</code> matters. Add it to <code>~/.bashrc</code> or <code>~/.zshrc</code> to keep it. The <code>cp</code> replaces an existing <code>~/.kube/config</code>, so back that up first if you use other clusters.</p>
+<p>k3s renews the certificates in its own file when it starts, but not in your copy. If the copy stops working much later, copy it again.</p>
+<p>You can instead make k3s write a readable file, in <code>/etc/rancher/k3s/config.yaml</code>:</p>
+<pre><code class="language-yaml">write-kubeconfig-mode: &quot;0644&quot;
+</code></pre>
+<p>Then run <code>sudo systemctl restart k3s</code>. This file gives full admin access to the cluster, so with 0644 every user on the machine is a cluster admin. Only do that on a personal test machine.</p>
+<h2 id="fix-2-kubeadm-etckubernetesadminconf">Fix 2: kubeadm (<code>/etc/kubernetes/admin.conf</code>)</h2>
+<p>These are the commands <code>kubeadm init</code> prints at the end:</p>
+<pre><code class="language-bash">mkdir -p $HOME/.kube
+sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+sudo chown $(id -u):$(id -g) $HOME/.kube/config
+</code></pre>
+<p>If <code>KUBECONFIG</code> still points to <code>/etc/kubernetes/admin.conf</code>, run <code>unset KUBECONFIG</code> and remove the export from your shell profile.</p>
+<h2 id="fix-3-kubeconfig-is-owned-by-root">Fix 3: <code>~/.kube/config</code> is owned by root</h2>
+<p>This happens when the file was created with <code>sudo</code> and never handed over. Take back the whole folder:</p>
+<pre><code class="language-bash">sudo chown -R $(id -u):$(id -g) ~/.kube
+chmod 600 ~/.kube/config
+</code></pre>
+<p>Avoid solving it with <code>sudo kubectl</code>: root has its own home directory and usually its own (or no) kubeconfig, so you'd swap this error for another one.</p>
+<h2 id="same-prefix-different-ending">Same prefix, different ending</h2>
+<p><code>error loading config file</code> is followed by the real reason:</p>
+<ul>
+<li><code>yaml: line 3: found a tab character that violates indentation</code>, or another <code>yaml:</code> message: the file is readable but not valid YAML. Fix that line. Kubeconfigs contain credentials, so check them locally rather than pasting them into a website.</li>
+<li><code>read ...: is a directory</code>: the path is a folder. With Docker, this can happen when you bind-mount a kubeconfig that doesn't exist on the host and an empty directory is created in its place. Remove the directory and mount the real file.</li>
+</ul>
+<p>If the file doesn't exist at all, the message is <code>error: stat &lt;path&gt;: no such file or directory</code> when you passed <code>--kubeconfig</code>. Correct the path.</p>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-error-no-context-exists-with-the-name/">error: no context exists with the name: &quot;my-cluster&quot;</a></li><li><a href="/kubernetes/k8s-you-must-be-logged-in-to-the-server-unauthorized/">error: You must be logged in to the server (Unauthorized)</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

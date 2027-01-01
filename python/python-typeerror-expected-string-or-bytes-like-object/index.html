@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: expected string or bytes-like object (Python) — how to fix</title>
+<meta name="description" content="A function from the re module (or something built on it) was given a value that is not str or bytes, such as None, an int, a list or a pandas NaN float.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-typeerror-expected-string-or-bytes-like-object/">
+<meta property="og:title" content="TypeError: expected string or bytes-like object (Python) — how to fix"><meta property="og:description" content="A function from the re module (or something built on it) was given a value that is not str or bytes, such as None, an int, a list or a pandas NaN float.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-typeerror-expected-string-or-bytes-like-object/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: expected string or bytes-like object (Python) \u2014 how to fix", "description": "A function from the re module (or something built on it) was given a value that is not str or bytes, such as None, an int, a list or a pandas NaN float.", "dateModified": "2026-12-12", "url": "https://errorfix-hollis.github.io/python/python-typeerror-expected-string-or-bytes-like-object/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: expected string or bytes-like object", "item": "https://errorfix-hollis.github.io/python/python-typeerror-expected-string-or-bytes-like-object/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>TypeError: expected string or bytes-like object (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;app.py&quot;, line 7, in &lt;module&gt;
+    if re.search(r&quot;\d+&quot;, value):
+TypeError: expected string or bytes-like object, got &#x27;float&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Convert the value before matching: <code>re.search(pattern, str(value))</code>, or skip it with <code>if isinstance(value, str)</code>. In pandas use the vectorised string methods with NaN handling: <code>df["col"].astype(str).str.contains(r"\d+")</code> or <code>df["col"].str.contains(r"\d+", na=False)</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>re.search</code>, <code>re.match</code>, <code>re.sub</code>, <code>re.findall</code>, <code>re.split</code> and compiled pattern methods only accept <code>str</code> or <code>bytes</code> as the text to search. Pass anything else and you get this error. Newer Python versions add the actual type at the end (<code>got 'float'</code>, <code>got 'NoneType'</code>, <code>got 'list'</code>), which tells you exactly what arrived.</p>
+<pre><code class="language-python">import re
+re.search(r&quot;\d+&quot;, 42)        # TypeError ... got 'int'
+re.search(r&quot;\d+&quot;, None)      # TypeError ... got 'NoneType'
+re.search(r&quot;\d+&quot;, [&quot;a1&quot;])    # TypeError ... got 'list'
+</code></pre>
+<h2 id="cause-1-nan-values-in-a-pandas-column">Cause 1: NaN values in a pandas column</h2>
+<p>The most common case. Missing values in a text column are <code>float('nan')</code>, so a regex in <code>apply</code> crashes on the first empty cell:</p>
+<pre><code class="language-python">df[&quot;digits&quot;] = df[&quot;phone&quot;].apply(lambda s: re.sub(r&quot;\D&quot;, &quot;&quot;, s))   # fails on NaN
+</code></pre>
+<p>Fix 1: use pandas string methods, which handle NaN for you:</p>
+<pre><code class="language-python">df[&quot;digits&quot;] = df[&quot;phone&quot;].str.replace(r&quot;\D&quot;, &quot;&quot;, regex=True)
+mask = df[&quot;email&quot;].str.contains(r&quot;@example\.com$&quot;, na=False)
+</code></pre>
+<p>Or fill/convert first:</p>
+<pre><code class="language-python">df[&quot;phone&quot;] = df[&quot;phone&quot;].fillna(&quot;&quot;).astype(str)
+</code></pre>
+<p>Note that <code>astype(str)</code> turns NaN into the string <code>"nan"</code>, so <code>fillna("")</code> first if that matters.</p>
+<h2 id="cause-2-a-number-instead-of-a-string">Cause 2: a number instead of a string</h2>
+<p>IDs, ZIP codes or years read from JSON, CSV or a database often come back as <code>int</code>:</p>
+<pre><code class="language-python">re.match(r&quot;^\d{5}$&quot;, row[&quot;zip&quot;])        # row[&quot;zip&quot;] is 12345
+re.match(r&quot;^\d{5}$&quot;, str(row[&quot;zip&quot;]))   # works
+</code></pre>
+<h2 id="cause-3-none-from-a-failed-lookup">Cause 3: None from a failed lookup</h2>
+<p><code>dict.get()</code>, <code>os.environ.get()</code>, a regex group that didn't match, or a function without a <code>return</code> can all give <code>None</code>:</p>
+<pre><code class="language-python">text = data.get(&quot;description&quot;)
+if text is not None and re.search(r&quot;urgent&quot;, text, re.I):
+    ...
+</code></pre>
+<p>Fix the source if the value should never be missing, rather than hiding it with <code>str(None)</code> (which becomes <code>"None"</code>).</p>
+<h2 id="cause-4-passing-a-list-or-a-whole-file-object">Cause 4: passing a list or a whole file object</h2>
+<p><code>re.findall(pattern, lines)</code> with a list from <code>readlines()</code>, or with the file object itself, fails. Join or loop:</p>
+<pre><code class="language-python">with open(&quot;log.txt&quot;, encoding=&quot;utf-8&quot;) as f:
+    text = f.read()                     # one string
+matches = re.findall(r&quot;ERROR: (.*)&quot;, text)
+
+# or line by line
+for line in lines:
+    m = re.search(r&quot;ERROR: (.*)&quot;, line)
+</code></pre>
+<h2 id="cause-5-response-object-instead-of-its-text">Cause 5: response object instead of its text</h2>
+<p>With <code>requests</code>, search <code>r.text</code> (str) or <code>r.content</code> (bytes), not <code>r</code> itself:</p>
+<pre><code class="language-python">r = requests.get(url)
+re.findall(r'href=&quot;([^&quot;]+)&quot;', r.text)
+</code></pre>
+<h2 id="debugging-tip">Debugging tip</h2>
+<p>Print the type right before the failing line: <code>print(type(value), repr(value))</code>. In pandas, find the offending rows with <code>df[~df["col"].map(lambda v: isinstance(v, str))]</code>. To test the pattern itself, try it in the <a href="/tools/regex-tester/">regex tester</a>.</p>
+<p class="upd">Last updated 2026-12-12.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-attributeerror-nonetype-object-has-no-attribute/">AttributeError: &#x27;NoneType&#x27; object has no attribute</a></li><li><a href="/python/python-typeerror-a-bytes-like-object-is-required-not-str/">TypeError: a bytes-like object is required, not &#x27;str&#x27;</a></li><li><a href="/python/python-typeerror-expected-str-bytes-or-os-pathlike-object-not-nonetype/">TypeError: expected str, bytes or os.PathLike object, not NoneType</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

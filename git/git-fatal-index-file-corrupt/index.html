@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fatal: index file corrupt (Git) — how to fix</title>
+<meta name="description" content="Git&#x27;s staging area file `.git/index` is damaged or truncated, often after a crash, power loss, full disk, or a sync tool (OneDrive, Dropbox) touching the `.git` folder. Your commits are not affected; the index can be rebuilt from HEAD.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-fatal-index-file-corrupt/">
+<meta property="og:title" content="fatal: index file corrupt (Git) — how to fix"><meta property="og:description" content="Git&#x27;s staging area file `.git/index` is damaged or truncated, often after a crash, power loss, full disk, or a sync tool (OneDrive, Dropbox) touching the `.git` folder. Your commits are not affected; the index can be rebuilt from HEAD.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-fatal-index-file-corrupt/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "fatal: index file corrupt (Git) \u2014 how to fix", "description": "Git's staging area file `.git/index` is damaged or truncated, often after a crash, power loss, full disk, or a sync tool (OneDrive, Dropbox) touching the `.git` folder. Your commits are not affected; the index can be rebuilt from HEAD.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/git/git-fatal-index-file-corrupt/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "fatal: index file corrupt", "item": "https://errorfix-hollis.github.io/git/git-fatal-index-file-corrupt/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>fatal: index file corrupt (Git) — how to fix</h1>
+<pre class="err"><code>error: bad signature 0x00000000
+fatal: index file corrupt
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Back up and remove the index, then rebuild it: <code>mv .git/index .git/index.bak &amp;&amp; git reset</code> (Windows: <code>del .git\index</code> then <code>git reset</code>). <code>git reset</code> (mixed) recreates the index from HEAD without touching your working files; re-stage anything you had staged with <code>git add</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>.git/index</code> is the binary file that holds the staging area: the list of tracked paths with their blob hashes and file timestamps. Every <code>git status</code>, <code>add</code> and <code>commit</code> reads it. It starts with the signature <code>DIRC</code>; <code>bad signature 0x00000000</code> means Git found zeros instead, i.e. the file was truncated or overwritten. Related messages: <code>index file smaller than expected</code>, <code>index uses ... extension, which we do not understand</code>.</p>
+<p>The good news: the index holds no history. Your commits live in <code>.git/objects</code>, and the index can be regenerated from the current commit.</p>
+<h2 id="fix-rebuild-the-index">Fix: rebuild the index</h2>
+<pre><code class="language-bash">cd path/to/repo
+mv .git/index .git/index.bak     # keep a copy, just in case
+git reset                        # rebuild index from HEAD (mixed reset)
+git status
+</code></pre>
+<p>On Windows (cmd):</p>
+<pre><code class="language-bat">del .git\index
+git reset
+</code></pre>
+<p><code>git reset</code> with no arguments is a <em>mixed</em> reset to <code>HEAD</code>: it rewrites the index but <strong>does not touch files in your working tree</strong>. Your uncommitted edits stay on disk and show up as unstaged changes. The only thing lost is what was <em>staged</em>; run <code>git add</code> again for it.</p>
+<p>Do not use <code>git reset --hard</code> here unless you want to discard your working-tree changes too.</p>
+<h2 id="if-it-still-fails-check-the-objects-too">If it still fails: check the objects too</h2>
+<p>A crash that corrupted the index may have damaged other files. Run:</p>
+<pre><code class="language-bash">git fsck --full
+</code></pre>
+<p>If it reports empty or corrupt objects (<code>object file ... is empty</code>, <code>loose object ... is corrupt</code>), see the object-file guide linked below. If you have a remote, the simplest recovery for a badly damaged repo is a fresh clone, then copy your uncommitted working files over.</p>
+<h2 id="inside-a-worktree-or-submodule">Inside a worktree or submodule</h2>
+<p>In a linked worktree or submodule, <code>.git</code> is a <em>file</em> pointing elsewhere, so <code>.git/index</code> doesn't exist at that path. Find the real git directory:</p>
+<pre><code class="language-bash">git rev-parse --git-dir
+# e.g. /repo/.git/worktrees/feature  -&gt; remove index there
+</code></pre>
+<p>You can also point Git at a fresh index without guessing paths:</p>
+<pre><code class="language-bash">rm &quot;$(git rev-parse --git-dir)/index&quot;
+git reset
+</code></pre>
+<h2 id="why-it-happened-and-how-to-avoid-it-again">Why it happened and how to avoid it again</h2>
+<ul>
+<li><strong>Sync folders.</strong> OneDrive, Dropbox, iCloud and Google Drive sync <code>.git</code> files individually and can write partial or conflicting copies. Keep repositories outside synced folders.</li>
+<li><strong>Full disk.</strong> Check <code>df -h</code> (Linux/macOS). Git can't write a complete index without space.</li>
+<li><strong>Killed processes or power loss</strong> during <code>git add</code>/<code>checkout</code>. Usually a one-off.</li>
+<li><strong>Two Git clients at once</strong>, e.g. an IDE and a terminal on a network share. Network filesystems (SMB/NFS) are more prone to this.</li>
+</ul>
+<p>If you get <code>Unable to create '.git/index.lock': File exists</code> after a crash, that's a separate leftover lock file — see the related page.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-fatal-bad-object/">fatal: bad object</a></li><li><a href="/git/git-index-lock-file-exists/">fatal: Unable to create &#x27;.git/index.lock&#x27;: File exists.</a></li><li><a href="/git/git-object-file-is-empty/">error: object file .git/objects/xx/... is empty</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

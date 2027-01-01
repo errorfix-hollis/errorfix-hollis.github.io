@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fatal: ambiguous argument &#x27;HEAD&#x27;: unknown revision or path not in the working tree. (Git) — how to fix</title>
+<meta name="description" content="Git can&#x27;t resolve the name you gave it as a commit, branch or file. Usually the repository has no commits yet, HEAD~1 goes back past the first commit, the branch was never fetched, or the clone is shallow.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-fatal-ambiguous-argument-head-unknown-revision/">
+<meta property="og:title" content="fatal: ambiguous argument &#x27;HEAD&#x27;: unknown revision or path not in the working tree. (Git) — how to fix"><meta property="og:description" content="Git can&#x27;t resolve the name you gave it as a commit, branch or file. Usually the repository has no commits yet, HEAD~1 goes back past the first commit, the branch was never fetched, or the clone is shallow.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-fatal-ambiguous-argument-head-unknown-revision/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree. (Git) \u2014 how to fix", "description": "Git can't resolve the name you gave it as a commit, branch or file. Usually the repository has no commits yet, HEAD~1 goes back past the first commit, the branch was never fetched, or the clone is shallow.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/git/git-fatal-ambiguous-argument-head-unknown-revision/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.", "item": "https://errorfix-hollis.github.io/git/git-fatal-ambiguous-argument-head-unknown-revision/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>fatal: ambiguous argument &#x27;HEAD&#x27;: unknown revision or path not in the working tree. (Git) — how to fix</h1>
+<pre class="err"><code>fatal: ambiguous argument &#x27;HEAD&#x27;: unknown revision or path not in the working tree.
+Use &#x27;--&#x27; to separate paths from revisions, like this:
+&#x27;git &lt;command&gt; [&lt;revision&gt;...] -- [&lt;file&gt;...]&#x27;
+fatal: ambiguous argument &#x27;HEAD~1&#x27;: unknown revision or path not in the working tree.
+fatal: ambiguous argument &#x27;origin/main&#x27;: unknown revision or path not in the working tree.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> No commits yet: make one, or unstage with <code>git rm --cached &lt;file&gt;</code> instead of <code>git reset HEAD</code>. Undoing the only commit: <code>git update-ref -d HEAD</code>. Missing branch: <code>git fetch origin</code>, then use <code>origin/&lt;branch&gt;</code>. Shallow clone or CI: <code>git fetch --unshallow</code> (<code>fetch-depth: 0</code> in actions/checkout). Deleted file: put <code>--</code> before the path.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Commands such as <code>git log</code>, <code>git diff</code> and <code>git reset</code> accept both revisions and file paths. Git tried the word in quotes as a revision (commit, branch, tag), then as a file, and found neither. The word in quotes tells you which case below applies.</p>
+<pre><code class="language-bash">git rev-list --count HEAD              # how many commits are there?
+git branch -a                          # which branches exist here?
+git rev-parse --is-shallow-repository  # true = history is cut off
+</code></pre>
+<h2 id="cause-1-head-in-a-repository-without-commits">Cause 1: 'HEAD' in a repository without commits</h2>
+<p>After <code>git init</code>, <code>HEAD</code> points to a branch that doesn't exist until the first commit. So <code>git reset HEAD file</code>, <code>git diff HEAD</code> and <code>git rev-parse HEAD</code> all fail. Make the first commit:</p>
+<pre><code class="language-bash">git add .
+git commit -m &quot;Initial commit&quot;
+</code></pre>
+<p>If you only wanted to unstage a file before that commit:</p>
+<pre><code class="language-bash">git rm --cached file.txt      # add -r for a folder; the file stays on disk
+</code></pre>
+<h2 id="cause-2-head1-or-head-on-the-first-commit">Cause 2: 'HEAD~1' or 'HEAD^' on the first commit</h2>
+<p><code>git reset --soft HEAD~1</code> needs a parent commit, and the first commit has none. To undo the only commit and keep all files staged:</p>
+<pre><code class="language-bash">git update-ref -d HEAD
+</code></pre>
+<p>If you just want to change it, amend instead: <code>git commit --amend</code>. To see what the first commit contains, use <code>git show HEAD</code>, which doesn't need a parent.</p>
+<h2 id="cause-3-the-branch-isnt-in-your-clone">Cause 3: the branch isn't in your clone</h2>
+<p><code>git log feature</code> or <code>git diff main..feature</code> fails if <code>feature</code> only exists on the server, or if the name is misspelled:</p>
+<pre><code class="language-bash">git fetch origin
+git branch -a
+git log origin/feature
+git diff main..origin/feature
+</code></pre>
+<p>If <code>origin/main</code> itself is unknown, check <code>git remote -v</code> (is there a remote called <code>origin</code>?) and whether the default branch is <code>master</code> instead.</p>
+<h2 id="cause-4-shallow-or-single-branch-clone-common-in-ci">Cause 4: shallow or single-branch clone (common in CI)</h2>
+<p><code>git clone --depth 1</code> downloads one commit of one branch, so <code>HEAD~1</code> and other branches don't exist. Get the rest:</p>
+<pre><code class="language-bash">git fetch --unshallow              # full history of the current branch
+git fetch origin feature:feature   # one extra branch
+</code></pre>
+<p>In GitHub Actions, <code>actions/checkout</code> fetches a single commit by default. Ask for everything:</p>
+<pre><code class="language-yaml">- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+</code></pre>
+<h2 id="cause-5-the-path-was-deleted-or-renamed">Cause 5: the path was deleted or renamed</h2>
+<p>To see the history of a file that no longer exists, tell Git it's a path with <code>--</code>:</p>
+<pre><code class="language-bash">git log -- old/file.txt
+</code></pre>
+<p>The opposite problem, <code>both revision and filename</code>, happens when a branch and a file share a name. The same separator fixes it: <code>git log dev --</code> means the branch, <code>git log -- dev</code> means the file.</p>
+<h2 id="in-scripts">In scripts</h2>
+<p>Test for a commit before using it:</p>
+<pre><code class="language-bash">if git rev-parse --verify -q HEAD &gt;/dev/null; then
+  git diff HEAD
+fi
+</code></pre>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-fatal-bad-object/">fatal: bad object</a></li><li><a href="/git/git-fatal-invalid-reference/">fatal: invalid reference</a></li><li><a href="/git/git-pathspec-did-not-match/">error: pathspec &#x27;x&#x27; did not match any file(s) known to git</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>su: Authentication failure (Linux) — how to fix</title>
+<meta name="description" content="`su` asks for the password of the *target* account (root by default), not yours. On Ubuntu and many cloud images root has no password at all, so every attempt fails; PAM rules or a missing setuid bit on `su` can also cause it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-su-authentication-failure/">
+<meta property="og:title" content="su: Authentication failure (Linux) — how to fix"><meta property="og:description" content="`su` asks for the password of the *target* account (root by default), not yours. On Ubuntu and many cloud images root has no password at all, so every attempt fails; PAM rules or a missing setuid bit on `su` can also cause it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-su-authentication-failure/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "su: Authentication failure (Linux) \u2014 how to fix", "description": "`su` asks for the password of the *target* account (root by default), not yours. On Ubuntu and many cloud images root has no password at all, so every attempt fails; PAM rules or a missing setuid bit on `su` can also cause it.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/linux/linux-su-authentication-failure/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "su: Authentication failure", "item": "https://errorfix-hollis.github.io/linux/linux-su-authentication-failure/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>su: Authentication failure (Linux) — how to fix</h1>
+<pre class="err"><code>$ su -
+Password:
+su: Authentication failure
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Use sudo instead: <code>sudo -i</code> (or <code>sudo su -</code>) for a root shell, <code>sudo -u otheruser -i</code> for another user. To use <code>su</code> itself, give root a password first with <code>sudo passwd root</code>. If even correct passwords fail, check <code>ls -l /bin/su</code> shows <code>-rwsr-xr-x</code> and look for <code>pam_wheel</code> in <code>/etc/pam.d/su</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>su</code> ("switch user") starts a shell as another user after PAM authenticates you <strong>as that user</strong>. <code>su</code> and <code>su -</code> target root, so they want root's password. That's the key difference from <code>sudo</code>, which asks for <em>your own</em> password and checks the sudoers file.</p>
+<p>"Authentication failure" just means PAM said no. Find out why below.</p>
+<h2 id="cause-1-root-has-no-password-ubuntu-cloud-images">Cause 1: root has no password (Ubuntu, cloud images)</h2>
+<p>Ubuntu and most cloud images ship with the root account locked: it has no usable password, so no input will ever work. Check:</p>
+<pre><code class="language-bash">sudo passwd -S root
+# root L ...   -&gt; L = locked
+</code></pre>
+<p>Use sudo, which is the intended way on these systems:</p>
+<pre><code class="language-bash">sudo -i            # root login shell
+sudo su -          # same effect, via su (sudo authenticates you)
+sudo -s            # root shell keeping your environment
+</code></pre>
+<p>If you really want <code>su</code> with a root password:</p>
+<pre><code class="language-bash">sudo passwd root       # set a password, which also unlocks it
+</code></pre>
+<p>Re-lock later with <code>sudo passwd -l root</code>.</p>
+<h2 id="cause-2-you-typed-your-own-password">Cause 2: you typed your own password</h2>
+<p>On systems where root does have a password (common on Debian if you set one during install, or Fedora/RHEL), <code>su</code> needs root's password, not yours. If you don't know it but are in the <code>sudo</code>/<code>wheel</code> group, use <code>sudo -i</code>.</p>
+<h2 id="cause-3-switching-to-a-service-account">Cause 3: switching to a service account</h2>
+<p>Accounts like <code>postgres</code>, <code>www-data</code> or <code>jenkins</code> normally have no password, so <code>su postgres</code> fails. Use sudo:</p>
+<pre><code class="language-bash">sudo -u postgres -i          # login shell as postgres
+sudo -u postgres psql        # run one command
+sudo su - postgres           # su variant
+</code></pre>
+<p>If you then see <code>This account is currently not available</code>, the account's shell is <code>/usr/sbin/nologin</code>; run a specific shell instead: <code>sudo -u www-data /bin/bash</code>.</p>
+<h2 id="cause-4-pam-restricts-su-to-the-wheel-group">Cause 4: PAM restricts su to the wheel group</h2>
+<p>Some systems only allow members of <code>wheel</code> to use <code>su</code>. Look for an active (uncommented) <code>pam_wheel</code> line:</p>
+<pre><code class="language-bash">grep -n pam_wheel /etc/pam.d/su
+# auth  required  pam_wheel.so use_uid
+</code></pre>
+<p>If it's active, add your user to the group (<code>sudo usermod -aG wheel youruser</code>, then log in again), or use sudo.</p>
+<h2 id="cause-5-su-lost-its-setuid-bit">Cause 5: su lost its setuid bit</h2>
+<p><code>su</code> must run as root to check passwords, so the binary is setuid root. If someone ran <code>chmod</code> on it, or a container image stripped the bit, <em>every</em> password fails, even correct ones:</p>
+<pre><code class="language-bash">ls -l &quot;$(command -v su)&quot;
+# expected: -rwsr-xr-x 1 root root ... /usr/bin/su
+</code></pre>
+<p>Restore it:</p>
+<pre><code class="language-bash">sudo chown root:root /usr/bin/su
+sudo chmod 4755 /usr/bin/su
+</code></pre>
+<p>The <a href="/tools/chmod-calculator/">chmod calculator</a> shows what <code>4755</code> means (the leading <code>4</code> is setuid). Inside Docker containers you're usually root already, so use <code>docker exec -u 0 -it &lt;container&gt; sh</code> instead of <code>su</code>.</p>
+<h2 id="check-the-logs">Check the logs</h2>
+<p>Failed attempts are logged with the reason:</p>
+<pre><code class="language-bash">sudo journalctl -t su --since today
+sudo tail /var/log/auth.log        # Debian/Ubuntu
+sudo tail /var/log/secure          # RHEL/Fedora
+</code></pre>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-sudo-a-terminal-is-required-to-read-the-password/">sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper</a></li><li><a href="/linux/linux-sudo-command-not-found/">sudo: command not found</a></li><li><a href="/linux/linux-user-is-not-in-the-sudoers-file/">user is not in the sudoers file. This incident will be reported.</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

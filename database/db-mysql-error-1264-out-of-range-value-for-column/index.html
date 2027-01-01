@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1264 (22003): Out of range value for column (MySQL) — how to fix</title>
+<meta name="description" content="You inserted or updated a number that doesn&#x27;t fit the column&#x27;s numeric type (for example more than 2147483647 in an INT, a negative value in an UNSIGNED column, or too many digits for a DECIMAL).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1264-out-of-range-value-for-column/">
+<meta property="og:title" content="ERROR 1264 (22003): Out of range value for column (MySQL) — how to fix"><meta property="og:description" content="You inserted or updated a number that doesn&#x27;t fit the column&#x27;s numeric type (for example more than 2147483647 in an INT, a negative value in an UNSIGNED column, or too many digits for a DECIMAL).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1264-out-of-range-value-for-column/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1264 (22003): Out of range value for column (MySQL) \u2014 how to fix", "description": "You inserted or updated a number that doesn't fit the column's numeric type (for example more than 2147483647 in an INT, a negative value in an UNSIGNED column, or too many digits for a DECIMAL).", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1264-out-of-range-value-for-column/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1264 (22003): Out of range value for column", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1264-out-of-range-value-for-column/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1264 (22003): Out of range value for column (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1264 (22003): Out of range value for column &#x27;phone&#x27; at row 1
+SQLSTATE[22003]: Numeric value out of range: 1264 Out of range value for column &#x27;amount&#x27; at row 1
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the column type with <code>SHOW CREATE TABLE t;</code> and widen it, e.g. <code>ALTER TABLE t MODIFY amount BIGINT;</code> or <code>DECIMAL(12,2)</code>. Store phone numbers, ZIP codes and IDs from other systems as <code>VARCHAR</code>, not integers.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every MySQL numeric type has a fixed range. In strict SQL mode (the default since MySQL 5.7), a value outside that range is rejected with error 1264 instead of being silently clipped to the maximum.</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Signed range</th>
+<th>UNSIGNED range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TINYINT</td>
+<td>-128 to 127</td>
+<td>0 to 255</td>
+</tr>
+<tr>
+<td>SMALLINT</td>
+<td>-32768 to 32767</td>
+<td>0 to 65535</td>
+</tr>
+<tr>
+<td>MEDIUMINT</td>
+<td>-8388608 to 8388607</td>
+<td>0 to 16777215</td>
+</tr>
+<tr>
+<td>INT</td>
+<td>-2147483648 to 2147483647</td>
+<td>0 to 4294967295</td>
+</tr>
+<tr>
+<td>BIGINT</td>
+<td>about ±9.22 × 10^18</td>
+<td>0 to about 1.8 × 10^19</td>
+</tr>
+</tbody>
+</table>
+<p><code>DECIMAL(M,D)</code> holds M digits in total with D after the point, so <code>DECIMAL(5,2)</code> goes up to <code>999.99</code>.</p>
+<p>Check the column:</p>
+<pre><code class="language-sql">SHOW CREATE TABLE orders\G
+</code></pre>
+<h2 id="cause-1-the-number-is-bigger-than-the-type-allows">Cause 1: the number is bigger than the type allows</h2>
+<p>Totals, counters, file sizes and IDs from external systems (Twitter/Discord IDs, Unix timestamps in milliseconds) often exceed <code>INT</code>. Widen the column:</p>
+<pre><code class="language-sql">ALTER TABLE orders MODIFY amount BIGINT NOT NULL;
+ALTER TABLE orders MODIFY price DECIMAL(12,2) NOT NULL;
+</code></pre>
+<p>Repeat any <code>NOT NULL</code>, <code>DEFAULT</code> or <code>UNSIGNED</code> attributes in <code>MODIFY</code>, because it replaces the whole column definition. On big tables, <code>ALTER</code> rewrites the table, so schedule it.</p>
+<h2 id="cause-2-phone-numbers-zip-codes-and-similar-numbers">Cause 2: phone numbers, ZIP codes and similar "numbers"</h2>
+<p><code>5551234567</code> is larger than a signed INT. These values aren't quantities: they can have leading zeros, <code>+</code> and spaces. Use a string type:</p>
+<pre><code class="language-sql">ALTER TABLE users MODIFY phone VARCHAR(20);
+</code></pre>
+<h2 id="cause-3-negative-value-in-an-unsigned-column">Cause 3: negative value in an UNSIGNED column</h2>
+<p><code>UNSIGNED</code> columns reject anything below 0. This also hits subtraction: <code>UPDATE stock SET qty = qty - 5</code> fails when <code>qty</code> is 3. Either remove <code>UNSIGNED</code>, or guard the update:</p>
+<pre><code class="language-sql">UPDATE stock SET qty = qty - 5 WHERE id = 7 AND qty &gt;= 5;
+</code></pre>
+<p>Note that subtracting two UNSIGNED values in a <code>SELECT</code> that goes negative raises a related error (1690 "BIGINT UNSIGNED value is out of range").</p>
+<h2 id="cause-4-decimal-precision-too-small">Cause 4: DECIMAL precision too small</h2>
+<p><code>DECIMAL(5,2)</code> can't store <code>1234.50</code>. Increase M (total digits): <code>DECIMAL(10,2)</code>. Extra digits after the decimal point are rounded, not rejected, so the error is about the integer part.</p>
+<h2 id="cause-5-tinyint1-used-for-more-than-booleans">Cause 5: TINYINT(1) used for more than booleans</h2>
+<p>Frameworks map booleans to <code>TINYINT(1)</code>. The <code>(1)</code> is only a display width; the column still holds -128..127. Writing a larger code or status number there needs <code>SMALLINT</code> or <code>INT</code>.</p>
+<h2 id="about-disabling-strict-mode">About disabling strict mode</h2>
+<p>Removing <code>STRICT_TRANS_TABLES</code> from <code>sql_mode</code> makes MySQL store the nearest allowed value (e.g. 2147483647) with a warning. This silently corrupts data, so fix the column type instead.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1265-data-truncated-for-column/">ERROR 1265 (01000): Data truncated for column</a></li><li><a href="/database/db-mysql-error-1366-incorrect-string-value/">ERROR 1366 (HY000): Incorrect string value</a></li><li><a href="/database/db-mysql-error-1406-data-too-long-for-column/">ERROR 1406 (22001): Data too long for column</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

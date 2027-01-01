@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: a container name must be specified for pod (Kubernetes) — how to fix</title>
+<meta name="description" content="The pod runs more than one container (often an app plus a sidecar such as istio-proxy or a log shipper), and kubectl logs/exec/attach doesn&#x27;t know which one you mean.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">
+<meta property="og:title" content="error: a container name must be specified for pod (Kubernetes) — how to fix"><meta property="og:description" content="The pod runs more than one container (often an app plus a sidecar such as istio-proxy or a log shipper), and kubectl logs/exec/attach doesn&#x27;t know which one you mean.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-a-container-name-must-be-specified-for-pod/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: a container name must be specified for pod (Kubernetes) \u2014 how to fix", "description": "The pod runs more than one container (often an app plus a sidecar such as istio-proxy or a log shipper), and kubectl logs/exec/attach doesn't know which one you mean.", "dateModified": "2026-12-01", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-a-container-name-must-be-specified-for-pod/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: a container name must be specified for pod", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-a-container-name-must-be-specified-for-pod/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: a container name must be specified for pod (Kubernetes) — how to fix</h1>
+<pre class="err"><code>error: a container name must be specified for pod web-7d9f8c6b5-x2kqp, choose one of: [app istio-proxy] or one of the init containers: [istio-init]
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Pass the container with <code>-c</code>: <code>kubectl logs web-7d9f8c6b5-x2kqp -c app</code> or <code>kubectl exec -it web-7d9f8c6b5-x2kqp -c app -- sh</code>. For all containers: <code>kubectl logs &lt;pod&gt; --all-containers=true</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>kubectl logs</code>, <code>kubectl exec</code> and <code>kubectl attach</code> work on one container. When a pod has several and kubectl can't pick a default, it stops and lists the names: regular containers after <code>choose one of:</code> and init containers after <code>or one of the init containers:</code>.</p>
+<p>List the container names yourself:</p>
+<pre><code class="language-bash">kubectl get pod web-7d9f8c6b5-x2kqp -o jsonpath='{.spec.containers[*].name}{&quot;\n&quot;}{.spec.initContainers[*].name}{&quot;\n&quot;}'
+</code></pre>
+<h2 id="fix-1-name-the-container-with-c">Fix 1: name the container with -c</h2>
+<pre><code class="language-bash">kubectl logs web-7d9f8c6b5-x2kqp -c app
+kubectl logs web-7d9f8c6b5-x2kqp -c app -f --tail=100
+kubectl exec -it web-7d9f8c6b5-x2kqp -c app -- sh
+</code></pre>
+<p>Init container logs work the same way:</p>
+<pre><code class="language-bash">kubectl logs web-7d9f8c6b5-x2kqp -c istio-init
+</code></pre>
+<p>Logs of the previous (crashed) instance of a container:</p>
+<pre><code class="language-bash">kubectl logs web-7d9f8c6b5-x2kqp -c app --previous
+</code></pre>
+<h2 id="fix-2-logs-from-all-containers-at-once">Fix 2: logs from all containers at once</h2>
+<pre><code class="language-bash">kubectl logs web-7d9f8c6b5-x2kqp --all-containers=true
+kubectl logs web-7d9f8c6b5-x2kqp --all-containers=true --prefix
+</code></pre>
+<p><code>--prefix</code> adds the pod and container name to each line.</p>
+<p>By label across several pods:</p>
+<pre><code class="language-bash">kubectl logs -l app=web -c app --tail=50
+kubectl logs -l app=web --all-containers=true
+</code></pre>
+<p>Or target a Deployment (kubectl picks one of its pods):</p>
+<pre><code class="language-bash">kubectl logs deploy/web -c app
+</code></pre>
+<h2 id="fix-3-set-a-default-container">Fix 3: set a default container</h2>
+<p>Recent kubectl versions read the <code>kubectl.kubernetes.io/default-container</code> annotation on the pod and use that container when <code>-c</code> is omitted, printing <code>Defaulted container "app" out of: app, istio-proxy</code>. Add it to the pod template:</p>
+<pre><code class="language-yaml">spec:
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: app
+</code></pre>
+<p>If you still get the error after adding it, your kubectl is too old to use the annotation; upgrade kubectl or keep using <code>-c</code>.</p>
+<h2 id="where-the-extra-containers-come-from">Where the extra containers come from</h2>
+<p>You might not have added a second container yourself:</p>
+<ul>
+<li><strong>Service meshes</strong> (Istio, Linkerd) inject a proxy sidecar into every pod in labelled namespaces.</li>
+<li><strong>Helm charts</strong> often add exporters or log shippers.</li>
+<li><strong>Native sidecars</strong> are init containers with <code>restartPolicy: Always</code>, so they appear in the init container list.</li>
+</ul>
+<p><code>kubectl describe pod &lt;pod&gt;</code> shows every container, its state and restart count, which also tells you which one is failing.</p>
+<p class="upd">Last updated 2026-12-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li><li><a href="/kubernetes/k8s-crashloopbackoff/">CrashLoopBackOff</a></li><li><a href="/kubernetes/k8s-init-crashloopbackoff/">Init:CrashLoopBackOff</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-createcontainerconfigerror/">CreateContainerConfigError</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

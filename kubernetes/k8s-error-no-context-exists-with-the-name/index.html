@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: no context exists with the name: &quot;my-cluster&quot; (Kubernetes) — how to fix</title>
+<meta name="description" content="kubectl couldn&#x27;t find that context name in the kubeconfig it is reading: a typo, the context was never added (or was merged into a different file), or KUBECONFIG points somewhere else. Here&#x27;s how to list, add and switch contexts correctly.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-error-no-context-exists-with-the-name/">
+<meta property="og:title" content="error: no context exists with the name: &quot;my-cluster&quot; (Kubernetes) — how to fix"><meta property="og:description" content="kubectl couldn&#x27;t find that context name in the kubeconfig it is reading: a typo, the context was never added (or was merged into a different file), or KUBECONFIG points somewhere else. Here&#x27;s how to list, add and switch contexts correctly.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-error-no-context-exists-with-the-name/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: no context exists with the name: \"my-cluster\" (Kubernetes) \u2014 how to fix", "description": "kubectl couldn't find that context name in the kubeconfig it is reading: a typo, the context was never added (or was merged into a different file), or KUBECONFIG points somewhere else. Here's how to list, add and switch contexts correctly.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-error-no-context-exists-with-the-name/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: no context exists with the name: \"my-cluster\"", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-error-no-context-exists-with-the-name/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: no context exists with the name: &quot;my-cluster&quot; (Kubernetes) — how to fix</h1>
+<pre class="err"><code>error: no context exists with the name: &quot;my-cluster&quot;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> List what kubectl actually sees: <code>kubectl config get-contexts -o name</code>. Use the exact name shown (cloud CLIs generate long names like <code>arn:aws:eks:...</code> or <code>gke_project_zone_name</code>). If it's missing, re-add credentials: <code>aws eks update-kubeconfig --name my-cluster --region eu-west-1</code>, <code>gcloud container clusters get-credentials my-cluster --region ...</code>, or <code>az aks get-credentials -g RG -n my-cluster</code>. Check <code>echo $KUBECONFIG</code> points at the right file(s).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A <em>context</em> in a kubeconfig file is a named combination of cluster, user and default namespace. <code>kubectl config use-context NAME</code>, <code>kubectl --context NAME ...</code> and tools like Helm or kubectx look the name up in the merged kubeconfig. This error means there's no entry called exactly that.</p>
+<p>kubectl reads <code>~/.kube/config</code> by default, or every file listed in the <code>KUBECONFIG</code> environment variable (separated by <code>:</code> on Linux/macOS, <code>;</code> on Windows), merged together.</p>
+<h2 id="step-1-see-the-real-context-names">Step 1: see the real context names</h2>
+<pre><code class="language-bash">kubectl config get-contexts           # table, * marks the current one
+kubectl config get-contexts -o name   # names only
+kubectl config current-context
+</code></pre>
+<p>Names are case-sensitive and must match exactly. Cloud tools generate long names, so <code>my-cluster</code> isn't the context name:</p>
+<ul>
+<li>EKS: <code>arn:aws:eks:eu-west-1:123456789012:cluster/my-cluster</code></li>
+<li>GKE: <code>gke_my-project_europe-west1_my-cluster</code></li>
+<li>AKS: usually the cluster name (<code>my-cluster</code>)</li>
+<li>minikube: <code>minikube</code>; kind: <code>kind-&lt;cluster&gt;</code>; Docker Desktop: <code>docker-desktop</code></li>
+</ul>
+<p>Copy the name from the list:</p>
+<pre><code class="language-bash">kubectl config use-context gke_my-project_europe-west1_my-cluster
+</code></pre>
+<h2 id="fix-1-give-it-a-short-name">Fix 1: give it a short name</h2>
+<pre><code class="language-bash">kubectl config rename-context arn:aws:eks:eu-west-1:123456789012:cluster/my-cluster my-cluster
+</code></pre>
+<p>EKS can do this at creation: <code>aws eks update-kubeconfig --name my-cluster --region eu-west-1 --alias my-cluster</code>.</p>
+<h2 id="fix-2-the-context-was-never-added-new-machine-ci-new-shell">Fix 2: the context was never added (new machine, CI, new shell)</h2>
+<p>Fetch credentials again; each tool writes a context into your kubeconfig and usually switches to it:</p>
+<pre><code class="language-bash">aws eks update-kubeconfig --name my-cluster --region eu-west-1
+gcloud container clusters get-credentials my-cluster --region europe-west1 --project my-project
+az aks get-credentials --resource-group my-rg --name my-cluster
+minikube start          # or: minikube update-context
+kind export kubeconfig --name my-cluster
+</code></pre>
+<h2 id="fix-3-kubeconfig-points-at-a-different-file">Fix 3: KUBECONFIG points at a different file</h2>
+<pre><code class="language-bash">echo &quot;$KUBECONFIG&quot;
+kubectl config view --minify      # what the current context resolves to
+</code></pre>
+<p>If you got a separate file (for example from a cluster admin or <code>k3s</code>'s <code>/etc/rancher/k3s/k3s.yaml</code>), either point at both:</p>
+<pre><code class="language-bash">export KUBECONFIG=&quot;$HOME/.kube/config:$HOME/Downloads/cluster.yaml&quot;
+kubectl config get-contexts
+</code></pre>
+<p>or merge them permanently:</p>
+<pre><code class="language-bash">cp ~/.kube/config ~/.kube/config.bak
+KUBECONFIG=&quot;$HOME/.kube/config:$HOME/Downloads/cluster.yaml&quot; \
+  kubectl config view --flatten &gt; /tmp/merged &amp;&amp; mv /tmp/merged ~/.kube/config
+chmod 600 ~/.kube/config
+</code></pre>
+<p>Watch for <code>sudo kubectl</code>: it reads root's <code>~/.kube/config</code>, not yours.</p>
+<h2 id="fix-4-ci-and-scripts">Fix 4: CI and scripts</h2>
+<p>In CI the kubeconfig usually comes from a secret. Make sure the job writes it before kubectl runs and that the context name in your script matches the file. You can avoid hardcoding the name:</p>
+<pre><code class="language-bash">kubectl --kubeconfig ./ci-kubeconfig config get-contexts -o name
+kubectl --kubeconfig ./ci-kubeconfig --context &quot;$(kubectl --kubeconfig ./ci-kubeconfig config current-context)&quot; get pods
+</code></pre>
+<p>Helm uses the same lookup: <code>helm --kube-context NAME</code> fails the same way if the name isn't in the kubeconfig.</p>
+<h2 id="validate-the-file">Validate the file</h2>
+<p>A YAML mistake can also hide contexts. Check the file with <code>kubectl config view</code> (it errors on invalid YAML) or the <a href="/tools/yaml-validator/">YAML validator</a>. Don't paste kubeconfigs into online tools: they contain credentials.</p>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li><li><a href="/kubernetes/k8s-unable-to-connect-to-the-server-dial-tcp-i-o-timeout/">Unable to connect to the server: dial tcp: i/o timeout</a></li><li><a href="/kubernetes/k8s-you-must-be-logged-in-to-the-server-unauthorized/">error: You must be logged in to the server (Unauthorized)</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-container-is-waiting-to-start/">Error from server (BadRequest): container is waiting to start: ContainerCreating</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

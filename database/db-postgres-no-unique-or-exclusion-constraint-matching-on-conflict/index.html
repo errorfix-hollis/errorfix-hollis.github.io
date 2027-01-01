@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: there is no unique or exclusion constraint matching the ON CONFLICT specification (PostgreSQL) — how to fix</title>
+<meta name="description" content="`INSERT ... ON CONFLICT (cols)` needs a unique index or constraint on exactly those columns. Postgres couldn&#x27;t find one that matches the conflict target you wrote.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-no-unique-or-exclusion-constraint-matching-on-conflict/">
+<meta property="og:title" content="ERROR: there is no unique or exclusion constraint matching the ON CONFLICT specification (PostgreSQL) — how to fix"><meta property="og:description" content="`INSERT ... ON CONFLICT (cols)` needs a unique index or constraint on exactly those columns. Postgres couldn&#x27;t find one that matches the conflict target you wrote.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-no-unique-or-exclusion-constraint-matching-on-conflict/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: there is no unique or exclusion constraint matching the ON CONFLICT specification (PostgreSQL) \u2014 how to fix", "description": "`INSERT ... ON CONFLICT (cols)` needs a unique index or constraint on exactly those columns. Postgres couldn't find one that matches the conflict target you wrote.", "dateModified": "2026-12-06", "url": "https://errorfix-hollis.github.io/database/db-postgres-no-unique-or-exclusion-constraint-matching-on-conflict/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: there is no unique or exclusion constraint matching the ON CONFLICT specification", "item": "https://errorfix-hollis.github.io/database/db-postgres-no-unique-or-exclusion-constraint-matching-on-conflict/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: there is no unique or exclusion constraint matching the ON CONFLICT specification (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  there is no unique or exclusion constraint matching the ON CONFLICT specification
+SQL state: 42P10
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Create a unique constraint on exactly the conflict columns: <code>ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);</code> (dedupe first if it fails). For a partial unique index, repeat its WHERE: <code>ON CONFLICT (email) WHERE deleted_at IS NULL</code>. For an expression index, use the same expression: <code>ON CONFLICT (lower(email))</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>For an upsert like:</p>
+<pre><code class="language-sql">INSERT INTO users (email, name) VALUES ('a@x.com', 'Ann')
+ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name;
+</code></pre>
+<p>Postgres must find a <strong>unique index</strong> (a <code>PRIMARY KEY</code>, <code>UNIQUE</code> constraint or <code>CREATE UNIQUE INDEX</code>) whose columns are exactly <code>(email)</code>, in any order. It uses that index to detect the conflict. If none matches, the statement fails before inserting anything.</p>
+<p>See what unique indexes the table has:</p>
+<pre><code class="language-sql">SELECT indexname, indexdef
+FROM pg_indexes
+WHERE tablename = 'users';
+</code></pre>
+<p>or <code>\d users</code> in psql.</p>
+<h2 id="cause-1-no-unique-constraint-on-the-column-at-all">Cause 1: no unique constraint on the column at all</h2>
+<p>A plain (non-unique) index doesn't count. Add a unique constraint:</p>
+<pre><code class="language-sql">ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);
+</code></pre>
+<p>If that fails with <code>could not create unique index ... Key (email)=(...) is duplicated</code>, remove duplicates first:</p>
+<pre><code class="language-sql">DELETE FROM users a
+USING users b
+WHERE a.email = b.email AND a.id &gt; b.id;
+</code></pre>
+<h2 id="cause-2-the-column-list-doesnt-match-exactly">Cause 2: the column list doesn't match exactly</h2>
+<p>A unique constraint on <code>(tenant_id, email)</code> does <strong>not</strong> match <code>ON CONFLICT (email)</code>, and a unique index on <code>(email)</code> doesn't match <code>ON CONFLICT (tenant_id, email)</code>. The conflict target must be the same set of columns as some unique index. Change either the query or the constraint:</p>
+<pre><code class="language-sql">ON CONFLICT (tenant_id, email) DO UPDATE ...
+</code></pre>
+<h2 id="cause-3-partial-unique-index">Cause 3: partial unique index</h2>
+<pre><code class="language-sql">CREATE UNIQUE INDEX users_email_active ON users (email) WHERE deleted_at IS NULL;
+</code></pre>
+<p>To use it, the conflict target must include a matching predicate:</p>
+<pre><code class="language-sql">INSERT INTO users (email, name) VALUES ('a@x.com', 'Ann')
+ON CONFLICT (email) WHERE deleted_at IS NULL
+DO UPDATE SET name = EXCLUDED.name;
+</code></pre>
+<h2 id="cause-4-expression-index">Cause 4: expression index</h2>
+<p>For <code>CREATE UNIQUE INDEX ON users (lower(email));</code> the target must use the same expression:</p>
+<pre><code class="language-sql">ON CONFLICT (lower(email)) DO NOTHING;
+</code></pre>
+<h2 id="fix-5-name-the-constraint-instead">Fix 5: name the constraint instead</h2>
+<p>If the table has a unique <em>constraint</em> (not just an index), you can reference it by name:</p>
+<pre><code class="language-sql">ON CONFLICT ON CONSTRAINT users_email_key DO NOTHING;
+</code></pre>
+<p>This only works for constraints, not for indexes created with <code>CREATE UNIQUE INDEX</code>.</p>
+<h2 id="cause-6-wrong-table-or-schema">Cause 6: wrong table or schema</h2>
+<p>The constraint might exist in another environment or schema. Migrations that add the unique index may not have run on this database, or <code>search_path</code> points to a different <code>users</code> table. Check with <code>SELECT current_database(), current_schema();</code> and the index query above.</p>
+<h2 id="orms">ORMs</h2>
+<p>Prisma <code>upsert</code>, Sequelize <code>upsert</code>, SQLAlchemy <code>on_conflict_do_update(index_elements=[...])</code> and Django <code>bulk_create(update_conflicts=True, unique_fields=[...])</code> generate <code>ON CONFLICT</code> clauses. The fields you pass (or the model's unique fields) must correspond to a real unique index in the database, not just in the model definition. Run your migrations after marking a field unique.</p>
+<p class="upd">Last updated 2026-12-06.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-duplicate-key-value-violates-unique-constraint/">ERROR: duplicate key value violates unique constraint</a></li><li><a href="/database/db-postgres-relation-does-not-exist/">ERROR: relation does not exist</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

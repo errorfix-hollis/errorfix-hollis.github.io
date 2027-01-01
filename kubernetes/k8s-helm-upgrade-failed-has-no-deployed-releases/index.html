@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases (Kubernetes) — how to fix</title>
+<meta name="description" content="helm upgrade found no release it can upgrade: the release doesn&#x27;t exist in this namespace or cluster, or it was uninstalled with --keep-history so only an uninstalled record is left.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/">
+<meta property="og:title" content="Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases (Kubernetes) — how to fix"><meta property="og:description" content="helm upgrade found no release it can upgrade: the release doesn&#x27;t exist in this namespace or cluster, or it was uninstalled with --keep-history so only an uninstalled record is left.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: UPGRADE FAILED: \"myapp\" has no deployed releases (Kubernetes) \u2014 how to fix", "description": "helm upgrade found no release it can upgrade: the release doesn't exist in this namespace or cluster, or it was uninstalled with --keep-history so only an uninstalled record is left.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "Error: UPGRADE FAILED: \"myapp\" has no deployed releases", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-helm-upgrade-failed-has-no-deployed-releases/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Error: UPGRADE FAILED: &quot;myapp&quot; has no deployed releases
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the namespace and context first: <code>helm list -A</code> and <code>kubectl config current-context</code>. If the release was never installed there, use <code>helm upgrade --install myapp ./chart -n myns</code>. If <code>helm history myapp -n myns</code> shows <code>uninstalled</code>, the same command installs it again, or <code>helm rollback myapp &lt;REVISION&gt; -n myns</code> brings the old revision back.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>helm upgrade</code> needs an existing release to upgrade. Helm stores every revision as a Secret in the release's namespace (<code>sh.helm.release.v1.&lt;name&gt;.v&lt;N&gt;</code>). You get this error when:</p>
+<ul>
+<li>there is no release with that name in the namespace Helm is looking at, or</li>
+<li>the latest revision is <code>uninstalled</code>, because someone ran <code>helm uninstall --keep-history</code>.</li>
+</ul>
+<p>A failed first install used to be the classic cause. Current Helm 3 and Helm 4 releases can upgrade a release whose latest revision is <code>failed</code>, so if you see this error after a failed install, update Helm or use Fix 3.</p>
+<h2 id="step-1-look-at-the-history">Step 1: look at the history</h2>
+<pre><code class="language-bash">helm list -A                      # every namespace
+helm history myapp -n myns
+kubectl config current-context
+</code></pre>
+<p><code>Error: release: not found</code> from <code>helm history</code> means the release isn't in that namespace. After an uninstall with kept history you see:</p>
+<pre><code class="language-text">REVISION  STATUS       CHART        DESCRIPTION
+1         uninstalled  myapp-1.0.0  Uninstallation complete
+</code></pre>
+<p>Uninstalled releases don't always show in the list. Use <code>helm list --uninstalled -n myns</code>.</p>
+<h2 id="fix-1-wrong-namespace-or-kube-context">Fix 1: wrong namespace or kube context</h2>
+<p>Helm releases are namespaced. Without <code>-n</code>, <code>helm upgrade</code> uses the current context's namespace. Pass the namespace the release was installed in:</p>
+<pre><code class="language-bash">helm upgrade myapp ./chart -n myns
+</code></pre>
+<h2 id="fix-2-the-release-doesnt-exist-yet-or-was-uninstalled">Fix 2: the release doesn't exist yet, or was uninstalled</h2>
+<p><code>--install</code> installs the chart when there is nothing to upgrade. It works for a missing release and for one that is <code>uninstalled</code>:</p>
+<pre><code class="language-bash">helm upgrade --install myapp ./chart -n myns --create-namespace
+</code></pre>
+<p>To bring back an uninstalled release with its old chart and values, roll back to that revision instead:</p>
+<pre><code class="language-bash">helm rollback myapp 1 -n myns
+</code></pre>
+<h2 id="fix-3-start-clean">Fix 3: start clean</h2>
+<p>If the history is of no use to you, remove it and install again:</p>
+<pre><code class="language-bash">helm uninstall myapp -n myns
+helm install myapp ./chart -n myns
+</code></pre>
+<p>If the first install failed, find out <em>why</em> before you retry: <code>kubectl get pods -n myns</code>, <code>kubectl describe pod ...</code>, and <code>kubectl get events -n myns --sort-by=.lastTimestamp</code>.</p>
+<h2 id="if-the-status-is-pending">If the status is pending</h2>
+<p>With <code>pending-install</code> or <code>pending-upgrade</code> (a previous Helm process was killed) you get <a href="/kubernetes/k8s-helm-another-operation-is-in-progress/">another operation is in progress</a> instead.</p>
+<h2 id="prevent-it-in-ci">Prevent it in CI</h2>
+<pre><code class="language-bash">helm upgrade --install myapp ./chart -n myns --create-namespace \
+  --atomic --timeout 10m
+</code></pre>
+<ul>
+<li><code>--install</code> creates the release if it doesn't exist.</li>
+<li><code>--atomic</code> rolls back a failed upgrade, and uninstalls a failed first install. Helm 4 renamed it to <code>--rollback-on-failure</code>; <code>--atomic</code> still works there but is deprecated.</li>
+</ul>
+<h2 id="last-resort-delete-the-release-secrets">Last resort: delete the release secrets</h2>
+<p>Deleting <code>sh.helm.release.v1.myapp.*</code> Secrets makes Helm forget the release while the Kubernetes objects stay. A fresh <code>helm install</code> then fails with "resource already exists ... invalid ownership metadata" unless you delete those objects or adopt them. Use <code>helm uninstall</code> instead whenever possible.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-error-from-server-alreadyexists/">Error from server (AlreadyExists): error when creating &quot;deploy.yaml&quot;: deployments.apps &quot;web&quot; already exists</a></li><li><a href="/kubernetes/k8s-helm-another-operation-is-in-progress/">Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress</a></li><li><a href="/kubernetes/k8s-helm-cannot-re-use-a-name-that-is-still-in-use/">Error: INSTALLATION FAILED: cannot re-use a name that is still in use</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

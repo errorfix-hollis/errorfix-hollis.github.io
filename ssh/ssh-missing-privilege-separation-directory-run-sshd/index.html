@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Missing privilege separation directory: /run/sshd — how to fix</title>
+<meta name="description" content="OpenSSH&#x27;s server needs an empty, root-owned directory (`/run/sshd` on Debian/Ubuntu) for its unprivileged child process. `/run` is a tmpfs that is emptied at boot, so when sshd is started without its systemd unit (in a container, WSL, or by hand) the directory doesn&#x27;t exist and sshd refuses to start.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-missing-privilege-separation-directory-run-sshd/">
+<meta property="og:title" content="Missing privilege separation directory: /run/sshd — how to fix"><meta property="og:description" content="OpenSSH&#x27;s server needs an empty, root-owned directory (`/run/sshd` on Debian/Ubuntu) for its unprivileged child process. `/run` is a tmpfs that is emptied at boot, so when sshd is started without its systemd unit (in a container, WSL, or by hand) the directory doesn&#x27;t exist and sshd refuses to start.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-missing-privilege-separation-directory-run-sshd/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Missing privilege separation directory: /run/sshd \u2014 how to fix", "description": "OpenSSH's server needs an empty, root-owned directory (`/run/sshd` on Debian/Ubuntu) for its unprivileged child process. `/run` is a tmpfs that is emptied at boot, so when sshd is started without its systemd unit (in a container, WSL, or by hand) the directory doesn't exist and sshd refuses to start.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/ssh/ssh-missing-privilege-separation-directory-run-sshd/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "Missing privilege separation directory: /run/sshd", "item": "https://errorfix-hollis.github.io/ssh/ssh-missing-privilege-separation-directory-run-sshd/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>Missing privilege separation directory: /run/sshd — how to fix</h1>
+<pre class="err"><code>Missing privilege separation directory: /run/sshd
+sshd.service: Main process exited, code=exited, status=255/EXCEPTION
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Create it: <code>sudo mkdir -p /run/sshd &amp;&amp; sudo chmod 0755 /run/sshd</code>, then start sshd. In a Dockerfile add <code>RUN mkdir -p /run/sshd</code> (or do it in the entrypoint before <code>exec /usr/sbin/sshd -D</code>). On a normal systemd host, start sshd with <code>sudo systemctl start ssh</code> so the unit creates it.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>For privilege separation, sshd forks an unprivileged child that <code>chroot</code>s into an empty directory before handling network input. On Debian and Ubuntu that directory is <code>/run/sshd</code> (<code>/var/run/sshd</code> is the same place via a symlink). sshd checks it on startup — even <code>sudo sshd -t</code> (config test) fails with this message if it's missing.</p>
+<p><code>/run</code> lives in RAM and is wiped on every boot. On a regular Ubuntu/Debian server, the packaged <code>ssh.service</code> unit creates the directory each time it starts. You see this error when that unit isn't what started sshd.</p>
+<h2 id="fix-1-create-the-directory-now">Fix 1: create the directory now</h2>
+<pre><code class="language-bash">sudo mkdir -p /run/sshd
+sudo chmod 0755 /run/sshd
+sudo /usr/sbin/sshd -t        # config test, should print nothing
+</code></pre>
+<p>Then start sshd the way you normally do. The directory must be owned by root and not writable by group or others.</p>
+<h2 id="fix-2-docker-containers">Fix 2: Docker containers</h2>
+<p>Containers have no systemd, so nothing creates <code>/run/sshd</code>. Create it in the image and run sshd in the foreground:</p>
+<pre><code class="language-dockerfile">FROM ubuntu:24.04
+RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends openssh-server \
+ &amp;&amp; rm -rf /var/lib/apt/lists/* \
+ &amp;&amp; mkdir -p /run/sshd
+EXPOSE 22
+CMD [&quot;/usr/sbin/sshd&quot;, &quot;-D&quot;, &quot;-e&quot;]
+</code></pre>
+<p><code>-D</code> keeps sshd in the foreground (so the container stays up) and <code>-e</code> sends logs to stderr, visible with <code>docker logs</code>. If you mount a fresh tmpfs over <code>/run</code>, the directory from the image is hidden; create it in an entrypoint script instead:</p>
+<pre><code class="language-sh">#!/bin/sh
+mkdir -p /run/sshd
+exec /usr/sbin/sshd -D -e
+</code></pre>
+<p>If sshd then complains about <code>no hostkeys available</code>, generate them with <code>ssh-keygen -A</code> (see the related page).</p>
+<h2 id="fix-3-wsl-or-systems-without-systemd">Fix 3: WSL or systems without systemd</h2>
+<p>On WSL distributions without systemd, or when starting sshd from a script, the directory is gone after every restart. Either enable systemd in WSL (<code>/etc/wsl.conf</code>):</p>
+<pre><code class="language-ini">[boot]
+systemd=true
+</code></pre>
+<p>then <code>wsl --shutdown</code> from Windows and start again, and use <code>sudo systemctl enable --now ssh</code>. Or create the directory in your start script before launching sshd.</p>
+<h2 id="fix-4-make-it-permanent-with-tmpfilesd">Fix 4: make it permanent with tmpfiles.d</h2>
+<p>On a systemd host where something else launches sshd, let systemd recreate the directory at boot:</p>
+<pre><code class="language-bash">echo 'd /run/sshd 0755 root root -' | sudo tee /etc/tmpfiles.d/sshd.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/sshd.conf
+</code></pre>
+<h2 id="check-how-sshd-is-being-started">Check how sshd is being started</h2>
+<pre><code class="language-bash">systemctl status ssh      # Debian/Ubuntu unit name is &quot;ssh&quot;
+journalctl -u ssh -b      # logs for this boot
+</code></pre>
+<p>If the unit is active and working, the error probably came from running <code>sshd</code> by hand. Use <code>sudo systemctl restart ssh</code> instead of invoking the binary directly. Need to check permissions on the directory? The <a href="/tools/chmod-calculator/">chmod calculator</a> explains <code>0755</code>.</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-connect-to-host-port-22-connection-refused/">ssh: connect to host port 22: Connection refused</a></li><li><a href="/ssh/ssh-kex-exchange-identification-connection-closed/">kex_exchange_identification: Connection closed by remote host</a></li><li><a href="/ssh/ssh-sshd-no-hostkeys-available-exiting/">sshd: no hostkeys available -- exiting.</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-authentication-refused-bad-ownership-or-modes/">Authentication refused: bad ownership or modes for directory /home/user/.ssh</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

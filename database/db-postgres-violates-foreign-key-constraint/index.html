@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: insert or update on table violates foreign key constraint (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL blocked a change that would leave a row pointing to a parent that doesn&#x27;t exist. Insert the parent row first, or when deleting, remove the child rows first or use ON DELETE CASCADE.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-violates-foreign-key-constraint/">
+<meta property="og:title" content="ERROR: insert or update on table violates foreign key constraint (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL blocked a change that would leave a row pointing to a parent that doesn&#x27;t exist. Insert the parent row first, or when deleting, remove the child rows first or use ON DELETE CASCADE.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-violates-foreign-key-constraint/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: insert or update on table violates foreign key constraint (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL blocked a change that would leave a row pointing to a parent that doesn't exist. Insert the parent row first, or when deleting, remove the child rows first or use ON DELETE CASCADE.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/database/db-postgres-violates-foreign-key-constraint/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: insert or update on table violates foreign key constraint", "item": "https://errorfix-hollis.github.io/database/db-postgres-violates-foreign-key-constraint/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: insert or update on table violates foreign key constraint (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  insert or update on table &quot;orders&quot; violates foreign key constraint &quot;orders_customer_id_fkey&quot;
+DETAIL:  Key (customer_id)=(42) is not present in table &quot;customers&quot;.
+ERROR:  update or delete on table &quot;customers&quot; violates foreign key constraint &quot;orders_customer_id_fkey&quot; on table &quot;orders&quot;
+DETAIL:  Key (id)=(1) is still referenced from table &quot;orders&quot;.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Read the DETAIL line. <code>is not present in table</code>: insert the parent row first, or correct the id. <code>is still referenced from table</code>: delete or update the child rows first, or recreate the constraint with <code>ON DELETE CASCADE</code> or <code>ON DELETE SET NULL</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A foreign key says that every <code>orders.customer_id</code> must exist in <code>customers.id</code>. The two versions of the message are the two ways to break that rule:</p>
+<ul>
+<li><strong>insert or update on table "orders"</strong>: the child row points to a parent that isn't there.</li>
+<li><strong>update or delete on table "customers"</strong>: you're removing a parent that children still use.</li>
+</ul>
+<p>The DETAIL line names the column and value. To see the constraint itself, run <code>\d orders</code> in psql, or:</p>
+<pre><code class="language-sql">SELECT conname, conrelid::regclass, confrelid::regclass, pg_get_constraintdef(oid)
+FROM pg_constraint
+WHERE contype = 'f';
+</code></pre>
+<h2 id="cause-1-the-parent-row-doesnt-exist-yet">Cause 1: the parent row doesn't exist yet</h2>
+<p>Insert the parent first and use the id it returns, rather than a hard-coded one:</p>
+<pre><code class="language-sql">WITH c AS (
+  INSERT INTO customers (name) VALUES ('Ada') RETURNING id
+)
+INSERT INTO orders (customer_id) SELECT id FROM c;
+</code></pre>
+<p>In application code, also check that both statements use the same transaction. A parent inserted in another connection isn't visible until it's committed.</p>
+<h2 id="cause-2-a-placeholder-such-as-0-instead-of-null">Cause 2: a placeholder such as 0 instead of NULL</h2>
+<p>Forms and ORMs sometimes send <code>0</code> or a default id for "none". <code>0</code> is a value and must exist in the parent table. <code>NULL</code> skips the check, provided the column allows it:</p>
+<pre><code class="language-sql">INSERT INTO orders (customer_id) VALUES (NULL);
+</code></pre>
+<h2 id="cause-3-deleting-a-parent-that-has-children">Cause 3: deleting a parent that has children</h2>
+<p>Decide what should happen to the children. Delete them yourself:</p>
+<pre><code class="language-sql">BEGIN;
+DELETE FROM orders WHERE customer_id = 1;
+DELETE FROM customers WHERE id = 1;
+COMMIT;
+</code></pre>
+<p>Or let the database do it from now on:</p>
+<pre><code class="language-sql">ALTER TABLE orders
+  DROP CONSTRAINT orders_customer_id_fkey,
+  ADD CONSTRAINT orders_customer_id_fkey
+    FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE;
+</code></pre>
+<p><code>CASCADE</code> silently deletes the child rows, so use it only when they're meaningless without the parent. <code>ON DELETE SET NULL</code> keeps them and clears the reference.</p>
+<h2 id="cause-4-adding-the-constraint-to-existing-data">Cause 4: adding the constraint to existing data</h2>
+<p><code>ALTER TABLE ... ADD CONSTRAINT</code> fails with the same message if old rows are already orphaned. Find them:</p>
+<pre><code class="language-sql">SELECT o.*
+FROM orders o
+LEFT JOIN customers c ON c.id = o.customer_id
+WHERE o.customer_id IS NOT NULL AND c.id IS NULL;
+</code></pre>
+<p>Fix or delete those rows, then add the constraint. To protect new rows right away and clean up later:</p>
+<pre><code class="language-sql">ALTER TABLE orders ADD CONSTRAINT orders_customer_id_fkey
+  FOREIGN KEY (customer_id) REFERENCES customers(id) NOT VALID;
+-- after the cleanup
+ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_id_fkey;
+</code></pre>
+<h2 id="cause-5-bulk-loads-in-the-wrong-order">Cause 5: bulk loads in the wrong order</h2>
+<p>Load parent tables before child tables. If tables reference each other, make the constraint deferrable so it's checked at <code>COMMIT</code>:</p>
+<pre><code class="language-sql">ALTER TABLE orders ALTER CONSTRAINT orders_customer_id_fkey
+  DEFERRABLE INITIALLY DEFERRED;
+</code></pre>
+<p>Rows may then be inserted in any order inside one transaction. If a parent is still missing at the end, <code>COMMIT</code> fails with this same error.</p>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1452-cannot-add-or-update-a-child-row/">ERROR 1452 (23000): Cannot add or update a child row: a foreign key constraint fails</a></li><li><a href="/database/db-postgres-duplicate-key-value-violates-unique-constraint/">ERROR: duplicate key value violates unique constraint</a></li><li><a href="/database/db-postgres-null-value-in-column-violates-not-null-constraint/">ERROR: null value in column violates not-null constraint</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

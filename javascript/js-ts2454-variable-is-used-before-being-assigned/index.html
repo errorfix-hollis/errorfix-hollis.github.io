@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2454: Variable &#x27;x&#x27; is used before being assigned. (TypeScript) — how to fix</title>
+<meta name="description" content="TypeScript&#x27;s control-flow analysis found a path where a `let` variable is read before any value was assigned to it. Here&#x27;s how to restructure the code, give it an initial value, or tell the compiler what you know.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2454-variable-is-used-before-being-assigned/">
+<meta property="og:title" content="TS2454: Variable &#x27;x&#x27; is used before being assigned. (TypeScript) — how to fix"><meta property="og:description" content="TypeScript&#x27;s control-flow analysis found a path where a `let` variable is read before any value was assigned to it. Here&#x27;s how to restructure the code, give it an initial value, or tell the compiler what you know.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2454-variable-is-used-before-being-assigned/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2454: Variable 'x' is used before being assigned. (TypeScript) \u2014 how to fix", "description": "TypeScript's control-flow analysis found a path where a `let` variable is read before any value was assigned to it. Here's how to restructure the code, give it an initial value, or tell the compiler what you know.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/javascript/js-ts2454-variable-is-used-before-being-assigned/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2454: Variable 'x' is used before being assigned.", "item": "https://errorfix-hollis.github.io/javascript/js-ts2454-variable-is-used-before-being-assigned/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2454: Variable &#x27;x&#x27; is used before being assigned. (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS2454: Variable &#x27;result&#x27; is used before being assigned.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Make sure every path assigns the variable before it's read: give it an initial value (<code>let result: string | undefined;</code> or <code>let result = ''</code>), add an <code>else</code>/<code>default</code> branch that assigns or throws, or move the code that reads it inside the branch. Only if you're sure it's always assigned, use a definite assignment assertion: <code>let result!: string;</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>You declared a variable with a type but no initial value, then read it. TypeScript traced every code path between the declaration and the read and found at least one where no assignment happens. With <code>strict</code> (specifically <code>strictNullChecks</code>), it reports TS2454 because the value on that path would be <code>undefined</code>, which isn't in the declared type.</p>
+<pre><code class="language-ts">let label: string;
+if (count &gt; 0) {
+  label = 'some';
+}
+console.log(label);   // TS2454: when count &lt;= 0, label was never assigned
+</code></pre>
+<p>This is different from TS2448 (<code>used before its declaration</code>), which is about the order of <code>let</code>/<code>const</code> declarations.</p>
+<h2 id="fix-1-cover-every-branch">Fix 1: cover every branch</h2>
+<p>Add the missing branch so all paths assign:</p>
+<pre><code class="language-ts">let label: string;
+if (count &gt; 0) {
+  label = 'some';
+} else {
+  label = 'none';
+}
+</code></pre>
+<p>Or, simpler, use an expression:</p>
+<pre><code class="language-ts">const label = count &gt; 0 ? 'some' : 'none';
+</code></pre>
+<h2 id="fix-2-switch-without-default">Fix 2: switch without default</h2>
+<pre><code class="language-ts">let color: string;
+switch (status) {
+  case 'ok':   color = 'green'; break;
+  case 'fail': color = 'red'; break;
+}
+use(color);   // TS2454 unless 'status' is a union that's fully covered
+</code></pre>
+<p>Add a <code>default</code> that assigns or throws:</p>
+<pre><code class="language-ts">  default:
+    throw new Error(`unknown status: ${status}`);
+</code></pre>
+<p>If <code>status</code> is a union type like <code>'ok' | 'fail'</code> and every member has a case, TypeScript can usually see that the switch is exhaustive and the error goes away. If it still complains, the <code>default</code> branch above fixes it either way.</p>
+<h2 id="fix-3-assignment-inside-try">Fix 3: assignment inside try</h2>
+<pre><code class="language-ts">let data: Config;
+try {
+  data = JSON.parse(text);
+} catch (e) {
+  console.error(e);
+}
+use(data);   // TS2454: if parse threw, data is unassigned
+</code></pre>
+<p>Either return/throw in the <code>catch</code>, assign a fallback there, or move the code that uses <code>data</code> into the <code>try</code>:</p>
+<pre><code class="language-ts">let data: Config;
+try {
+  data = JSON.parse(text);
+} catch (e) {
+  throw new Error('invalid config', { cause: e });
+}
+use(data);   // ok
+</code></pre>
+<p>(The <code>{ cause }</code> option needs <code>lib</code> ES2022 or newer.)</p>
+<h2 id="fix-4-initialise-it-and-allow-the-empty-state-in-the-type">Fix 4: initialise it, and allow the empty state in the type</h2>
+<p>If "no value yet" is a real state, say so:</p>
+<pre><code class="language-ts">let user: User | undefined;
+// ...
+if (user) {
+  greet(user);
+}
+</code></pre>
+<p>Or give it a sensible starting value: <code>let total = 0;</code>, <code>let items: Item[] = [];</code>.</p>
+<h2 id="fix-5-assignment-in-a-callback">Fix 5: assignment in a callback</h2>
+<p>TypeScript doesn't know when (or whether) a callback runs:</p>
+<pre><code class="language-ts">let first: string;
+items.forEach((i) =&gt; { first = i.name; });
+console.log(first);   // TS2454
+</code></pre>
+<p>Use a construct whose result you can read directly, e.g. <code>const first = items[0]?.name;</code> or a <code>for...of</code> loop.</p>
+<h2 id="last-resort-definite-assignment-assertion">Last resort: definite assignment assertion</h2>
+<p>If you know it's always assigned (for example by a function TypeScript can't see into), add <code>!</code> to the declaration:</p>
+<pre><code class="language-ts">let conn!: Connection;
+init(() =&gt; { conn = open(); });
+conn.query('...');
+</code></pre>
+<p>This switches off the check for that variable, so a real bug there becomes a runtime <code>undefined</code> error. Prefer the fixes above.</p>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-ts2448-block-scoped-variable-used-before-its-declaration/">TS2448: Block-scoped variable &#x27;x&#x27; used before its declaration.</a></li><li><a href="/javascript/js-ts2532-object-is-possibly-undefined/">Object is possibly &#x27;undefined&#x27;. ts(2532)</a></li><li><a href="/javascript/js-ts2564-property-has-no-initializer/">TS2564: Property &#x27;x&#x27; has no initializer and is not definitely assigned in the constructor.</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

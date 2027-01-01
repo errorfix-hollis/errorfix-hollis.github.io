@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>service has neither an image nor a build context specified (Docker) — how to fix</title>
+<meta name="description" content="Docker Compose found a service with no image: or build: key after merging all compose files. Usually it&#x27;s an indentation mistake, a typo, or an override file used on its own. Here is how to find and fix it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-service-has-neither-an-image-nor-a-build-context-specified/">
+<meta property="og:title" content="service has neither an image nor a build context specified (Docker) — how to fix"><meta property="og:description" content="Docker Compose found a service with no image: or build: key after merging all compose files. Usually it&#x27;s an indentation mistake, a typo, or an override file used on its own. Here is how to find and fix it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-service-has-neither-an-image-nor-a-build-context-specified/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "service has neither an image nor a build context specified (Docker) \u2014 how to fix", "description": "Docker Compose found a service with no image: or build: key after merging all compose files. Usually it's an indentation mistake, a typo, or an override file used on its own. Here is how to find and fix it.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/docker/docker-service-has-neither-an-image-nor-a-build-context-specified/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "service has neither an image nor a build context specified", "item": "https://errorfix-hollis.github.io/docker/docker-service-has-neither-an-image-nor-a-build-context-specified/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>service has neither an image nor a build context specified (Docker) — how to fix</h1>
+<pre class="err"><code>service &quot;web&quot; has neither an image nor a build context specified: invalid compose project
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Give the service an <code>image:</code> or a <code>build:</code> key at the same indentation as its other keys. Run <code>docker compose config</code> to see the merged file Compose actually uses. If the service is only defined in <code>docker-compose.override.yml</code> or another <code>-f</code> file, define it in the base file too, or pass both files: <code>docker compose -f compose.yaml -f compose.prod.yaml up</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every Compose service needs to know where its container image comes from:</p>
+<ul>
+<li><code>image: postgres:16</code> to pull or use an existing image, or</li>
+<li><code>build: .</code> (or a <code>build:</code> block) to build one from a Dockerfile.</li>
+</ul>
+<p>Compose loads and merges all compose files first, then validates each service. If a service ends up with neither key, the whole project is rejected. The service name in quotes tells you which one.</p>
+<p>Always start by printing the merged configuration:</p>
+<pre><code class="language-bash">docker compose config
+</code></pre>
+<h2 id="cause-1-the-key-is-missing">Cause 1: the key is missing</h2>
+<pre><code class="language-yaml">services:
+  web:
+    ports:
+      - &quot;8080:80&quot;
+  db:
+    environment:
+      POSTGRES_PASSWORD: example
+</code></pre>
+<p>Neither <code>web</code> nor <code>db</code> says which image to run. (A misspelled key such as <code>images:</code> gives <code>additional property images is not allowed</code> instead.)</p>
+<h3 id="fix-1">Fix 1</h3>
+<pre><code class="language-yaml">services:
+  web:
+    build: .
+    ports:
+      - &quot;8080:80&quot;
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: example
+</code></pre>
+<p>Keep all keys of a service at the same indentation under the service name, and don't mix tabs and spaces. Paste the file into the <a href="/tools/yaml-validator/">YAML validator</a> to check the structure.</p>
+<h2 id="cause-2-an-override-file-used-alone">Cause 2: an override file used alone</h2>
+<p>Compose automatically merges <code>compose.yaml</code> (or <code>docker-compose.yml</code>) with <code>compose.override.yaml</code> / <code>docker-compose.override.yml</code>. Override files usually only add ports or environment variables:</p>
+<pre><code class="language-yaml"># docker-compose.override.yml
+services:
+  web:
+    ports:
+      - &quot;3000:3000&quot;
+</code></pre>
+<p>That's fine when merged with a base file that sets <code>build:</code> for <code>web</code>. It fails when:</p>
+<ul>
+<li>you run <code>docker compose -f docker-compose.override.yml up</code> on its own,</li>
+<li>the base file names the service differently (<code>app</code> vs <code>web</code>), or</li>
+<li>the base file is in another directory or has a different name.</li>
+</ul>
+<h3 id="fix-2">Fix 2</h3>
+<p>Pass every file explicitly, base first:</p>
+<pre><code class="language-bash">docker compose -f compose.yaml -f compose.prod.yaml up -d
+</code></pre>
+<p>Make sure the service names match exactly across files. <code>docker compose config --services</code> lists the merged service names.</p>
+<h2 id="cause-3-extends-points-to-the-wrong-service">Cause 3: <code>extends</code> points to the wrong service</h2>
+<p>A service that uses <code>extends:</code> gets its image or build from the referenced service. If that file path or service name is wrong, nothing is inherited.</p>
+<pre><code class="language-yaml">services:
+  worker:
+    extends:
+      file: common.yaml
+      service: base
+</code></pre>
+<h3 id="fix-3">Fix 3</h3>
+<p>Check that <code>common.yaml</code> exists relative to the compose file and that <code>base</code> in it has an <code>image:</code> or <code>build:</code>.</p>
+<h2 id="converting-a-docker-run-command">Converting a docker run command</h2>
+<p>If you are writing the compose file from a <code>docker run</code> command, the <a href="/tools/docker-run-to-compose/">docker run to compose converter</a> generates the service with the <code>image:</code> key filled in.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-compose-additional-property-is-not-allowed/">Additional property is not allowed</a></li><li><a href="/docker/docker-compose-no-configuration-file-provided/">no configuration file provided: not found</a></li><li><a href="/docker/docker-failed-to-read-dockerfile/">failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

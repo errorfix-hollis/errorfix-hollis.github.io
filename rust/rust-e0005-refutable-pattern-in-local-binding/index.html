@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0005]: refutable pattern in local binding (Rust) — how to fix</title>
+<meta name="description" content="A plain `let` needs a pattern that always matches. Patterns like `Some(x)`, `Ok(v)` or one enum variant can fail, so Rust rejects them. Handle the other cases with `let else`, `if let`, `match` or `?`.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0005-refutable-pattern-in-local-binding/">
+<meta property="og:title" content="error[E0005]: refutable pattern in local binding (Rust) — how to fix"><meta property="og:description" content="A plain `let` needs a pattern that always matches. Patterns like `Some(x)`, `Ok(v)` or one enum variant can fail, so Rust rejects them. Handle the other cases with `let else`, `if let`, `match` or `?`.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0005-refutable-pattern-in-local-binding/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0005]: refutable pattern in local binding (Rust) \u2014 how to fix", "description": "A plain `let` needs a pattern that always matches. Patterns like `Some(x)`, `Ok(v)` or one enum variant can fail, so Rust rejects them. Handle the other cases with `let else`, `if let`, `match` or `?`.", "dateModified": "2026-12-09", "url": "https://errorfix-hollis.github.io/rust/rust-e0005-refutable-pattern-in-local-binding/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0005]: refutable pattern in local binding", "item": "https://errorfix-hollis.github.io/rust/rust-e0005-refutable-pattern-in-local-binding/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0005]: refutable pattern in local binding (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0005]: refutable pattern in local binding
+ --&gt; src/main.rs:3:9
+  |
+3 |     let Some(x) = maybe_number;
+  |         ^^^^^^^ pattern `None` not covered
+  |
+  = note: `let` bindings require an &quot;irrefutable pattern&quot;, like a `struct` or an `enum` with only one variant
+help: you might want to use `let else` to handle the variant that isn&#x27;t matched
+  |
+3 |     let Some(x) = maybe_number else { todo!() };
+  |                                ++++++++++++++++
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Use <code>let Some(x) = opt else { return; };</code> (let-else, Rust 1.65+), <code>if let Some(x) = opt { ... }</code>, a <code>match</code> with all variants, or for Results/Options in a function returning them, <code>let x = opt?;</code>. If the value can't fail, use <code>.unwrap()</code>/<code>.expect("why")</code> only when you're sure.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>let PATTERN = value;</code> has no "else" branch, so the pattern must match every possible value (an <em>irrefutable</em> pattern), like a variable name, a tuple or a struct. <code>Some(x)</code> doesn't match <code>None</code>, <code>Ok(v)</code> doesn't match <code>Err(_)</code>, and <code>Shape::Circle(r)</code> doesn't match other variants. The compiler lists which values aren't covered.</p>
+<p>The same error appears in function parameters, <code>for</code> loop patterns and closure parameters, which also need irrefutable patterns.</p>
+<h2 id="fix-1-let-else-bind-or-leave-the-function">Fix 1: let-else (bind or leave the function)</h2>
+<p>Stable since Rust 1.65. The <code>else</code> block must diverge (<code>return</code>, <code>break</code>, <code>continue</code>, <code>panic!</code>):</p>
+<pre><code class="language-rust">fn port(cfg: &amp;Config) -&gt; u16 {
+    let Some(p) = cfg.port else {
+        return 8080;
+    };
+    p
+}
+</code></pre>
+<p>Works with any refutable pattern:</p>
+<pre><code class="language-rust">let Ok(n) = input.trim().parse::&lt;u32&gt;() else {
+    eprintln!(&quot;not a number: {input}&quot;);
+    return;
+};
+</code></pre>
+<h2 id="fix-2-if-let-while-let">Fix 2: if let / while let</h2>
+<p>When the code only runs in the matching case:</p>
+<pre><code class="language-rust">if let Some(user) = users.get(id) {
+    println!(&quot;{}&quot;, user.name);
+}
+
+while let Some(job) = queue.pop() {
+    run(job);
+}
+</code></pre>
+<h2 id="fix-3-match-every-case">Fix 3: match every case</h2>
+<pre><code class="language-rust">let x = match maybe_number {
+    Some(n) =&gt; n,
+    None =&gt; 0,
+};
+</code></pre>
+<p>For simple defaults, the combinators are shorter: <code>maybe_number.unwrap_or(0)</code>, <code>.unwrap_or_default()</code>, <code>.unwrap_or_else(|| compute())</code>.</p>
+<h2 id="fix-4-propagate-with">Fix 4: propagate with ?</h2>
+<p>In a function returning <code>Option</code> or <code>Result</code>, let the caller handle failure:</p>
+<pre><code class="language-rust">fn first_word_len(s: &amp;str) -&gt; Option&lt;usize&gt; {
+    let w = s.split_whitespace().next()?;
+    Some(w.len())
+}
+
+fn load() -&gt; Result&lt;Config, Box&lt;dyn std::error::Error&gt;&gt; {
+    let text = std::fs::read_to_string(&quot;config.toml&quot;)?;
+    Ok(parse(&amp;text)?)
+}
+</code></pre>
+<h2 id="fix-5-for-loops-and-closure-parameters">Fix 5: for loops and closure parameters</h2>
+<pre><code class="language-rust">let items = vec![Some(1), None, Some(3)];
+for Some(n) in &amp;items { }   // E0005: pattern `&amp;None` not covered
+</code></pre>
+<p>Filter instead:</p>
+<pre><code class="language-rust">for n in items.iter().flatten() {
+    println!(&quot;{n}&quot;);
+}
+// or
+for item in &amp;items {
+    let Some(n) = item else { continue };
+    println!(&quot;{n}&quot;);
+}
+</code></pre>
+<h2 id="fix-6-the-value-really-cant-fail">Fix 6: the value really can't fail</h2>
+<p>If you know the case is impossible, say so explicitly:</p>
+<pre><code class="language-rust">let n = maybe_number.expect(&quot;config validated at startup&quot;);
+</code></pre>
+<p>This panics at runtime if you're wrong, so prefer the fixes above for user input or I/O.</p>
+<h2 id="single-variant-enums">Single-variant enums</h2>
+<p>An enum with only one variant (or a struct) is irrefutable, so <code>let Wrapper(inner) = w;</code> compiles. If you add a second variant later, every such <code>let</code> becomes E0005, so the compiler shows you all places to update.</p>
+<p class="upd">Last updated 2026-12-09.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-e0004-non-exhaustive-patterns/">error[E0004]: non-exhaustive patterns</a></li><li><a href="/rust/rust-e0308-mismatched-types/">error[E0308]: mismatched types</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

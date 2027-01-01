@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>file is not a database — how to fix</title>
+<meta name="description" content="SQLite opened the file but its header is not a valid SQLite database: it is a text file, a Git LFS pointer, an encrypted (SQLCipher) database or a damaged file. Check the first 16 bytes and fix the real cause.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-sqlite-file-is-not-a-database/">
+<meta property="og:title" content="file is not a database — how to fix"><meta property="og:description" content="SQLite opened the file but its header is not a valid SQLite database: it is a text file, a Git LFS pointer, an encrypted (SQLCipher) database or a damaged file. Check the first 16 bytes and fix the real cause.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-sqlite-file-is-not-a-database/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "file is not a database \u2014 how to fix", "description": "SQLite opened the file but its header is not a valid SQLite database: it is a text file, a Git LFS pointer, an encrypted (SQLCipher) database or a damaged file. Check the first 16 bytes and fix the real cause.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/database/db-sqlite-file-is-not-a-database/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "file is not a database", "item": "https://errorfix-hollis.github.io/database/db-sqlite-file-is-not-a-database/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>file is not a database — how to fix</h1>
+<pre class="err"><code>sqlite3.DatabaseError: file is not a database
+Error: file is not a database
+SQLITE_NOTADB: file is not a database
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>head -c 16 app.db | od -c</code>: a real database starts with <code>SQLite format 3\0</code>. If it's a Git LFS pointer run <code>git lfs pull</code>; if it's a <code>.sql</code> dump import it with <code>sqlite3 new.db &lt; dump.sql</code>; if it's SQLCipher-encrypted open it with the key; otherwise restore from backup.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every SQLite database starts with the 16-byte header <code>SQLite format 3</code> followed by a NUL byte. When SQLite opens a non-empty file whose header doesn't match, the first query fails with <code>SQLITE_NOTADB</code> (result code 26): <code>file is not a database</code>.</p>
+<p>Note that opening a path that doesn't exist does <em>not</em> cause this: SQLite silently creates a new empty database (and you get <code>no such table</code> instead). An empty 0-byte file is also treated as a valid empty database.</p>
+<p>Inspect the file:</p>
+<pre><code class="language-bash">ls -l app.db
+file app.db
+head -c 16 app.db | od -c
+</code></pre>
+<h2 id="cause-1-its-not-a-database-at-all">Cause 1: it's not a database at all</h2>
+<p>Common cases:</p>
+<ul>
+<li>A <code>.sql</code> text dump named <code>.db</code>.</li>
+<li>An HTML error page saved by <code>curl</code>/<code>wget</code> instead of the real download.</li>
+<li>A JSON, CSV or zip file.</li>
+</ul>
+<p><code>head -c 200 app.db</code> makes it obvious. For a SQL dump, build a database from it:</p>
+<pre><code class="language-bash">sqlite3 new.db &lt; dump.sql
+</code></pre>
+<p>For a failed download, re-download and follow redirects: <code>curl -L -o app.db &lt;url&gt;</code>.</p>
+<h2 id="cause-2-git-lfs-pointer-file">Cause 2: Git LFS pointer file</h2>
+<p>If the repo uses Git LFS and LFS isn't installed, the checked-out "database" is a small text file:</p>
+<pre><code>version https://git-lfs.github.com/spec/v1
+oid sha256:...
+size 1048576
+</code></pre>
+<p>Fetch the real content:</p>
+<pre><code class="language-bash">git lfs install
+git lfs pull
+</code></pre>
+<p>In CI, enable LFS in the checkout step (for GitHub Actions: <code>actions/checkout</code> with <code>lfs: true</code>).</p>
+<h2 id="cause-3-the-database-is-encrypted">Cause 3: the database is encrypted</h2>
+<p>SQLCipher and similar extensions encrypt the whole file including the header, so plain <code>sqlite3</code> sees random bytes. This is common with app databases (password managers, messaging apps, Android apps). Open it with a SQLCipher build and supply the key before any other statement:</p>
+<pre><code class="language-sql">PRAGMA key = 'your-passphrase';
+SELECT count(*) FROM sqlite_master;
+</code></pre>
+<p>If the key is wrong, SQLCipher reports the same <code>file is not a database</code> error.</p>
+<h2 id="cause-4-wrong-file-or-wrong-path">Cause 4: wrong file or wrong path</h2>
+<p>The app may be pointing at a different file than you think (relative path resolved from another working directory, a WAL file <code>app.db-wal</code> or <code>app.db-shm</code> opened by mistake). Print the absolute path your code opens:</p>
+<pre><code class="language-python">import os
+print(os.path.abspath(&quot;app.db&quot;))
+</code></pre>
+<p>Open the main <code>.db</code> file, never the <code>-wal</code>/<code>-shm</code>/<code>-journal</code> files directly.</p>
+<h2 id="cause-5-the-header-was-overwritten">Cause 5: the header was overwritten</h2>
+<p>If something wrote over the start of the file (a bad copy, a disk problem, another program writing to it), the database is damaged beyond what <code>PRAGMA integrity_check</code> can inspect, because SQLite can't even read it. Restore from backup. To avoid this in future, copy live databases with the backup API rather than <code>cp</code>:</p>
+<pre><code class="language-bash">sqlite3 app.db &quot;.backup backup.db&quot;
+</code></pre>
+<h2 id="cause-6-sqlite-2-file">Cause 6: SQLite 2 file</h2>
+<p>Very old files from SQLite 2.x start with <code>** This file contains an SQLite 2.1 database **</code> and cannot be opened by SQLite 3. Convert with the old <code>sqlite</code> 2 binary: <code>sqlite old.db .dump | sqlite3 new.db</code>.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-sqlite-database-disk-image-is-malformed/">database disk image is malformed</a></li><li><a href="/database/db-sqlite-database-is-locked/">sqlite3.OperationalError: database is locked</a></li><li><a href="/database/db-sqlite-no-such-table/">sqlite3.OperationalError: no such table</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

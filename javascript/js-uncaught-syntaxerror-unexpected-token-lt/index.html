@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Uncaught SyntaxError: Unexpected token &#x27;&lt;&#x27; (JavaScript) — how to fix</title>
+<meta name="description" content="The browser asked for a JavaScript file but received HTML (usually your index.html or a 404 page), and the first `&lt;` of `&lt;!DOCTYPE html&gt;` is not valid JavaScript. Less often, JSX was sent to the browser without being compiled.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-uncaught-syntaxerror-unexpected-token-lt/">
+<meta property="og:title" content="Uncaught SyntaxError: Unexpected token &#x27;&lt;&#x27; (JavaScript) — how to fix"><meta property="og:description" content="The browser asked for a JavaScript file but received HTML (usually your index.html or a 404 page), and the first `&lt;` of `&lt;!DOCTYPE html&gt;` is not valid JavaScript. Less often, JSX was sent to the browser without being compiled.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-uncaught-syntaxerror-unexpected-token-lt/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Uncaught SyntaxError: Unexpected token '<' (JavaScript) \u2014 how to fix", "description": "The browser asked for a JavaScript file but received HTML (usually your index.html or a 404 page), and the first `<` of `<!DOCTYPE html>` is not valid JavaScript. Less often, JSX was sent to the browser without being compiled.", "dateModified": "2026-12-08", "url": "https://errorfix-hollis.github.io/javascript/js-uncaught-syntaxerror-unexpected-token-lt/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "Uncaught SyntaxError: Unexpected token '<'", "item": "https://errorfix-hollis.github.io/javascript/js-uncaught-syntaxerror-unexpected-token-lt/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>Uncaught SyntaxError: Unexpected token &#x27;&lt;&#x27; (JavaScript) — how to fix</h1>
+<pre class="err"><code>Uncaught SyntaxError: Unexpected token &#x27;&lt;&#x27; (at main.js:1:1)
+Uncaught SyntaxError: Unexpected token &#x27;&lt;&#x27; (at bundle.js:1:1)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Open DevTools &gt; Network, click the failing .js file and look at the response: if it is HTML, the script URL is wrong. Fix the path (use absolute <code>/static/js/...</code> paths, set <code>base</code> in Vite or <code>homepage</code>/<code>PUBLIC_URL</code> in Create React App) and make sure the server does not answer missing assets with index.html.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The error points at line 1, column 1 of a script. The browser downloaded that URL and tried to run it, but the first character was <code>&lt;</code>. JavaScript files don't start with <code>&lt;</code>; HTML does. So the server returned an HTML page for a <code>.js</code> URL.</p>
+<p>Confirm it in DevTools: <strong>Network</strong> tab, reload, click the script, open <strong>Response</strong>. If you see <code>&lt;!DOCTYPE html&gt;</code> there, the rest of this page applies. (If you get this error from <code>fetch().then(r =&gt; r.json())</code>, see <a href="/javascript/js-unexpected-token-in-json/">Unexpected token '&lt;' ... is not valid JSON</a> instead.)</p>
+<h2 id="cause-1-spa-fallback-serves-indexhtml-for-a-missing-script">Cause 1: SPA fallback serves index.html for a missing script</h2>
+<p>Single-page apps are usually deployed with "serve index.html for any unknown path". If the script path is wrong, the server returns index.html with status 200 instead of a 404, and the browser tries to execute it.</p>
+<p>Common reasons the path is wrong:</p>
+<p><strong>Relative script paths on nested routes.</strong> <code>&lt;script src="main.js"&gt;</code> on <code>/users/42</code> requests <code>/users/main.js</code>. Use absolute paths:</p>
+<pre><code class="language-html">&lt;script src=&quot;/main.js&quot;&gt;&lt;/script&gt;
+</code></pre>
+<p><strong>App deployed under a sub-path</strong> (e.g. GitHub Pages <code>https://user.github.io/repo/</code>). Tell the bundler:</p>
+<pre><code class="language-js">// vite.config.js
+export default { base: '/repo/' }
+</code></pre>
+<pre><code class="language-json">// package.json (Create React App)
+&quot;homepage&quot;: &quot;https://user.github.io/repo&quot;
+</code></pre>
+<p>For webpack, set <code>output.publicPath</code>.</p>
+<p><strong>Stale index.html after a deploy.</strong> The cached HTML references <code>main.abc123.js</code>, but the new deploy only has <code>main.def456.js</code>. Serve <code>index.html</code> with <code>Cache-Control: no-cache</code> and keep hashed assets long-cached.</p>
+<h2 id="cause-2-server-rewrites-too-much">Cause 2: server rewrites too much</h2>
+<p>In nginx, only fall back to index.html when the file does not exist, and let asset requests 404:</p>
+<pre><code class="language-nginx">location / {
+    try_files $uri $uri/ /index.html;
+}
+
+location /assets/ {
+    try_files $uri =404;
+}
+</code></pre>
+<p>In Express, register <code>express.static</code> <strong>before</strong> the catch-all route:</p>
+<pre><code class="language-js">app.use(express.static(path.join(__dirname, 'dist')));
+app.get('*', (req, res) =&gt; res.sendFile(path.join(__dirname, 'dist', 'index.html')));
+</code></pre>
+<h2 id="cause-3-the-script-url-redirects-to-a-login-page">Cause 3: the script URL redirects to a login page</h2>
+<p>If the asset path is behind authentication, the server may redirect to an HTML login page. Check the Network tab for a 302 on the script. Exclude static assets from auth middleware.</p>
+<h2 id="cause-4-jsx-sent-to-the-browser-uncompiled">Cause 4: JSX sent to the browser uncompiled</h2>
+<p>If the Response really is your JavaScript and the <code>&lt;</code> is a JSX tag like <code>&lt;App /&gt;</code>, the file was not compiled. Browsers don't understand JSX. Build with Vite/webpack/Babel, or for quick demos use Babel standalone with <code>&lt;script type="text/babel"&gt;</code>.</p>
+<p>The same thing in Node (<code>node App.jsx</code>) gives <code>SyntaxError: Unexpected token '&lt;'</code>: run JSX through a bundler or a runner that supports it instead of plain <code>node</code>.</p>
+<h2 id="quick-checklist">Quick checklist</h2>
+<ol>
+<li>Network tab: which URL, what status, what content type?</li>
+<li>Open that URL directly in a new tab.</li>
+<li>Fix the path / base setting, rebuild, redeploy, hard-refresh (<code>Ctrl+Shift+R</code>).</li>
+</ol>
+<p class="upd">Last updated 2026-12-08.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-failed-to-resolve-module-specifier/">TypeError: Failed to resolve module specifier</a></li><li><a href="/javascript/js-unexpected-token-in-json/">SyntaxError: Unexpected token &#x27;&lt;&#x27;, &quot;&lt;!DOCTYPE &quot;... is not valid JSON</a></li><li><a href="/web/web-nginx-404-not-found-on-refresh-spa-routes/">404 Not Found on page refresh (React/Vue/Angular routes)</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

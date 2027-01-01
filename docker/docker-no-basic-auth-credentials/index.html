@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>no basic auth credentials (Docker) — how to fix</title>
+<meta name="description" content="Docker sent a push or pull to a private registry without any stored credentials for that exact registry host. Most often seen with AWS ECR when you haven&#x27;t logged in, the 12-hour ECR token expired, you logged in to a different region/account, or Docker runs as another user (sudo, CI runner) that has its own config.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-no-basic-auth-credentials/">
+<meta property="og:title" content="no basic auth credentials (Docker) — how to fix"><meta property="og:description" content="Docker sent a push or pull to a private registry without any stored credentials for that exact registry host. Most often seen with AWS ECR when you haven&#x27;t logged in, the 12-hour ECR token expired, you logged in to a different region/account, or Docker runs as another user (sudo, CI runner) that has its own config.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-no-basic-auth-credentials/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "no basic auth credentials (Docker) \u2014 how to fix", "description": "Docker sent a push or pull to a private registry without any stored credentials for that exact registry host. Most often seen with AWS ECR when you haven't logged in, the 12-hour ECR token expired, you logged in to a different region/account, or Docker runs as another user (sudo, CI runner) that has its own config.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/docker/docker-no-basic-auth-credentials/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "no basic auth credentials", "item": "https://errorfix-hollis.github.io/docker/docker-no-basic-auth-credentials/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>no basic auth credentials (Docker) — how to fix</h1>
+<pre class="err"><code>The push refers to repository [123456789012.dkr.ecr.us-east-1.amazonaws.com/myapp]
+5f70bf18a086: Preparing
+no basic auth credentials
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Log in to the exact registry host in the image name. For ECR: <code>aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 123456789012.dkr.ecr.us-east-1.amazonaws.com</code>. Run it as the same user that runs docker (with or without sudo), and repeat it when the token expires (12 hours), or install amazon-ecr-credential-helper.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Docker looks up credentials in <code>~/.docker/config.json</code> (or a credential helper) <strong>by registry hostname</strong>. If it finds none for the registry in the image name, it sends the request unauthenticated and the registry replies that basic auth credentials are missing.</p>
+<p>So the question is always: <em>which host does the image name point to, and is this user logged in to exactly that host?</em></p>
+<pre><code class="language-bash">cat ~/.docker/config.json
+</code></pre>
+<p>Look at the keys under <code>"auths"</code> and <code>"credHelpers"</code>.</p>
+<h2 id="cause-1-not-logged-in-to-ecr-or-the-token-expired">Cause 1: not logged in to ECR, or the token expired</h2>
+<p>ECR passwords from <code>get-login-password</code> are valid for 12 hours. A login done yesterday no longer works.</p>
+<h3 id="fix-1">Fix 1</h3>
+<pre><code class="language-bash">aws ecr get-login-password --region us-east-1 \
+  | docker login --username AWS --password-stdin 123456789012.dkr.ecr.us-east-1.amazonaws.com
+docker push 123456789012.dkr.ecr.us-east-1.amazonaws.com/myapp:latest
+</code></pre>
+<p>You should see <code>Login Succeeded</code>. The old <code>aws ecr get-login</code> command was removed in AWS CLI v2; use <code>get-login-password</code>.</p>
+<h2 id="cause-2-region-or-account-mismatch">Cause 2: region or account mismatch</h2>
+<p>The registry host contains the account ID and region. Logging in to <code>...dkr.ecr.eu-west-1...</code> doesn't help when pushing to <code>...dkr.ecr.us-east-1...</code>. Check:</p>
+<pre><code class="language-bash">aws sts get-caller-identity          # which account your CLI credentials belong to
+aws configure get region
+</code></pre>
+<p>Make <code>--region</code> and the hostname in <code>docker login</code> match the image tag exactly. The repository must also exist: create it with <code>aws ecr create-repository --repository-name myapp --region us-east-1</code>.</p>
+<h2 id="cause-3-different-user-different-config">Cause 3: different user, different config</h2>
+<p>Credentials are stored per user. If you ran <code>docker login</code> as yourself but push with <code>sudo docker push</code>, root's <code>/root/.docker/config.json</code> has no credentials (and vice versa).</p>
+<h3 id="fix-3">Fix 3</h3>
+<p>Use the same user for both:</p>
+<pre><code class="language-bash">aws ecr get-login-password --region us-east-1 | sudo docker login --username AWS --password-stdin &lt;registry&gt;
+sudo docker push &lt;registry&gt;/myapp:latest
+</code></pre>
+<p>Or add your user to the <code>docker</code> group so you don't need sudo. In CI (Jenkins, GitLab runners, GitHub Actions), make sure the login step runs in the same job and as the same user as the push, and that <code>DOCKER_CONFIG</code> isn't pointing somewhere else.</p>
+<h2 id="fix-use-the-ecr-credential-helper-no-manual-logins">Fix: use the ECR credential helper (no manual logins)</h2>
+<p>Install <code>amazon-ecr-credential-helper</code> (package <code>amazon-ecr-credential-helper</code> on Debian/Ubuntu, or <code>docker-credential-ecr-login</code> via Homebrew), then in <code>~/.docker/config.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;credHelpers&quot;: {
+    &quot;123456789012.dkr.ecr.us-east-1.amazonaws.com&quot;: &quot;ecr-login&quot;
+  }
+}
+</code></pre>
+<p>Docker then fetches fresh tokens automatically using your normal AWS credentials (env vars, profile or instance role).</p>
+<h2 id="cause-4-other-private-registries">Cause 4: other private registries</h2>
+<p>The same message appears with GitLab's registry, Harbor, Nexus and self-hosted registries when you haven't logged in to that host:</p>
+<pre><code class="language-bash">docker login registry.gitlab.com
+docker login registry.example.com:5000
+</code></pre>
+<p>Include the port if the image name includes one; <code>registry.example.com</code> and <code>registry.example.com:5000</code> are different keys in config.json.</p>
+<h2 id="kubernetes">Kubernetes</h2>
+<p>If pods show <code>no basic auth credentials</code> in <code>ErrImagePull</code> events, the node can't authenticate. Create a pull secret and reference it with <code>imagePullSecrets</code>, or on EKS give the node role permission to pull from ECR.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-error-getting-credentials/">error getting credentials - err: exec: &quot;docker-credential-desktop&quot;: executable file not found in $PATH</a></li><li><a href="/docker/docker-pull-access-denied-repository-does-not-exist/">pull access denied for X, repository does not exist or may require &#x27;docker login&#x27;</a></li><li><a href="/docker/docker-unauthorized-authentication-required/">unauthorized: authentication required</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

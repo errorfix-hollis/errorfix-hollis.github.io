@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: invalid transaction termination (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL rejected a COMMIT or ROLLBACK inside a procedure or DO block because it isn&#x27;t allowed in that context, most often because your client wrapped the CALL in a transaction. Here&#x27;s when transaction control works and how to fix each case.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-invalid-transaction-termination/">
+<meta property="og:title" content="ERROR: invalid transaction termination (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL rejected a COMMIT or ROLLBACK inside a procedure or DO block because it isn&#x27;t allowed in that context, most often because your client wrapped the CALL in a transaction. Here&#x27;s when transaction control works and how to fix each case.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-invalid-transaction-termination/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: invalid transaction termination (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL rejected a COMMIT or ROLLBACK inside a procedure or DO block because it isn't allowed in that context, most often because your client wrapped the CALL in a transaction. Here's when transaction control works and how to fix each case.", "dateModified": "2026-12-26", "url": "https://errorfix-hollis.github.io/database/db-postgres-invalid-transaction-termination/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: invalid transaction termination", "item": "https://errorfix-hollis.github.io/database/db-postgres-invalid-transaction-termination/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: invalid transaction termination (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  invalid transaction termination
+CONTEXT:  PL/pgSQL function process_batches() line 8 at COMMIT
+SQL state: 2D000
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Transaction control (<code>COMMIT</code>/<code>ROLLBACK</code>) only works in a procedure (not a function) called with <code>CALL</code> outside an explicit transaction block. Run the <code>CALL</code> in autocommit mode: in psycopg <code>conn.autocommit = True</code>, in JDBC <code>setAutoCommit(true)</code>, in psql don't wrap it in <code>BEGIN</code>. Remove <code>SET</code> clauses from the procedure definition, and convert functions that need to commit into procedures.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Since PostgreSQL 11, procedures (<code>CREATE PROCEDURE</code>) and <code>DO</code> blocks can run <code>COMMIT</code> and <code>ROLLBACK</code>. This only works when the server is free to end the current transaction. If something outside the procedure owns the transaction, the server raises <code>invalid transaction termination</code> (SQLSTATE <code>2D000</code>) at the <code>COMMIT</code>/<code>ROLLBACK</code> line shown in <code>CONTEXT</code>.</p>
+<p>Transaction control is allowed only when:</p>
+<ul>
+<li>it's a <strong>procedure</strong> or <code>DO</code> block, not a function</li>
+<li>it was invoked with <code>CALL</code> (or <code>DO</code>) <strong>directly</strong>, not from inside a function or a query</li>
+<li>the <code>CALL</code> is <strong>not inside an explicit transaction block</strong> (<code>BEGIN ...</code>)</li>
+<li>the procedure has no <code>SET</code> clause in its definition</li>
+</ul>
+<h2 id="cause-1-the-client-opened-a-transaction-most-common">Cause 1: the client opened a transaction (most common)</h2>
+<p>Many drivers start a transaction implicitly before your first statement. The <code>CALL</code> then runs inside it and can't commit.</p>
+<p>psycopg2 / psycopg 3:</p>
+<pre><code class="language-python">conn = psycopg2.connect(dsn)
+conn.autocommit = True
+with conn.cursor() as cur:
+    cur.execute(&quot;CALL process_batches()&quot;)
+</code></pre>
+<p>JDBC:</p>
+<pre><code class="language-java">conn.setAutoCommit(true);
+try (CallableStatement cs = conn.prepareCall(&quot;CALL process_batches()&quot;)) {
+    cs.execute();
+}
+</code></pre>
+<p>psql is in autocommit mode by default, so just don't wrap the call:</p>
+<pre><code class="language-sql">-- Fails
+BEGIN;
+CALL process_batches();
+COMMIT;
+
+-- Works
+CALL process_batches();
+</code></pre>
+<p>Check that <code>\set AUTOCOMMIT off</code> isn't in your <code>~/.psqlrc</code>. GUI tools (DBeaver, DataGrip, pgAdmin) have a manual-commit/auto-commit toggle; switch to auto-commit for the call. Migration tools often run each migration in a transaction too; run such procedures outside the migration or use the tool's option to disable the transaction for that migration.</p>
+<h2 id="cause-2-its-a-function-not-a-procedure">Cause 2: it's a function, not a procedure</h2>
+<p>Functions always run inside the caller's transaction and can never commit:</p>
+<pre><code class="language-sql">CREATE FUNCTION cleanup() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM logs WHERE created &lt; now() - interval '30 days';
+  COMMIT;   -- invalid transaction termination
+END $$;
+</code></pre>
+<p>Rewrite it as a procedure and use <code>CALL</code>:</p>
+<pre><code class="language-sql">CREATE PROCEDURE cleanup() LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM logs WHERE created &lt; now() - interval '30 days';
+  COMMIT;
+END $$;
+
+CALL cleanup();
+</code></pre>
+<p>If you call the procedure from inside a function (or via <code>SELECT</code>), the same restriction applies: the outer function owns the transaction.</p>
+<h2 id="cause-3-set-clause-on-the-procedure">Cause 3: SET clause on the procedure</h2>
+<pre><code class="language-sql">CREATE PROCEDURE p() LANGUAGE plpgsql
+SET search_path = app   -- prevents COMMIT inside p
+AS $$ ... $$;
+</code></pre>
+<p>Remove the <code>SET</code> clause and set the option inside the body instead, e.g. <code>PERFORM set_config('search_path', 'app', true);</code> after each <code>COMMIT</code> if needed, or schema-qualify the table names.</p>
+<h2 id="related-cannot-commit-while-a-subtransaction-is-active">Related: cannot commit while a subtransaction is active</h2>
+<p>A <code>BEGIN ... EXCEPTION ... END</code> block in PL/pgSQL runs as a subtransaction, so a <code>COMMIT</code> inside it fails with this sibling error. Move the <code>COMMIT</code> outside the block that has the <code>EXCEPTION</code> clause:</p>
+<pre><code class="language-sql">FOR r IN SELECT id FROM batches LOOP
+  BEGIN
+    PERFORM handle_batch(r.id);
+  EXCEPTION WHEN others THEN
+    RAISE WARNING 'batch % failed: %', r.id, SQLERRM;
+  END;
+  COMMIT;   -- outside the exception block: allowed
+END LOOP;
+</code></pre>
+<p class="upd">Last updated 2026-12-26.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-postgres-current-transaction-is-aborted/">ERROR: current transaction is aborted, commands ignored until end of transaction block</a></li><li><a href="/database/db-postgres-function-does-not-exist/">ERROR: function does not exist</a></li><li><a href="/database/db-postgres-is-a-procedure-to-call-a-procedure-use-call/">ERROR: is a procedure HINT: To call a procedure, use CALL.</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

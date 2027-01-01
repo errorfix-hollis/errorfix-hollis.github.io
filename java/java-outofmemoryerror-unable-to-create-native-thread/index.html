@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>java.lang.OutOfMemoryError: unable to create native thread — how to fix</title>
+<meta name="description" content="The JVM asked the operating system for a new thread and the OS refused. It&#x27;s rarely about heap size: usually a per-user/process thread limit (ulimit -u, systemd TasksMax, container pids limit) was hit, or the app leaks threads.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/java/java-outofmemoryerror-unable-to-create-native-thread/">
+<meta property="og:title" content="java.lang.OutOfMemoryError: unable to create native thread — how to fix"><meta property="og:description" content="The JVM asked the operating system for a new thread and the OS refused. It&#x27;s rarely about heap size: usually a per-user/process thread limit (ulimit -u, systemd TasksMax, container pids limit) was hit, or the app leaks threads.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/java/java-outofmemoryerror-unable-to-create-native-thread/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "java.lang.OutOfMemoryError: unable to create native thread \u2014 how to fix", "description": "The JVM asked the operating system for a new thread and the OS refused. It's rarely about heap size: usually a per-user/process thread limit (ulimit -u, systemd TasksMax, container pids limit) was hit, or the app leaks threads.", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/java/java-outofmemoryerror-unable-to-create-native-thread/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Java", "item": "https://errorfix-hollis.github.io/java/"}, {"@type": "ListItem", "position": 3, "name": "java.lang.OutOfMemoryError: unable to create native thread", "item": "https://errorfix-hollis.github.io/java/java-outofmemoryerror-unable-to-create-native-thread/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/java/">Java</a></p>
+<article><h1>java.lang.OutOfMemoryError: unable to create native thread — how to fix</h1>
+<pre class="err"><code>Exception in thread &quot;main&quot; java.lang.OutOfMemoryError: unable to create native thread: possibly out of memory or process/resource limits reached
+	at java.base/java.lang.Thread.start0(Native Method)
+	at java.base/java.lang.Thread.start(Thread.java:802)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Count the threads (<code>ps -o nlwp= -p &lt;PID&gt;</code>, <code>jstack &lt;PID&gt;</code>). If the count keeps growing, fix the leak (reuse a bounded <code>ExecutorService</code>, shut pools down). Otherwise raise the limit: <code>ulimit -u</code>, <code>TasksMax=</code> in the systemd unit, <code>--pids-limit</code> for Docker. Raising -Xmx does not help.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Each Java platform thread is a real OS thread with its own native stack, allocated <strong>outside</strong> the Java heap. When <code>Thread.start()</code> fails at the OS level, the JVM reports it as an <code>OutOfMemoryError</code>. Older JDKs print <code>unable to create new native thread</code>; newer ones say <code>unable to create native thread: possibly out of memory or process/resource limits reached</code>.</p>
+<p>Since the heap isn't involved, increasing <code>-Xmx</code> doesn't fix it and can make it worse by leaving less memory for thread stacks.</p>
+<h2 id="step-1-count-the-threads">Step 1: count the threads</h2>
+<pre><code class="language-bash">ps -o nlwp= -p &lt;PID&gt;              # number of threads in the process
+ls /proc/&lt;PID&gt;/task | wc -l        # same, Linux
+jstack &lt;PID&gt; | grep -c '^&quot;'        # Java-level thread dump count
+</code></pre>
+<p>Take a few readings a minute apart. A number that only goes up means a leak (Cause 1). A stable but high number close to a limit points to Cause 2 or 3.</p>
+<h2 id="cause-1-the-application-leaks-threads">Cause 1: the application leaks threads</h2>
+<p>Typical culprits:</p>
+<ul>
+<li><code>new Thread(...)</code> or <code>Executors.newCachedThreadPool()</code> per request</li>
+<li>creating a new <code>ExecutorService</code> (or HTTP client with its own pool) per call and never calling <code>shutdown()</code></li>
+<li><code>Timer</code>/scheduler instances created repeatedly</li>
+</ul>
+<p>Group the thread dump by name to find the source:</p>
+<pre><code class="language-bash">jstack &lt;PID&gt; | grep '^&quot;' | sed 's/[0-9]\+//g' | sort | uniq -c | sort -rn | head
+</code></pre>
+<p>Use a single bounded pool and reuse it:</p>
+<pre><code class="language-java">private static final ExecutorService POOL = Executors.newFixedThreadPool(32);
+
+// ...
+POOL.submit(task);
+</code></pre>
+<p>And shut down pools you create for a limited job:</p>
+<pre><code class="language-java">ExecutorService ex = Executors.newFixedThreadPool(8);
+try {
+    // submit work
+} finally {
+    ex.shutdown();
+}
+</code></pre>
+<p>On Java 21+, virtual threads (<code>Executors.newVirtualThreadPerTaskExecutor()</code>) avoid one OS thread per task for I/O-bound work.</p>
+<h2 id="cause-2-per-user-processthread-limit">Cause 2: per-user process/thread limit</h2>
+<p>On Linux, threads count towards the user's process limit:</p>
+<pre><code class="language-bash">ulimit -u                          # max user processes (includes threads)
+cat /proc/&lt;PID&gt;/limits | grep -i processes
+</code></pre>
+<p>Raise it in <code>/etc/security/limits.conf</code> for login sessions:</p>
+<pre><code>appuser  soft  nproc  16384
+appuser  hard  nproc  16384
+</code></pre>
+<h2 id="cause-3-systemd-or-container-limits">Cause 3: systemd or container limits</h2>
+<p>For a systemd service, <code>limits.conf</code> doesn't apply; check <code>TasksMax</code>:</p>
+<pre><code class="language-bash">systemctl show myapp -p TasksMax
+sudo systemctl edit myapp
+</code></pre>
+<pre><code class="language-ini">[Service]
+TasksMax=8192
+</code></pre>
+<p>In Docker, check for <code>--pids-limit</code> on the container (<code>docker inspect &lt;container&gt; | grep -i pidslimit</code>). In Kubernetes, the node's kubelet may set a pod PID limit. System-wide ceilings are <code>kernel.threads-max</code> and <code>kernel.pid_max</code> (<code>sysctl kernel.threads-max kernel.pid_max</code>).</p>
+<h2 id="cause-4-not-enough-native-memory">Cause 4: not enough native memory</h2>
+<p>In a small container or 32-bit JVM, memory for thread stacks can run out. Lower the heap if it takes almost all the container memory, or reduce the stack size per thread with <code>-Xss</code> (for example <code>-Xss512k</code>) if your code doesn't need deep recursion. Too small a value causes <code>StackOverflowError</code>, so test it.</p>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-outofmemoryerror-java-heap-space/">java.lang.OutOfMemoryError: Java heap space</a></li><li><a href="/java/java-stackoverflowerror/">Exception in thread &quot;main&quot; java.lang.StackOverflowError</a></li><li><a href="/linux/linux-fork-retry-resource-temporarily-unavailable/">fork: retry: Resource temporarily unavailable</a></li><li><a href="/java/java-arithmeticexception-by-zero/">java.lang.ArithmeticException: / by zero</a></li><li><a href="/java/java-arrayindexoutofboundsexception/">java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 5</a></li><li><a href="/java/java-class-is-public-should-be-declared-in-a-file-named/">error: class X is public, should be declared in a file named X.java</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

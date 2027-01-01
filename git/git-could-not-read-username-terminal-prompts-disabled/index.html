@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fatal: could not read Username for &#x27;https://github.com&#x27;: terminal prompts disabled — how to fix</title>
+<meta name="description" content="Git needs credentials for an HTTPS remote, has none stored, and is not allowed to ask for them interactively. Common with `go get` on private repos, CI jobs, cron scripts and IDEs.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/git/git-could-not-read-username-terminal-prompts-disabled/">
+<meta property="og:title" content="fatal: could not read Username for &#x27;https://github.com&#x27;: terminal prompts disabled — how to fix"><meta property="og:description" content="Git needs credentials for an HTTPS remote, has none stored, and is not allowed to ask for them interactively. Common with `go get` on private repos, CI jobs, cron scripts and IDEs.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/git/git-could-not-read-username-terminal-prompts-disabled/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "fatal: could not read Username for 'https://github.com': terminal prompts disabled \u2014 how to fix", "description": "Git needs credentials for an HTTPS remote, has none stored, and is not allowed to ask for them interactively. Common with `go get` on private repos, CI jobs, cron scripts and IDEs.", "dateModified": "2026-11-30", "url": "https://errorfix-hollis.github.io/git/git-could-not-read-username-terminal-prompts-disabled/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Git", "item": "https://errorfix-hollis.github.io/git/"}, {"@type": "ListItem", "position": 3, "name": "fatal: could not read Username for 'https://github.com': terminal prompts disabled", "item": "https://errorfix-hollis.github.io/git/git-could-not-read-username-terminal-prompts-disabled/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/git/">Git</a></p>
+<article><h1>fatal: could not read Username for &#x27;https://github.com&#x27;: terminal prompts disabled — how to fix</h1>
+<pre class="err"><code>fatal: could not read Username for &#x27;https://github.com&#x27;: terminal prompts disabled
+fatal: could not read Username for &#x27;https://github.com&#x27;: No such device or address
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Give Git credentials it can use without a prompt: switch to SSH with <code>git config --global url."git@github.com:".insteadOf "https://github.com/"</code>, or configure a credential helper / token. For Go private modules also set <code>go env -w GOPRIVATE=github.com/yourorg/*</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The remote URL is <code>https://...</code>, the server asked for authentication, and Git found no stored credential. Normally it would prompt for a username, but here:</p>
+<ul>
+<li><code>terminal prompts disabled</code> means the environment variable <code>GIT_TERMINAL_PROMPT=0</code> is set. The Go toolchain sets it when it runs git, and many CI tools do too.</li>
+<li><code>No such device or address</code> means there is no terminal at all (cron, systemd, Docker build, a background job).</li>
+</ul>
+<p>The fix is to provide credentials that don't need a prompt. Note that GitHub doesn't accept account passwords over HTTPS anyway, so you need a token or SSH.</p>
+<h2 id="cause-1-go-get-go-mod-download-on-a-private-repository">Cause 1: <code>go get</code> / <code>go mod download</code> on a private repository</h2>
+<p>Go fetches modules through the public proxy and runs git with prompts disabled. For private repos, both fail.</p>
+<h2 id="fix-1">Fix 1</h2>
+<p>Tell Go the module is private (skips the proxy and checksum database):</p>
+<pre><code class="language-bash">go env -w GOPRIVATE=github.com/yourorg/*
+</code></pre>
+<p>Then give git a non-interactive way in. Either use SSH for all GitHub URLs (your SSH key must be loaded):</p>
+<pre><code class="language-bash">git config --global url.&quot;git@github.com:&quot;.insteadOf &quot;https://github.com/&quot;
+</code></pre>
+<p>or use a personal access token via <code>~/.netrc</code>:</p>
+<pre><code>machine github.com
+login your-username
+password ghp_yourtoken
+</code></pre>
+<pre><code class="language-bash">chmod 600 ~/.netrc
+</code></pre>
+<h2 id="cause-2-ci-pipeline-or-docker-build">Cause 2: CI pipeline or Docker build</h2>
+<p>The runner has no stored credentials, so cloning another private repo or a private submodule fails.</p>
+<h2 id="fix-2">Fix 2</h2>
+<p>In GitHub Actions, the <code>actions/checkout</code> token only covers the current repo by default. For other private repos, pass a token with access through a secret:</p>
+<pre><code class="language-yaml">- uses: actions/checkout@v4
+  with:
+    token: ${{ secrets.PAT }}
+    submodules: recursive
+</code></pre>
+<p>In other CI systems or Dockerfiles, rewrite the URL with a token from a secret variable (don't hard-code it, and don't bake it into an image layer):</p>
+<pre><code class="language-bash">git config --global url.&quot;https://x-access-token:${GH_TOKEN}@github.com/&quot;.insteadOf &quot;https://github.com/&quot;
+</code></pre>
+<p>For Docker builds, prefer BuildKit secrets or <code>RUN --mount=type=ssh</code> over build args, which end up in the image history.</p>
+<h2 id="cause-3-no-credential-helper-on-your-machine">Cause 3: no credential helper on your machine</h2>
+<p>On a server or WSL you typed the token once, but nothing saved it, and now a script runs git non-interactively.</p>
+<h2 id="fix-3">Fix 3</h2>
+<p>Store credentials once, interactively:</p>
+<pre><code class="language-bash">git config --global credential.helper store     # plain text in ~/.git-credentials
+git pull                                         # enter username + token once
+</code></pre>
+<p>Or use the GitHub CLI, which sets itself up as a helper:</p>
+<pre><code class="language-bash">gh auth login
+gh auth setup-git
+</code></pre>
+<p>On desktops, Git Credential Manager (bundled with Git for Windows) stores tokens in the OS keychain.</p>
+<h2 id="cause-4-wrong-remote-url">Cause 4: wrong remote URL</h2>
+<p>A typo in the repo path, or a repo you have no access to, also triggers an auth prompt because GitHub answers private/missing repos the same way.</p>
+<h2 id="fix-4">Fix 4</h2>
+<pre><code class="language-bash">git remote -v
+git remote set-url origin git@github.com:yourorg/repo.git
+</code></pre>
+<p>Check the repo exists and your account (or token scope) can read it.</p>
+<p class="upd">Last updated 2026-11-30.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/git/git-fatal-authentication-failed/">fatal: Authentication failed for &#x27;https://...&#x27;</a></li><li><a href="/git/git-password-authentication-removed/">remote: Support for password authentication was removed</a></li><li><a href="/go/go-module-found-but-does-not-contain-package/">module found, but does not contain package</a></li><li><a href="/git/git-adding-embedded-git-repository/">warning: adding embedded git repository</a></li><li><a href="/git/git-cannot-delete-branch-checked-out/">error: Cannot delete branch checked out at</a></li><li><a href="/git/git-cannot-lock-ref/">error: cannot lock ref</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

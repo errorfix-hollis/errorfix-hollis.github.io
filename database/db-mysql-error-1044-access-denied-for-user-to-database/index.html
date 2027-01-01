@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1044 (42000): Access denied for user &#x27;user&#x27;@&#x27;localhost&#x27; to database &#x27;db&#x27; (MySQL) — how to fix</title>
+<meta name="description" content="The login worked, but the MySQL account has no privileges on that database (or lacks a specific privilege like LOCK TABLES or CREATE). Grant the privileges as an admin user.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1044-access-denied-for-user-to-database/">
+<meta property="og:title" content="ERROR 1044 (42000): Access denied for user &#x27;user&#x27;@&#x27;localhost&#x27; to database &#x27;db&#x27; (MySQL) — how to fix"><meta property="og:description" content="The login worked, but the MySQL account has no privileges on that database (or lacks a specific privilege like LOCK TABLES or CREATE). Grant the privileges as an admin user.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1044-access-denied-for-user-to-database/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1044 (42000): Access denied for user 'user'@'localhost' to database 'db' (MySQL) \u2014 how to fix", "description": "The login worked, but the MySQL account has no privileges on that database (or lacks a specific privilege like LOCK TABLES or CREATE). Grant the privileges as an admin user.", "dateModified": "2026-12-17", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1044-access-denied-for-user-to-database/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1044 (42000): Access denied for user 'user'@'localhost' to database 'db'", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1044-access-denied-for-user-to-database/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1044 (42000): Access denied for user &#x27;user&#x27;@&#x27;localhost&#x27; to database &#x27;db&#x27; (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1044 (42000): Access denied for user &#x27;app&#x27;@&#x27;localhost&#x27; to database &#x27;shop&#x27;
+mysqldump: Got error: 1044: Access denied for user &#x27;app&#x27;@&#x27;localhost&#x27; to database &#x27;shop&#x27; when using LOCK TABLES
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> As root, run <code>GRANT ALL PRIVILEGES ON shop.* TO 'app'@'localhost';</code> (or just the privileges needed). Check with <code>SHOW GRANTS FOR 'app'@'localhost';</code> and <code>SELECT USER(), CURRENT_USER();</code>. For mysqldump's LOCK TABLES variant, use <code>mysqldump --single-transaction</code> (InnoDB) or grant <code>LOCK TABLES</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Error 1044 is different from 1045. <strong>1045</strong> means the login itself failed (wrong password/user). <strong>1044</strong> means you are logged in, but the account MySQL matched you to has no rights on the named database for what you tried (USE, CREATE DATABASE, LOCK TABLES...).</p>
+<p>Start by checking which account you really are:</p>
+<pre><code class="language-sql">SELECT USER(), CURRENT_USER();
+SHOW GRANTS;
+</code></pre>
+<p><code>USER()</code> is what you asked for; <code>CURRENT_USER()</code> is the account row MySQL actually used. Privileges come from <code>CURRENT_USER()</code>.</p>
+<h2 id="cause-1-no-privileges-were-granted-on-the-database">Cause 1: no privileges were granted on the database</h2>
+<p>Creating a user doesn't give it access to anything. Log in as an admin and grant:</p>
+<pre><code class="language-sql">-- all privileges on one database
+GRANT ALL PRIVILEGES ON shop.* TO 'app'@'localhost';
+
+-- or only what an application needs
+GRANT SELECT, INSERT, UPDATE, DELETE ON shop.* TO 'app'@'localhost';
+</code></pre>
+<p>On MySQL 8 the user must exist first (<code>CREATE USER 'app'@'localhost' IDENTIFIED BY '...';</code>); <code>GRANT ... IDENTIFIED BY</code> no longer works there. <code>FLUSH PRIVILEGES</code> is not needed after <code>GRANT</code>.</p>
+<p>Make sure the host part matches how you connect: <code>'app'@'localhost'</code> and <code>'app'@'%'</code> are separate accounts with separate grants. If you connect over TCP from another machine or a Docker container, the <code>'%'</code> (or specific IP) account is used.</p>
+<h2 id="cause-2-the-anonymous-user-is-matched-instead">Cause 2: the anonymous user is matched instead</h2>
+<p>Older installs and MariaDB can have an anonymous account <code>''@'localhost'</code>. Because it's more specific on host than <code>'app'@'%'</code>, a local login as <code>app</code> can be matched to it, and it has almost no privileges. <code>CURRENT_USER()</code> shows <code>@localhost</code> with an empty name.</p>
+<pre><code class="language-sql">SELECT user, host FROM mysql.user WHERE user = '';
+DROP USER ''@'localhost';
+</code></pre>
+<p>Or create a matching <code>'app'@'localhost'</code> account with its own grants. <code>mysql_secure_installation</code> also removes anonymous users.</p>
+<h2 id="cause-3-create-database-without-global-privileges">Cause 3: CREATE DATABASE without global privileges</h2>
+<p><code>CREATE DATABASE shop2;</code> needs <code>CREATE</code> on <code>*.*</code> or on that name pattern. A user granted only <code>shop.*</code> gets 1044 for any other database name. Either create it as root and grant access, or:</p>
+<pre><code class="language-sql">GRANT ALL PRIVILEGES ON `shop\_%`.* TO 'app'@'localhost';
+</code></pre>
+<p>(Backticks are required for the wildcard name; <code>\_</code> matches a literal underscore.)</p>
+<p>On shared hosting (cPanel and similar) you usually can't create databases with SQL at all. Create them in the control panel; the name typically gets your account prefix, e.g. <code>myuser_shop</code>.</p>
+<h2 id="cause-4-mysqldump-when-using-lock-tables">Cause 4: mysqldump "when using LOCK TABLES"</h2>
+<p>By default mysqldump locks each table, which needs the <code>LOCK TABLES</code> privilege. For InnoDB tables, take a consistent dump without locks:</p>
+<pre><code class="language-bash">mysqldump --single-transaction -u app -p shop &gt; shop.sql
+</code></pre>
+<p>Or grant the privilege:</p>
+<pre><code class="language-sql">GRANT LOCK TABLES ON shop.* TO 'app'@'localhost';
+</code></pre>
+<p>On MySQL 8.0.21+ mysqldump may then fail with an error saying you need the <code>PROCESS</code> privilege "when trying to dump tablespaces"; add <code>--no-tablespaces</code> (or grant <code>PROCESS ON *.*</code>).</p>
+<h2 id="cause-5-wrong-database-name">Cause 5: wrong database name</h2>
+<p>If the name in your connection string has a typo or wrong case (on Linux database names are case-sensitive), a user with only <code>shop.*</code> rights gets 1044 for the unknown name rather than 1049. Run <code>SHOW DATABASES;</code> to see the names you can access.</p>
+<p class="upd">Last updated 2026-12-17.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-error-1049-unknown-database/">ERROR 1049 (42000): Unknown database</a></li><li><a href="/database/db-mysql-error-1130-host-is-not-allowed-to-connect/">ERROR 1130 (HY000): Host is not allowed to connect to this MySQL server</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

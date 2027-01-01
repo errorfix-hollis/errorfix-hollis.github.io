@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error: unable to upgrade connection: Unauthorized (Kubernetes) — how to fix</title>
+<meta name="description" content="kubectl exec, attach or port-forward failed because the kubelet on the node rejected the API server&#x27;s credentials. It is usually an expired or mismatched apiserver-kubelet-client certificate, or kubelet auth settings; here&#x27;s how to check and fix it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-unauthorized/">
+<meta property="og:title" content="error: unable to upgrade connection: Unauthorized (Kubernetes) — how to fix"><meta property="og:description" content="kubectl exec, attach or port-forward failed because the kubelet on the node rejected the API server&#x27;s credentials. It is usually an expired or mismatched apiserver-kubelet-client certificate, or kubelet auth settings; here&#x27;s how to check and fix it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-unauthorized/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error: unable to upgrade connection: Unauthorized (Kubernetes) \u2014 how to fix", "description": "kubectl exec, attach or port-forward failed because the kubelet on the node rejected the API server's credentials. It is usually an expired or mismatched apiserver-kubelet-client certificate, or kubelet auth settings; here's how to check and fix it.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-unauthorized/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "error: unable to upgrade connection: Unauthorized", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-unable-to-upgrade-connection-unauthorized/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>error: unable to upgrade connection: Unauthorized (Kubernetes) — how to fix</h1>
+<pre class="err"><code>error: unable to upgrade connection: Unauthorized
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Your own kubectl login is fine (<code>kubectl get pods</code> works); the failing hop is API server to kubelet. On kubeadm clusters run <code>sudo kubeadm certs check-expiration</code>; if <code>apiserver-kubelet-client</code> is expired, run <code>sudo kubeadm certs renew all</code> and restart the control-plane static pods. Also check the kubelet's <code>authentication</code>/<code>authorization</code> settings and <code>--kubelet-client-certificate</code>/<code>--kubelet-client-key</code> on the API server.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>kubectl exec</code>, <code>attach</code>, <code>port-forward</code> (and <code>logs</code>) are proxied: kubectl talks to the API server, and the API server opens a connection to the <strong>kubelet</strong> on the pod's node (port 10250) to stream the session. "Unauthorized" here is an HTTP 401 from the kubelet: it didn't accept the credentials the API server presented.</p>
+<p>That's why other commands work:</p>
+<pre><code class="language-bash">kubectl get pods             # works: only talks to the API server
+kubectl exec -it mypod -- sh # fails: API server -&gt; kubelet
+</code></pre>
+<p>Compare with <code>unable to upgrade connection: Forbidden</code>, where the kubelet accepted the identity but it lacks permission; the message names the user, usually the API server's kubelet client. And if <code>kubectl get pods</code> also fails with Unauthorized, the problem is your kubeconfig, not the kubelet.</p>
+<h2 id="cause-1-expired-apiserver-kubelet-client-certificate-kubeadm">Cause 1: expired apiserver-kubelet-client certificate (kubeadm)</h2>
+<p>The API server authenticates to kubelets with a client certificate, on kubeadm clusters <code>/etc/kubernetes/pki/apiserver-kubelet-client.crt</code>. kubeadm certificates are valid for one year. Check on a control-plane node:</p>
+<pre><code class="language-bash">sudo kubeadm certs check-expiration
+sudo openssl x509 -noout -enddate -in /etc/kubernetes/pki/apiserver-kubelet-client.crt
+</code></pre>
+<p>Renew:</p>
+<pre><code class="language-bash">sudo kubeadm certs renew all
+</code></pre>
+<p>The control-plane components only load new certificates on restart. They run as static pods, so restart them by moving their manifests out and back:</p>
+<pre><code class="language-bash">sudo mkdir -p /tmp/manifests
+sudo mv /etc/kubernetes/manifests/*.yaml /tmp/manifests/
+sleep 20
+sudo mv /tmp/manifests/*.yaml /etc/kubernetes/manifests/
+</code></pre>
+<p>Repeat on every control-plane node. Upgrading the cluster with <code>kubeadm upgrade</code> also renews certificates.</p>
+<h2 id="cause-2-the-kubelet-doesnt-trust-the-certificates-ca">Cause 2: the kubelet doesn't trust the certificate's CA</h2>
+<p>The kubelet verifies client certificates against its <code>authentication.x509.clientCAFile</code> (kubeadm: <code>/etc/kubernetes/pki/ca.crt</code>, set in <code>/var/lib/kubelet/config.yaml</code>). If the cluster CA was regenerated, or the node was joined to a different cluster, the API server's certificate is signed by a CA the kubelet doesn't know.</p>
+<p>On the node:</p>
+<pre><code class="language-bash">sudo grep -A6 authentication: /var/lib/kubelet/config.yaml
+</code></pre>
+<p>Make sure <code>clientCAFile</code> points to the current cluster CA, then <code>sudo systemctl restart kubelet</code>.</p>
+<h2 id="cause-3-api-server-isnt-sending-a-client-certificate">Cause 3: API server isn't sending a client certificate</h2>
+<p>The API server needs these flags (kubeadm sets them in <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code>):</p>
+<pre><code>--kubelet-client-certificate=/etc/kubernetes/pki/apiserver-kubelet-client.crt
+--kubelet-client-key=/etc/kubernetes/pki/apiserver-kubelet-client.key
+</code></pre>
+<p>If they're missing on a hand-built cluster and the kubelet has anonymous auth disabled, every request is 401.</p>
+<h2 id="cause-4-kubelet-webhook-authentication-fails">Cause 4: kubelet webhook authentication fails</h2>
+<p>With <code>authentication.webhook.enabled: true</code>, the kubelet validates bearer tokens by asking the API server (TokenReview). If the kubelet can't reach the API server or its own credentials have expired, validation fails. Check the kubelet logs on the pod's node:</p>
+<pre><code class="language-bash">sudo journalctl -u kubelet --since &quot;15 min ago&quot; | grep -iE 'auth|certificate|x509'
+</code></pre>
+<p>Expired kubelet client certificates are rotated automatically when <code>rotateCertificates: true</code>; if rotation has been broken for a while, the node also shows <code>NotReady</code>.</p>
+<h2 id="find-the-node-involved">Find the node involved</h2>
+<pre><code class="language-bash">kubectl get pod mypod -o wide       # NODE column
+</code></pre>
+<p>If only pods on one node fail, focus on that node's kubelet config and certificates.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-unable-to-upgrade-connection-forbidden/">error: unable to upgrade connection: Forbidden</a></li><li><a href="/kubernetes/k8s-x509-certificate-has-expired-or-is-not-yet-valid/">x509: certificate has expired or is not yet valid</a></li><li><a href="/kubernetes/k8s-you-must-be-logged-in-to-the-server-unauthorized/">error: You must be logged in to the server (Unauthorized)</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

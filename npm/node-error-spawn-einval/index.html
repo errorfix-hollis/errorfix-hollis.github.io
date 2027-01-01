@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: spawn EINVAL (Node.js) — how to fix</title>
+<meta name="description" content="On Windows, Node.js refuses to spawn `.cmd` and `.bat` files (like `npm.cmd`, `npx.cmd`, `yarn.cmd`) without `shell: true` since the April 2024 security releases. Add the shell option or use cross-spawn.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-error-spawn-einval/">
+<meta property="og:title" content="Error: spawn EINVAL (Node.js) — how to fix"><meta property="og:description" content="On Windows, Node.js refuses to spawn `.cmd` and `.bat` files (like `npm.cmd`, `npx.cmd`, `yarn.cmd`) without `shell: true` since the April 2024 security releases. Add the shell option or use cross-spawn.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-error-spawn-einval/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: spawn EINVAL (Node.js) \u2014 how to fix", "description": "On Windows, Node.js refuses to spawn `.cmd` and `.bat` files (like `npm.cmd`, `npx.cmd`, `yarn.cmd`) without `shell: true` since the April 2024 security releases. Add the shell option or use cross-spawn.", "dateModified": "2026-12-23", "url": "https://errorfix-hollis.github.io/npm/node-error-spawn-einval/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "Error: spawn EINVAL", "item": "https://errorfix-hollis.github.io/npm/node-error-spawn-einval/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>Error: spawn EINVAL (Node.js) — how to fix</h1>
+<pre class="err"><code>node:internal/child_process:421
+    throw new ErrnoException(err, &#x27;spawn&#x27;);
+    ^
+
+Error: spawn EINVAL
+    at ChildProcess.spawn (node:internal/child_process:421:11)
+    at spawn (node:child_process:761:9)
+  errno: -4071,
+  code: &#x27;EINVAL&#x27;,
+  syscall: &#x27;spawn&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Pass <code>{ shell: true }</code> when spawning <code>.cmd</code>/<code>.bat</code> files on Windows: <code>spawn('npm.cmd', ['run', 'build'], { shell: true })</code>. Quote any user-supplied arguments yourself, or use the <code>cross-spawn</code> package. If a tool you installed throws it, upgrade that tool.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>EINVAL</code> means "invalid argument". On Windows it's almost always this: your code (or a tool) calls <code>child_process.spawn()</code> / <code>execFile()</code> on a batch file (<code>.cmd</code> or <code>.bat</code>) <strong>without</strong> <code>shell: true</code>.</p>
+<p>Batch files can't run without <code>cmd.exe</code>, and Node used to start them through <code>cmd.exe</code> implicitly. That allowed command injection through arguments (CVE-2024-27980), so the security releases of April 2024 (Node 18.20.2, 20.12.2 and 21.7.3, and every later version) throw <code>EINVAL</code> instead.</p>
+<p>So code that worked for years suddenly fails after a Node upgrade, typically:</p>
+<pre><code class="language-js">const { spawn } = require(&quot;node:child_process&quot;);
+spawn(&quot;npm.cmd&quot;, [&quot;run&quot;, &quot;build&quot;]);   // Error: spawn EINVAL
+</code></pre>
+<p>Note: <code>spawn("npm", ...)</code> without the extension fails differently on Windows, with <code>spawn ENOENT</code>.</p>
+<h2 id="fix-1-add-shell-true">Fix 1: add <code>shell: true</code></h2>
+<pre><code class="language-js">const { spawn } = require(&quot;node:child_process&quot;);
+
+const child = spawn(&quot;npm&quot;, [&quot;run&quot;, &quot;build&quot;], {
+  stdio: &quot;inherit&quot;,
+  shell: true,
+});
+</code></pre>
+<p>With <code>shell: true</code>, the command line is parsed by the shell, so you can also drop the <code>.cmd</code> suffix (cmd.exe resolves it). The same applies to <code>execFile</code> / <code>execFileSync</code> / <code>spawnSync</code>.</p>
+<p><strong>Security note:</strong> with a shell, arguments are no longer passed safely as an array. Never put untrusted input into them without escaping. If you only pass fixed strings, this is fine.</p>
+<h2 id="fix-2-use-cross-spawn">Fix 2: use cross-spawn</h2>
+<p>The <code>cross-spawn</code> package handles Windows batch files and argument escaping for you, with the same API as <code>spawn</code>:</p>
+<pre><code class="language-bash">npm install cross-spawn
+</code></pre>
+<pre><code class="language-js">const spawn = require(&quot;cross-spawn&quot;);
+spawn(&quot;npm&quot;, [&quot;run&quot;, &quot;build&quot;], { stdio: &quot;inherit&quot; });
+</code></pre>
+<p>This is the most robust option for scripts that must run on Windows, macOS and Linux.</p>
+<h2 id="fix-3-run-node-scripts-with-node-directly">Fix 3: run Node scripts with node directly</h2>
+<p>If you're spawning a Node-based CLI through its <code>.cmd</code> shim, you can usually avoid batch files entirely by running Node itself:</p>
+<pre><code class="language-js">spawn(process.execPath, [&quot;node_modules/some-cli/bin/cli.js&quot;, &quot;--flag&quot;], {
+  stdio: &quot;inherit&quot;,
+});
+</code></pre>
+<p><code>process.execPath</code> is the current <code>node.exe</code>, which spawns fine without a shell.</p>
+<h2 id="fix-4-the-error-comes-from-a-tool-not-your-code">Fix 4: the error comes from a tool, not your code</h2>
+<p>Build tools, test runners, Electron apps and VS Code extensions hit this too when they spawn <code>npm.cmd</code> or similar. Upgrade the tool: most projects shipped fixes in 2024. If you can't upgrade right away, staying on a Node version from before April 2024 hides the error but leaves you on an unpatched Node, so treat it as a short-term workaround only.</p>
+<h2 id="check-which-call-fails">Check which call fails</h2>
+<p>Run with a stack trace pointing to the caller:</p>
+<pre><code class="language-bash">node --trace-uncaught script.js
+</code></pre>
+<p>Then look for <code>spawn</code>, <code>execFile</code> or <code>fork</code> calls naming a <code>.cmd</code>/<code>.bat</code> file in that code.</p>
+<p class="upd">Last updated 2026-12-23.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/npm/node-error-spawn-enoent/">Error: spawn ENOENT</a></li><li><a href="/npm/npm-could-not-determine-executable-to-run/">npm ERR! could not determine executable to run</a></li><li><a href="/npm/npm-elifecycle/">npm ERR! code ELIFECYCLE</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

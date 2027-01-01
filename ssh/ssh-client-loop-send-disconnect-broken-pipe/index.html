@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>client_loop: send disconnect: Broken pipe (SSH) — how to fix</title>
+<meta name="description" content="An established SSH session was dropped because the TCP connection died, usually after a period of inactivity when a NAT router, firewall or load balancer silently forgot the idle connection.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-client-loop-send-disconnect-broken-pipe/">
+<meta property="og:title" content="client_loop: send disconnect: Broken pipe (SSH) — how to fix"><meta property="og:description" content="An established SSH session was dropped because the TCP connection died, usually after a period of inactivity when a NAT router, firewall or load balancer silently forgot the idle connection.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-client-loop-send-disconnect-broken-pipe/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "client_loop: send disconnect: Broken pipe (SSH) \u2014 how to fix", "description": "An established SSH session was dropped because the TCP connection died, usually after a period of inactivity when a NAT router, firewall or load balancer silently forgot the idle connection.", "dateModified": "2026-12-21", "url": "https://errorfix-hollis.github.io/ssh/ssh-client-loop-send-disconnect-broken-pipe/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "client_loop: send disconnect: Broken pipe", "item": "https://errorfix-hollis.github.io/ssh/ssh-client-loop-send-disconnect-broken-pipe/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>client_loop: send disconnect: Broken pipe (SSH) — how to fix</h1>
+<pre class="err"><code>client_loop: send disconnect: Broken pipe
+Connection to 203.0.113.10 closed.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Send keepalives from the client: add <code>ServerAliveInterval 60</code> and <code>ServerAliveCountMax 3</code> under <code>Host *</code> in <code>~/.ssh/config</code> (or run <code>ssh -o ServerAliveInterval=60 host</code>). On the server you can set <code>ClientAliveInterval 60</code> in <code>/etc/ssh/sshd_config</code>. Use <code>tmux</code> or <code>screen</code> so long jobs survive a disconnect.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The session was working, then the SSH client tried to write to the socket and found the other end gone (<code>EPIPE</code>, "Broken pipe"). The server did not close it cleanly: the path between you and the server dropped it. The most common reason is idle timeout. Home routers, corporate firewalls, cloud NAT gateways and load balancers track TCP connections and discard ones that have been quiet for a few minutes. The next keystroke then fails.</p>
+<p>Other causes: Wi-Fi/VPN reconnecting, laptop sleep, the server rebooting, or the server's own idle-timeout settings.</p>
+<h2 id="fix-1-client-side-keepalives-most-effective">Fix 1: client-side keepalives (most effective)</h2>
+<p>Make the client send a small encrypted keepalive every 60 seconds so the connection is never idle. Edit <code>~/.ssh/config</code>:</p>
+<pre><code>Host *
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+</code></pre>
+<p><code>ServerAliveCountMax 3</code> means the client gives up after 3 unanswered keepalives (about 3 minutes) instead of hanging. For a one-off:</p>
+<pre><code class="language-bash">ssh -o ServerAliveInterval=60 user@host
+</code></pre>
+<p>Make sure the file is only writable by you (<code>chmod 600 ~/.ssh/config</code>), otherwise SSH refuses it.</p>
+<h2 id="fix-2-server-side-keepalives">Fix 2: server-side keepalives</h2>
+<p>If you manage the server, have sshd probe clients. In <code>/etc/ssh/sshd_config</code>:</p>
+<pre><code>ClientAliveInterval 60
+ClientAliveCountMax 3
+</code></pre>
+<p>Then reload:</p>
+<pre><code class="language-bash">sudo sshd -t &amp;&amp; sudo systemctl reload ssh    # the unit is &quot;sshd&quot; on RHEL/Fedora/Arch
+</code></pre>
+<p>Also check that no shell timeout is logging you out: <code>echo $TMOUT</code> (a non-empty value auto-closes idle shells).</p>
+<h2 id="fix-3-keep-work-running-after-a-disconnect">Fix 3: keep work running after a disconnect</h2>
+<p>Keepalives can't save you from a sleeping laptop or a dropped VPN. Run long jobs inside a terminal multiplexer on the server:</p>
+<pre><code class="language-bash">tmux new -s work      # start
+# ...connection drops...
+ssh user@host
+tmux attach -t work   # reattach, job still running
+</code></pre>
+<p><code>screen -S work</code> / <code>screen -r work</code> works the same way. For a single command, <code>nohup cmd &gt; out.log 2&gt;&amp;1 &amp;</code> also survives the hangup.</p>
+<h2 id="cause-4-network-or-mtu-problems">Cause 4: network or MTU problems</h2>
+<p>If the session dies within seconds even while active (for example when running a command that prints a lot), the problem is not idleness. Check for packet loss with <code>mtr host</code>, try a wired connection, or disconnect the VPN. Over some VPNs, a too-large MTU causes big packets to vanish; lowering the interface MTU (e.g. <code>sudo ip link set dev wg0 mtu 1380</code>) can help.</p>
+<h2 id="cause-5-the-server-closed-it">Cause 5: the server closed it</h2>
+<p>Look at the server log for the time of the drop:</p>
+<pre><code class="language-bash">sudo journalctl -u ssh --since &quot;1 hour ago&quot;   # or -u sshd
+</code></pre>
+<p>Messages about <code>Timeout, client not responding</code> mean ClientAlive settings fired; OOM or reboot messages in <code>journalctl -k</code> point at the server itself.</p>
+<p class="upd">Last updated 2026-12-21.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-connection-closed-by-remote-host/">Connection closed by remote host</a></li><li><a href="/ssh/ssh-connection-timed-out/">ssh: connect to host port 22: Connection timed out</a></li><li><a href="/ssh/ssh-kex-exchange-identification-connection-closed/">kex_exchange_identification: Connection closed by remote host</a></li><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-authentication-refused-bad-ownership-or-modes/">Authentication refused: bad ownership or modes for directory /home/user/.ssh</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

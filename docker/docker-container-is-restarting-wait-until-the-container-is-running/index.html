@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error response from daemon: Container is restarting, wait until the container is running (Docker) — how to fix</title>
+<meta name="description" content="You tried docker exec (or attach) on a container that keeps crashing and being restarted by its restart policy. Read its logs to find the crash, stop the restart loop, and debug it with a shell.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-container-is-restarting-wait-until-the-container-is-running/">
+<meta property="og:title" content="Error response from daemon: Container is restarting, wait until the container is running (Docker) — how to fix"><meta property="og:description" content="You tried docker exec (or attach) on a container that keeps crashing and being restarted by its restart policy. Read its logs to find the crash, stop the restart loop, and debug it with a shell.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-container-is-restarting-wait-until-the-container-is-running/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error response from daemon: Container is restarting, wait until the container is running (Docker) \u2014 how to fix", "description": "You tried docker exec (or attach) on a container that keeps crashing and being restarted by its restart policy. Read its logs to find the crash, stop the restart loop, and debug it with a shell.", "dateModified": "2026-12-25", "url": "https://errorfix-hollis.github.io/docker/docker-container-is-restarting-wait-until-the-container-is-running/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "Error response from daemon: Container is restarting, wait until the container is running", "item": "https://errorfix-hollis.github.io/docker/docker-container-is-restarting-wait-until-the-container-is-running/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>Error response from daemon: Container is restarting, wait until the container is running (Docker) — how to fix</h1>
+<pre class="err"><code>Error response from daemon: Container 3f2a9c1b7d4e is restarting, wait until the container is running
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> The container is crash-looping. Run <code>docker logs --tail 100 &lt;name&gt;</code> to see why it exits, and <code>docker inspect -f '{{.State.ExitCode}}' &lt;name&gt;</code> for the exit code. Stop the loop with <code>docker update --restart=no &lt;name&gt; &amp;&amp; docker stop &lt;name&gt;</code>, then debug with <code>docker run -it --rm --entrypoint sh &lt;image&gt;</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>docker exec</code> only works on a running container. This container has a restart policy (<code>always</code>, <code>unless-stopped</code> or <code>on-failure</code>), its main process keeps exiting, and Docker keeps starting it again. Between attempts it is in the <em>restarting</em> state, so exec is refused.</p>
+<p>Confirm it:</p>
+<pre><code class="language-bash">docker ps -a --filter name=myapp
+# STATUS: Restarting (1) 5 seconds ago
+</code></pre>
+<p>The number in brackets is the last exit code. Exec is not the fix; finding why the process exits is.</p>
+<h2 id="fix-1-read-the-logs">Fix 1: read the logs</h2>
+<pre><code class="language-bash">docker logs --tail 100 myapp
+docker compose logs --tail 100 myapp     # with Compose
+docker inspect -f '{{.State.ExitCode}} {{.State.Error}} {{.RestartCount}}' myapp
+</code></pre>
+<p>Common exit codes:</p>
+<ul>
+<li><code>1</code> or <code>2</code>: the app crashed or got bad arguments/config (look at the log lines).</li>
+<li><code>126</code> / <code>127</code>: entrypoint not executable / not found.</li>
+<li><code>137</code>: killed, usually out of memory (see <a href="/docker/docker-container-exited-with-code-137/">exited with code 137</a>).</li>
+<li><code>0</code> with a restart loop: the main process finished normally, e.g. a script that ends, or a service that daemonizes into the background.</li>
+</ul>
+<h2 id="fix-2-stop-the-restart-loop">Fix 2: stop the restart loop</h2>
+<pre><code class="language-bash">docker update --restart=no myapp
+docker stop myapp
+</code></pre>
+<p>With Compose, remove or change <code>restart:</code> in the service temporarily, then <code>docker compose up -d</code>.</p>
+<h2 id="fix-3-debug-with-a-shell-instead-of-the-real-command">Fix 3: debug with a shell instead of the real command</h2>
+<p>Start a fresh container from the same image, overriding the entrypoint so it does not crash:</p>
+<pre><code class="language-bash">docker run -it --rm --entrypoint sh myimage      # or bash if the image has it
+</code></pre>
+<p>Compose:</p>
+<pre><code class="language-bash">docker compose run --rm --entrypoint sh myapp
+</code></pre>
+<p>Inside, run the original command by hand and watch the error. Check the image's default command with <code>docker inspect -f '{{.Config.Entrypoint}} {{.Config.Cmd}}' myimage</code>.</p>
+<p>To look at files of the crashed container itself, copy them out (works on stopped containers): <code>docker cp myapp:/app/logs ./logs</code>.</p>
+<h2 id="common-root-causes">Common root causes</h2>
+<p><strong>Missing environment variables or config.</strong> Databases such as <code>postgres</code> and <code>mysql</code> exit at once without a password variable (<code>POSTGRES_PASSWORD</code>, <code>MYSQL_ROOT_PASSWORD</code>). Check <code>docker inspect -f '{{.Config.Env}}' myapp</code>.</p>
+<p><strong>A dependency is not reachable yet.</strong> The app exits because the database is still starting. In Compose use a healthcheck and <code>depends_on: { db: { condition: service_healthy } }</code>, or add retries in the app.</p>
+<p><strong>Bad volume data or permissions.</strong> A data directory created by another version or owned by the wrong user makes databases exit. The log usually says so; fix ownership or use a fresh volume.</p>
+<p><strong>The process does not stay in the foreground.</strong> Commands like <code>nginx</code> without <code>-g 'daemon off;'</code> or <code>service x start</code> return immediately and the container exits with 0. Run the process in the foreground.</p>
+<p><strong>Windows line endings in the entrypoint script</strong> give <code>exec ... no such file or directory</code>; convert with <code>dos2unix entrypoint.sh</code>.</p>
+<p>After fixing, set the restart policy back: <code>docker update --restart=unless-stopped myapp</code>.</p>
+<p class="upd">Last updated 2026-12-25.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-container-exited-with-code-137/">Container exited with code 137</a></li><li><a href="/docker/docker-container-is-not-running/">Error response from daemon: Container is not running</a></li><li><a href="/docker/docker-exec-entrypoint-permission-denied/">exec /usr/local/bin/docker-entrypoint.sh: permission denied</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

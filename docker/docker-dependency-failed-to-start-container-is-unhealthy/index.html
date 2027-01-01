@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dependency failed to start: container is unhealthy (Docker) — how to fix</title>
+<meta name="description" content="A service with `depends_on: condition: service_healthy` wasn&#x27;t started because the healthcheck of its dependency kept failing. Read the healthcheck&#x27;s output with docker inspect, then fix the test command or give the service more time with start_period.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-dependency-failed-to-start-container-is-unhealthy/">
+<meta property="og:title" content="dependency failed to start: container is unhealthy (Docker) — how to fix"><meta property="og:description" content="A service with `depends_on: condition: service_healthy` wasn&#x27;t started because the healthcheck of its dependency kept failing. Read the healthcheck&#x27;s output with docker inspect, then fix the test command or give the service more time with start_period.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-dependency-failed-to-start-container-is-unhealthy/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "dependency failed to start: container is unhealthy (Docker) \u2014 how to fix", "description": "A service with `depends_on: condition: service_healthy` wasn't started because the healthcheck of its dependency kept failing. Read the healthcheck's output with docker inspect, then fix the test command or give the service more time with start_period.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/docker/docker-dependency-failed-to-start-container-is-unhealthy/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "dependency failed to start: container is unhealthy", "item": "https://errorfix-hollis.github.io/docker/docker-dependency-failed-to-start-container-is-unhealthy/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>dependency failed to start: container is unhealthy (Docker) — how to fix</h1>
+<pre class="err"><code>dependency failed to start: container myapp-db-1 is unhealthy
+dependency failed to start: container myapp-db-1 has no healthcheck configured
+dependency failed to start: container myapp-db-1 exited (1)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> See why the check fails: <code>docker inspect --format '{{json .State.Health}}' myapp-db-1</code> and <code>docker compose logs db</code>. If the test command is wrong or missing from the image, fix it. If the service is only slow to start, add <code>start_period: 60s</code> to its <code>healthcheck</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Your compose file has something like this:</p>
+<pre><code class="language-yaml">services:
+  web:
+    depends_on:
+      db:
+        condition: service_healthy
+</code></pre>
+<p>Compose started <code>db</code> and waited for its healthcheck to pass. The check failed <code>retries</code> times in a row, Docker marked the container <code>unhealthy</code>, and Compose gave up on <code>web</code>. The problem is in <code>db</code> or its healthcheck, not in <code>web</code>.</p>
+<h2 id="step-1-read-the-healthcheck-output">Step 1: read the healthcheck output</h2>
+<p>Docker stores what the test command printed:</p>
+<pre><code class="language-bash">docker compose ps -a
+docker inspect --format '{{json .State.Health}}' myapp-db-1
+docker compose logs db
+</code></pre>
+<p>Then run the same test by hand and look at the exit code (0 is healthy):</p>
+<pre><code class="language-bash">docker compose exec db sh -c 'pg_isready -U postgres; echo &quot;exit: $?&quot;'
+</code></pre>
+<h2 id="cause-1-the-test-command-doesnt-exist-in-the-image">Cause 1: the test command doesn't exist in the image</h2>
+<p>The test runs <em>inside</em> the container. A check using <code>curl</code> fails if the image doesn't contain curl, which is common for slim and Alpine images. The health log then shows a "not found" error. Install the tool in your Dockerfile or use one the image has. On Alpine, BusyBox provides <code>wget</code>:</p>
+<pre><code class="language-yaml">healthcheck:
+  test: [&quot;CMD-SHELL&quot;, &quot;wget -q -O /dev/null http://127.0.0.1:3000/health || exit 1&quot;]
+</code></pre>
+<p>Use the port the app listens on inside the container, not the published host port.</p>
+<h2 id="cause-2-the-service-needs-more-time">Cause 2: the service needs more time</h2>
+<p>By default a check runs every 30 seconds with 3 retries and no start period. A first start that initialises a database or runs migrations can take longer than your settings allow. Failures during <code>start_period</code> don't count:</p>
+<pre><code class="language-yaml">healthcheck:
+  test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}&quot;]
+  interval: 10s
+  timeout: 5s
+  retries: 5
+  start_period: 60s
+</code></pre>
+<h2 id="cause-3-variables-in-the-test-are-empty">Cause 3: variables in the test are empty</h2>
+<p>Compose replaces <code>$VAR</code> with values from your host or <code>.env</code> file before the container sees it. To use the container's own variable, write <code>$$</code>, as in the example above. A list starting with <code>"CMD"</code> doesn't run a shell, so variables aren't expanded there. Use <code>"CMD-SHELL"</code>.</p>
+<h2 id="cause-4-the-service-itself-is-broken">Cause 4: the service itself is broken</h2>
+<p><code>mysqladmin ping</code> and <code>pg_isready</code> only report whether the server answers; they succeed even with a wrong password. If they keep failing, the server itself isn't reachable.</p>
+<p>If <code>docker compose logs db</code> shows a crash, a wrong password or a permission error, fix that first. With <code>exited (1)</code> instead of <code>is unhealthy</code>, the container stopped completely, so the logs are the place to look.</p>
+<h2 id="has-no-healthcheck-configured">"has no healthcheck configured"</h2>
+<p><code>service_healthy</code> needs a healthcheck, from the compose file or the image. Add one, or use <code>condition: service_started</code> if you don't need to wait until it's ready.</p>
+<h2 id="working-mysql-example">Working MySQL example</h2>
+<pre><code class="language-yaml">services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: example
+    healthcheck:
+      test: [&quot;CMD&quot;, &quot;mysqladmin&quot;, &quot;ping&quot;, &quot;-h&quot;, &quot;127.0.0.1&quot;]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+</code></pre>
+<p><code>-h 127.0.0.1</code> forces a TCP connection. During first-time setup the image runs a temporary server with networking off, and a check through the socket could report healthy too early.</p>
+<p>Broken indentation under <code>healthcheck</code> is easy to miss: paste the file into the <a href="/tools/yaml-validator/">YAML validator</a> or run <code>docker compose config</code>.</p>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-container-is-not-running/">Error response from daemon: Container is not running</a></li><li><a href="/docker/docker-container-is-restarting-wait-until-the-container-is-running/">Error response from daemon: Container is restarting, wait until the container is running</a></li><li><a href="/docker/docker-oci-runtime-exec-failed/">OCI runtime exec failed: exec failed: unable to start container process: exec: &quot;bash&quot;: executable file not found in $PATH</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

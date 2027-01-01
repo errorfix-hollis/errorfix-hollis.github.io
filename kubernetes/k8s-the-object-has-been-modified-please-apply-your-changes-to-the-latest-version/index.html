@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>the object has been modified; please apply your changes to the latest version and try again (Kubernetes) — how to fix</title>
+<meta name="description" content="An update was sent with an old resourceVersion: someone else (a controller, another kubectl, an operator) changed the object after you read it. Kubernetes rejects the write with HTTP 409 Conflict to prevent overwriting their change.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/kubernetes/k8s-the-object-has-been-modified-please-apply-your-changes-to-the-latest-version/">
+<meta property="og:title" content="the object has been modified; please apply your changes to the latest version and try again (Kubernetes) — how to fix"><meta property="og:description" content="An update was sent with an old resourceVersion: someone else (a controller, another kubectl, an operator) changed the object after you read it. Kubernetes rejects the write with HTTP 409 Conflict to prevent overwriting their change.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/kubernetes/k8s-the-object-has-been-modified-please-apply-your-changes-to-the-latest-version/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "the object has been modified; please apply your changes to the latest version and try again (Kubernetes) \u2014 how to fix", "description": "An update was sent with an old resourceVersion: someone else (a controller, another kubectl, an operator) changed the object after you read it. Kubernetes rejects the write with HTTP 409 Conflict to prevent overwriting their change.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/kubernetes/k8s-the-object-has-been-modified-please-apply-your-changes-to-the-latest-version/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Kubernetes", "item": "https://errorfix-hollis.github.io/kubernetes/"}, {"@type": "ListItem", "position": 3, "name": "the object has been modified; please apply your changes to the latest version and try again", "item": "https://errorfix-hollis.github.io/kubernetes/k8s-the-object-has-been-modified-please-apply-your-changes-to-the-latest-version/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/kubernetes/">Kubernetes</a></p>
+<article><h1>the object has been modified; please apply your changes to the latest version and try again (Kubernetes) — how to fix</h1>
+<pre class="err"><code>Error from server (Conflict): Operation cannot be fulfilled on deployments.apps &quot;web&quot;: the object has been modified; please apply your changes to the latest version and try again
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Re-read the object and retry. With kubectl, use <code>kubectl apply -f</code> (or <code>kubectl patch</code>) instead of <code>kubectl replace</code> with an exported file, and delete <code>metadata.resourceVersion</code> from saved YAML. In Go controllers wrap updates in <code>retry.RetryOnConflict</code> or use Patch instead of Update.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every Kubernetes object has <code>metadata.resourceVersion</code>, which changes on every write. An <em>update</em> (PUT) includes the version you read. If the stored object has a newer version, the API server refuses with 409 Conflict and this message. This is optimistic concurrency: it stops you from silently overwriting changes made between your read and your write.</p>
+<p>It's normal for this to happen occasionally on busy objects (Deployments being scaled by an HPA, objects reconciled by an operator, Nodes, objects with frequently changing <code>status</code>).</p>
+<h2 id="cause-1-kubectl-replace-or-kubectl-edit-with-stale-data">Cause 1: <code>kubectl replace</code> or <code>kubectl edit</code> with stale data</h2>
+<p><code>kubectl get -o yaml &gt; web.yaml</code>, edit, then <code>kubectl replace -f web.yaml</code> sends the old <code>resourceVersion</code>. If anything changed the object meanwhile, it fails. Same with a <code>kubectl edit</code> session left open for a while.</p>
+<p>Fixes:</p>
+<pre><code class="language-bash"># just retry with fresh data
+kubectl edit deployment web
+
+# or apply / patch, which don't require you to send the whole current object
+kubectl apply -f web.yaml
+kubectl patch deployment web -p '{&quot;spec&quot;:{&quot;replicas&quot;:3}}'
+kubectl scale deployment web --replicas=3
+</code></pre>
+<p>If you keep exported YAML in Git, remove the server-managed fields (<code>metadata.resourceVersion</code>, <code>uid</code>, <code>creationTimestamp</code>, <code>managedFields</code>, <code>status</code>) so the files don't pin an old version.</p>
+<h2 id="cause-2-your-controlleroperator-updates-a-cached-object">Cause 2: your controller/operator updates a cached object</h2>
+<p>In client-go or controller-runtime, objects from the informer cache can be out of date. A typical log line from an operator reconciler:</p>
+<pre><code>Reconciler error ... Operation cannot be fulfilled on myresources.example.com &quot;foo&quot;: the object has been modified
+</code></pre>
+<p>Usually it's harmless: returning the error requeues the request and the next reconcile reads the fresh object. To handle it explicitly, re-read and retry:</p>
+<pre><code class="language-go">import &quot;k8s.io/client-go/util/retry&quot;
+
+err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+    var dep appsv1.Deployment
+    if err := c.Get(ctx, key, &amp;dep); err != nil {
+        return err
+    }
+    dep.Spec.Replicas = ptr.To[int32](3)
+    return c.Update(ctx, &amp;dep)
+})
+</code></pre>
+<p>Or use a patch, which doesn't send <code>resourceVersion</code> and therefore doesn't conflict on unrelated changes:</p>
+<pre><code class="language-go">orig := dep.DeepCopy()
+dep.Spec.Replicas = ptr.To[int32](3)
+err := c.Patch(ctx, &amp;dep, client.MergeFrom(orig))
+</code></pre>
+<p>Update <code>status</code> through the status subresource (<code>c.Status().Update</code> / <code>c.Status().Patch</code>) so spec and status writers don't keep colliding.</p>
+<h2 id="cause-3-two-tools-managing-the-same-field">Cause 3: two tools managing the same field</h2>
+<p>An HPA and your CI pipeline both setting <code>replicas</code>, or two operators reconciling the same object, will fight and conflict repeatedly. Make one owner per field: e.g. remove <code>replicas</code> from the manifest when an HPA manages it. Check who manages what with:</p>
+<pre><code class="language-bash">kubectl get deployment web -o yaml --show-managed-fields
+</code></pre>
+<h2 id="cause-4-cicd-scripts-doing-get-modify-replace">Cause 4: CI/CD scripts doing get-modify-replace</h2>
+<p>Scripts that read an object, change it with <code>sed</code> or <code>yq</code>, then <code>kubectl replace</code> should switch to <code>kubectl apply</code>, <code>kubectl patch</code> or <code>kubectl set image deployment/web app=myimage:1.2</code>, or retry on conflict.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/kubernetes/k8s-error-from-server-alreadyexists/">Error from server (AlreadyExists): error when creating &quot;deploy.yaml&quot;: deployments.apps &quot;web&quot; already exists</a></li><li><a href="/kubernetes/k8s-error-from-server-notfound/">Error from server (NotFound): pods &quot;...&quot; not found</a></li><li><a href="/kubernetes/k8s-field-is-immutable/">spec.selector: Invalid value: field is immutable</a></li><li><a href="/kubernetes/k8s-0-nodes-are-available-insufficient-cpu/">0/3 nodes are available: Insufficient cpu</a></li><li><a href="/kubernetes/k8s-a-container-name-must-be-specified-for-pod/">error: a container name must be specified for pod</a></li><li><a href="/kubernetes/k8s-connection-to-the-server-localhost-8080-was-refused/">The connection to the server localhost:8080 was refused - did you specify the right host or port?</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

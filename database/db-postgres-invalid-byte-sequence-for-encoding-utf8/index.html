@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR: invalid byte sequence for encoding &quot;UTF8&quot; (PostgreSQL) — how to fix</title>
+<meta name="description" content="PostgreSQL expected UTF-8 but the data is in another encoding, such as Windows-1252, or contains a NUL byte. Declare the file&#x27;s real encoding in COPY or convert the file with iconv.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-postgres-invalid-byte-sequence-for-encoding-utf8/">
+<meta property="og:title" content="ERROR: invalid byte sequence for encoding &quot;UTF8&quot; (PostgreSQL) — how to fix"><meta property="og:description" content="PostgreSQL expected UTF-8 but the data is in another encoding, such as Windows-1252, or contains a NUL byte. Declare the file&#x27;s real encoding in COPY or convert the file with iconv.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-postgres-invalid-byte-sequence-for-encoding-utf8/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR: invalid byte sequence for encoding \"UTF8\" (PostgreSQL) \u2014 how to fix", "description": "PostgreSQL expected UTF-8 but the data is in another encoding, such as Windows-1252, or contains a NUL byte. Declare the file's real encoding in COPY or convert the file with iconv.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/database/db-postgres-invalid-byte-sequence-for-encoding-utf8/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR: invalid byte sequence for encoding \"UTF8\"", "item": "https://errorfix-hollis.github.io/database/db-postgres-invalid-byte-sequence-for-encoding-utf8/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR: invalid byte sequence for encoding &quot;UTF8&quot; (PostgreSQL) — how to fix</h1>
+<pre class="err"><code>ERROR:  invalid byte sequence for encoding &quot;UTF8&quot;: 0xe9 0x0a
+CONTEXT:  COPY t, line 2
+
+ERROR:  invalid byte sequence for encoding &quot;UTF8&quot;: 0x00
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Tell COPY the real encoding: <code>COPY t FROM '/path/data.csv' WITH (FORMAT csv, HEADER, ENCODING 'WIN1252');</code>, or convert first: <code>iconv -f WINDOWS-1252 -t UTF-8 data.csv &gt; data-utf8.csv</code>. If the byte is <code>0x00</code>, remove the NUL bytes, because PostgreSQL text can't store them.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>PostgreSQL validates incoming text. Your client said the data is UTF-8, but these bytes aren't valid UTF-8. The hex values are a good clue:</p>
+<table>
+<thead>
+<tr>
+<th>Bytes in the error</th>
+<th>Likely cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0xe9</code>, <code>0xe8</code>, <code>0xfc</code> and similar</td>
+<td>accented letters in Latin-1 or Windows-1252</td>
+</tr>
+<tr>
+<td><code>0x93</code>, <code>0x94</code></td>
+<td>curly quotes in Windows-1252</td>
+</tr>
+<tr>
+<td><code>0xff</code> at line 1</td>
+<td>a UTF-16 file</td>
+</tr>
+<tr>
+<td><code>0x00</code></td>
+<td>a NUL byte in the data</td>
+</tr>
+</tbody>
+</table>
+<p>For <code>COPY</code>, the <code>CONTEXT</code> line gives the line number. On Linux and macOS, <code>file</code> makes a guess at the encoding:</p>
+<pre><code class="language-bash">file data.csv
+</code></pre>
+<h2 id="fix-1-declare-the-encoding-in-copy">Fix 1: declare the encoding in COPY</h2>
+<p>The server converts the data for you:</p>
+<pre><code class="language-sql">\copy customers FROM 'data.csv' WITH (FORMAT csv, HEADER, ENCODING 'WIN1252')
+</code></pre>
+<p>Use <code>WIN1252</code> for files exported from Windows programs. Don't pick <code>LATIN1</code> just because the error goes away: it accepts every byte except NUL, so curly quotes from a Windows file are stored as invisible control characters. Check a few rows with accents and quotes after importing.</p>
+<h2 id="fix-2-convert-the-file-first">Fix 2: convert the file first</h2>
+<pre><code class="language-bash">iconv -f WINDOWS-1252 -t UTF-8 data.csv &gt; data-utf8.csv
+</code></pre>
+<p>For a UTF-16 file:</p>
+<pre><code class="language-bash">iconv -f UTF-16 -t UTF-8 data.csv &gt; data-utf8.csv
+</code></pre>
+<p>To test whether a file is valid UTF-8:</p>
+<pre><code class="language-bash">iconv -f UTF-8 -t UTF-8 data.csv &gt; /dev/null &amp;&amp; echo valid
+</code></pre>
+<p>Avoid <code>iconv -c</code>, which silently deletes the characters it can't convert: <code>café</code> becomes <code>caf</code>.</p>
+<h2 id="fix-3-a-sql-file-run-with-psql">Fix 3: a .sql file run with psql</h2>
+<p>Set the client encoding to match the file:</p>
+<pre><code class="language-bash">PGCLIENTENCODING=WIN1252 psql -d mydb -f dump.sql
+</code></pre>
+<p>Or put this at the top of the file:</p>
+<pre><code class="language-sql">SET client_encoding = 'WIN1252';
+</code></pre>
+<p>This changes only how the client's bytes are read. The database itself stays in its own encoding, which <code>SHOW server_encoding;</code> displays.</p>
+<h2 id="fix-4-the-byte-is-0x00">Fix 4: the byte is 0x00</h2>
+<p>This isn't an encoding problem. PostgreSQL <code>text</code> and <code>varchar</code> can't contain a NUL character in any encoding. Strip it from the file:</p>
+<pre><code class="language-bash">tr -d '\000' &lt; data.csv &gt; clean.csv
+</code></pre>
+<p>Or in application code before the query:</p>
+<pre><code class="language-python">value = value.replace(&quot;\x00&quot;, &quot;&quot;)
+</code></pre>
+<p>If a file is full of NUL bytes, it's probably UTF-16, so convert it as in Fix 2 instead. If the data is really binary (an image or a hash), store it in a <code>bytea</code> column and pass it as bytes.</p>
+<p>Don't rely on psql to catch this. In our test with psql 16, <code>\copy</code> cut the value off at the NUL without an error, while a server-side <code>COPY</code> reported it.</p>
+<h2 id="fix-5-the-file-mixes-encodings">Fix 5: the file mixes encodings</h2>
+<p>If one encoding fixes some lines and breaks others, the file was probably joined from several sources. List the lines that aren't valid UTF-8 (GNU grep, in a UTF-8 locale):</p>
+<pre><code class="language-bash">grep -naxv '.*' data.csv
+</code></pre>
+<p>Convert the source files separately and then join them.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1366-incorrect-string-value/">ERROR 1366 (HY000): Incorrect string value</a></li><li><a href="/database/db-postgres-syntax-error-at-or-near/">ERROR: syntax error at or near</a></li><li><a href="/python/python-unicodedecodeerror-utf-8/">UnicodeDecodeError: &#x27;utf-8&#x27; codec can&#x27;t decode byte 0xff in position 0: invalid start byte</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

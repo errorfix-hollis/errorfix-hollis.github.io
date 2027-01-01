@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dmesg: read kernel buffer failed: Operation not permitted (Linux) — how to fix</title>
+<meta name="description" content="The kernel restricts reading its log buffer to privileged users (`kernel.dmesg_restrict = 1`), which many distributions enable by default. Your user, or your container, lacks the permission.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-dmesg-read-kernel-buffer-failed-operation-not-permitted/">
+<meta property="og:title" content="dmesg: read kernel buffer failed: Operation not permitted (Linux) — how to fix"><meta property="og:description" content="The kernel restricts reading its log buffer to privileged users (`kernel.dmesg_restrict = 1`), which many distributions enable by default. Your user, or your container, lacks the permission.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-dmesg-read-kernel-buffer-failed-operation-not-permitted/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "dmesg: read kernel buffer failed: Operation not permitted (Linux) \u2014 how to fix", "description": "The kernel restricts reading its log buffer to privileged users (`kernel.dmesg_restrict = 1`), which many distributions enable by default. Your user, or your container, lacks the permission.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/linux/linux-dmesg-read-kernel-buffer-failed-operation-not-permitted/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "dmesg: read kernel buffer failed: Operation not permitted", "item": "https://errorfix-hollis.github.io/linux/linux-dmesg-read-kernel-buffer-failed-operation-not-permitted/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>dmesg: read kernel buffer failed: Operation not permitted (Linux) — how to fix</h1>
+<pre class="err"><code>$ dmesg
+dmesg: read kernel buffer failed: Operation not permitted
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run it with root: <code>sudo dmesg</code> (or <code>sudo dmesg -T</code> for readable timestamps). Alternatively read the kernel log from the journal: <code>journalctl -k</code>. To allow all users, set <code>kernel.dmesg_restrict=0</code> with <code>sudo sysctl -w kernel.dmesg_restrict=0</code> (persist in /etc/sysctl.d/).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>The kernel ring buffer can contain addresses and hardware details that help attackers, so the sysctl <code>kernel.dmesg_restrict</code> limits reading it. When it is <code>1</code>, only processes with the <code>CAP_SYSLOG</code> capability (normally root) may read it, and <code>dmesg</code> as a normal user fails with <code>EPERM</code>.</p>
+<p>Check the current setting:</p>
+<pre><code class="language-bash">sysctl kernel.dmesg_restrict
+# kernel.dmesg_restrict = 1
+</code></pre>
+<h2 id="fix-1-use-sudo">Fix 1: use sudo</h2>
+<p>The intended way:</p>
+<pre><code class="language-bash">sudo dmesg
+sudo dmesg -T          # human-readable timestamps
+sudo dmesg -w          # follow new messages
+sudo dmesg --level=err,warn
+</code></pre>
+<p>If you are not allowed to use sudo, see <a href="/linux/linux-user-is-not-in-the-sudoers-file/">user is not in the sudoers file</a>.</p>
+<h2 id="fix-2-read-the-kernel-log-from-journald">Fix 2: read the kernel log from journald</h2>
+<p>On systemd systems the kernel messages are also in the journal:</p>
+<pre><code class="language-bash">journalctl -k            # kernel messages since this boot
+journalctl -k -b -1      # previous boot
+journalctl -k -p err     # errors only
+</code></pre>
+<p>Regular users can read the system journal if they are in the <code>adm</code> or <code>systemd-journal</code> group (depending on the distribution):</p>
+<pre><code class="language-bash">sudo usermod -aG adm &quot;$USER&quot;     # or systemd-journal; log out and back in
+</code></pre>
+<p>This is a good option on shared machines because it doesn't loosen the kernel setting. The journal also keeps messages from previous boots, which <code>dmesg</code> doesn't.</p>
+<h2 id="fix-3-allow-unprivileged-dmesg-your-own-machine-only">Fix 3: allow unprivileged dmesg (your own machine only)</h2>
+<pre><code class="language-bash">sudo sysctl -w kernel.dmesg_restrict=0
+</code></pre>
+<p>To keep it after reboot:</p>
+<pre><code class="language-bash">echo &quot;kernel.dmesg_restrict = 0&quot; | sudo tee /etc/sysctl.d/99-dmesg.conf
+sudo sysctl --system
+</code></pre>
+<p>Only do this on single-user/dev machines; the restriction exists for a reason on servers.</p>
+<h2 id="inside-a-docker-container">Inside a Docker container</h2>
+<p>A container shares the host kernel. Docker's default capability set does not include <code>CAP_SYSLOG</code>, so <code>dmesg</code> fails even as root inside the container when the host has <code>dmesg_restrict=1</code>. Options:</p>
+<ul>
+<li>Run <code>dmesg</code> (or <code>journalctl -k</code>) on the <strong>host</strong> instead; that is usually what you want anyway, e.g. to see why a container was OOM-killed.</li>
+<li>For debugging only, add the capability: <code>docker run --cap-add SYSLOG ...</code>.</li>
+</ul>
+<p>Avoid <code>--privileged</code> just to read logs.</p>
+<h2 id="looking-for-something-specific">Looking for something specific?</h2>
+<p>The most common reason people run <code>dmesg</code> is to find out why a process died. Search for the OOM killer and segfaults:</p>
+<pre><code class="language-bash">sudo dmesg -T | grep -iE &quot;killed process|out of memory|segfault&quot;
+</code></pre>
+<p>See <a href="/linux/linux-out-of-memory-killed-process/">Out of memory: Killed process</a> for what to do next.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-chmod-changing-permissions-operation-not-permitted/">chmod: changing permissions of &#x27;...&#x27;: Operation not permitted</a></li><li><a href="/linux/linux-out-of-memory-killed-process/">Out of memory: Killed process</a></li><li><a href="/linux/linux-user-is-not-in-the-sudoers-file/">user is not in the sudoers file. This incident will be reported.</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

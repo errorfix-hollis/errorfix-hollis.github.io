@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>chown: invalid user: &#x27;www-data&#x27; (Linux) — how to fix</title>
+<meta name="description" content="chown couldn&#x27;t find the user (or group) name in this system&#x27;s user database. The account doesn&#x27;t exist here (different distro, minimal Docker image, typo), or the `user:group` syntax is wrong. Check with `getent` and create the account or use numeric IDs.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-chown-invalid-user/">
+<meta property="og:title" content="chown: invalid user: &#x27;www-data&#x27; (Linux) — how to fix"><meta property="og:description" content="chown couldn&#x27;t find the user (or group) name in this system&#x27;s user database. The account doesn&#x27;t exist here (different distro, minimal Docker image, typo), or the `user:group` syntax is wrong. Check with `getent` and create the account or use numeric IDs.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-chown-invalid-user/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "chown: invalid user: 'www-data' (Linux) \u2014 how to fix", "description": "chown couldn't find the user (or group) name in this system's user database. The account doesn't exist here (different distro, minimal Docker image, typo), or the `user:group` syntax is wrong. Check with `getent` and create the account or use numeric IDs.", "dateModified": "2026-12-24", "url": "https://errorfix-hollis.github.io/linux/linux-chown-invalid-user/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "chown: invalid user: 'www-data'", "item": "https://errorfix-hollis.github.io/linux/linux-chown-invalid-user/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>chown: invalid user: &#x27;www-data&#x27; (Linux) — how to fix</h1>
+<pre class="err"><code>$ sudo chown www-data:www-data /var/www/html
+chown: invalid user: &#x27;www-data:www-data&#x27;
+$ chown app:app /data
+chown: invalid group: &#x27;app:app&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check the name exists: <code>getent passwd www-data</code> and <code>getent group www-data</code>. Create it if missing (<code>sudo useradd -r -s /usr/sbin/nologin app</code> / <code>addgroup -S app &amp;&amp; adduser -S -G app app</code> on Alpine), use the distro's name (<code>nginx</code>/<code>apache</code> on RHEL, <code>www-data</code> on Debian), or use numeric IDs: <code>chown 1000:1000 path</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>chown NAME:GROUP file</code> looks up <code>NAME</code> and <code>GROUP</code> in the system's account database (<code>/etc/passwd</code>, <code>/etc/group</code>, LDAP, etc.). If a lookup fails:</p>
+<ul>
+<li><code>invalid user: 'NAME:GROUP'</code> means the <strong>user</strong> part wasn't found.</li>
+<li><code>invalid group: 'NAME:GROUP'</code> means the user exists but the <strong>group</strong> wasn't found.</li>
+</ul>
+<p>Check:</p>
+<pre><code class="language-bash">getent passwd www-data
+getent group www-data
+id www-data
+</code></pre>
+<p>No output from <code>getent</code> means the account doesn't exist on this machine (or in this container).</p>
+<h2 id="cause-1-the-user-has-a-different-name-on-this-distro">Cause 1: the user has a different name on this distro</h2>
+<p>Web server users differ between distributions:</p>
+<table>
+<thead>
+<tr>
+<th>Distro</th>
+<th>nginx</th>
+<th>Apache</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Debian / Ubuntu</td>
+<td><code>www-data</code></td>
+<td><code>www-data</code></td>
+</tr>
+<tr>
+<td>RHEL / Fedora / Rocky</td>
+<td><code>nginx</code></td>
+<td><code>apache</code></td>
+</tr>
+<tr>
+<td>Alpine</td>
+<td><code>nginx</code> (after installing nginx)</td>
+<td><code>apache</code></td>
+</tr>
+</tbody>
+</table>
+<p>See which user your service actually runs as:</p>
+<pre><code class="language-bash">ps -o user= -C nginx
+grep -E '^\s*user' /etc/nginx/nginx.conf
+</code></pre>
+<p>Use that name in <code>chown</code>.</p>
+<h2 id="cause-2-the-account-was-never-created">Cause 2: the account was never created</h2>
+<p>Create a system user and group:</p>
+<pre><code class="language-bash"># Debian/Ubuntu/RHEL
+sudo groupadd --system app
+sudo useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
+sudo chown -R app:app /srv/app
+</code></pre>
+<h2 id="cause-3-inside-a-docker-image">Cause 3: inside a Docker image</h2>
+<p>Minimal images (Alpine, <code>-slim</code>, distroless) have very few users, and a <code>RUN chown</code> placed before the user is created fails the build.</p>
+<p>Alpine (BusyBox tools):</p>
+<pre><code class="language-dockerfile">RUN addgroup -S app &amp;&amp; adduser -S -G app app
+RUN chown -R app:app /app
+USER app
+</code></pre>
+<p>Debian-based:</p>
+<pre><code class="language-dockerfile">RUN groupadd -r app &amp;&amp; useradd -r -g app app
+</code></pre>
+<p>Better: set ownership while copying, which also avoids an extra layer:</p>
+<pre><code class="language-dockerfile">COPY --chown=app:app . /app
+</code></pre>
+<h2 id="cause-4-syntax-mistakes">Cause 4: syntax mistakes</h2>
+<pre><code class="language-bash">chown app: app file      # space: &quot;app:&quot; is the owner, &quot;app&quot; is treated as a file
+chown app.app file       # dot separator is obsolete; use a colon
+chown &quot;app:app &quot; file    # trailing space inside quotes
+</code></pre>
+<p>Correct form: <code>chown user:group path</code>. <code>chown user: path</code> sets the group to the user's login group; <code>chown :group path</code> changes only the group.</p>
+<h2 id="fix-numeric-ids-always-work">Fix: numeric IDs always work</h2>
+<p><code>chown</code> accepts numeric UID/GID even if no account with that ID exists. This is the usual approach for volumes shared with containers:</p>
+<pre><code class="language-bash">sudo chown -R 1000:1000 ./data
+</code></pre>
+<p>Find the IDs a container runs as with <code>docker run --rm IMAGE id</code>.</p>
+<h2 id="cause-5-user-exists-but-lookups-fail">Cause 5: user exists but lookups fail</h2>
+<p>For LDAP/SSSD users, <code>getent passwd name</code> failing means the directory service is down or not configured on this host. Check <code>systemctl status sssd</code> and <code>/etc/nsswitch.conf</code> (the <code>passwd:</code> and <code>group:</code> lines).</p>
+<p>Note: a different error, <code>Operation not permitted</code>, means the name was fine but you lack permission (not root, or the filesystem doesn't support ownership, like some FAT/NTFS or network mounts).</p>
+<p class="upd">Last updated 2026-12-24.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-exec-entrypoint-permission-denied/">exec /usr/local/bin/docker-entrypoint.sh: permission denied</a></li><li><a href="/linux/linux-chmod-changing-permissions-operation-not-permitted/">chmod: changing permissions of &#x27;...&#x27;: Operation not permitted</a></li><li><a href="/linux/linux-mkdir-cannot-create-directory-permission-denied/">mkdir: cannot create directory: Permission denied</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

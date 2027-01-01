@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AH00558: apache2: Could not reliably determine the server&#x27;s fully qualified domain name — how to fix</title>
+<meta name="description" content="A warning, not an error: Apache has no global `ServerName` and couldn&#x27;t work out a fully qualified hostname for the machine, so it guessed an address. Apache still starts; set `ServerName` globally to silence it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-apache-ah00558-could-not-reliably-determine-the-servers-fully-qualified-domain-name/">
+<meta property="og:title" content="AH00558: apache2: Could not reliably determine the server&#x27;s fully qualified domain name — how to fix"><meta property="og:description" content="A warning, not an error: Apache has no global `ServerName` and couldn&#x27;t work out a fully qualified hostname for the machine, so it guessed an address. Apache still starts; set `ServerName` globally to silence it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-apache-ah00558-could-not-reliably-determine-the-servers-fully-qualified-domain-name/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "AH00558: apache2: Could not reliably determine the server's fully qualified domain name \u2014 how to fix", "description": "A warning, not an error: Apache has no global `ServerName` and couldn't work out a fully qualified hostname for the machine, so it guessed an address. Apache still starts; set `ServerName` globally to silence it.", "dateModified": "2026-12-16", "url": "https://errorfix-hollis.github.io/web/web-apache-ah00558-could-not-reliably-determine-the-servers-fully-qualified-domain-name/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "AH00558: apache2: Could not reliably determine the server's fully qualified domain name", "item": "https://errorfix-hollis.github.io/web/web-apache-ah00558-could-not-reliably-determine-the-servers-fully-qualified-domain-name/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>AH00558: apache2: Could not reliably determine the server&#x27;s fully qualified domain name — how to fix</h1>
+<pre class="err"><code>AH00558: apache2: Could not reliably determine the server&#x27;s fully qualified domain name, using 127.0.1.1. Set the &#x27;ServerName&#x27; directive globally to suppress this message
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Debian/Ubuntu: <code>echo 'ServerName localhost' | sudo tee /etc/apache2/conf-available/servername.conf &amp;&amp; sudo a2enconf servername &amp;&amp; sudo apache2ctl configtest &amp;&amp; sudo systemctl reload apache2</code>. RHEL/Fedora: add <code>ServerName localhost</code> to <code>/etc/httpd/conf/httpd.conf</code>. If Apache still fails to start, the real error is a different line.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Apache uses the server-wide <code>ServerName</code> to build self-referencing URLs (redirects, <code>UseCanonicalName</code>). When it's not set at the global level, Apache asks the OS for the machine's hostname and tries to resolve it to a fully qualified name. If that fails — common on fresh VMs, containers and laptops — it falls back to an IP address (often <code>127.0.1.1</code> from <code>/etc/hosts</code> on Debian/Ubuntu) and prints AH00558.</p>
+<p><code>ServerName</code> inside a <code>&lt;VirtualHost&gt;</code> does <strong>not</strong> suppress it; the check is for the main server config.</p>
+<h2 id="fix-1-set-servername-globally-debianubuntu">Fix 1: set ServerName globally (Debian/Ubuntu)</h2>
+<pre><code class="language-bash">echo 'ServerName localhost' | sudo tee /etc/apache2/conf-available/servername.conf
+sudo a2enconf servername
+sudo apache2ctl configtest      # should print &quot;Syntax OK&quot;
+sudo systemctl reload apache2
+</code></pre>
+<p>Use your real hostname instead of <code>localhost</code> if you like (e.g. <code>ServerName www.example.com</code>). Appending the line directly to <code>/etc/apache2/apache2.conf</code> also works; the separate conf file just survives package upgrades more cleanly.</p>
+<h2 id="fix-2-rhel-centos-rocky-fedora-httpd">Fix 2: RHEL, CentOS, Rocky, Fedora (httpd)</h2>
+<p>Edit <code>/etc/httpd/conf/httpd.conf</code>; there is a commented <code>#ServerName www.example.com:80</code> line. Replace it with:</p>
+<pre><code class="language-apache">ServerName localhost
+</code></pre>
+<pre><code class="language-bash">sudo apachectl configtest
+sudo systemctl reload httpd
+</code></pre>
+<h2 id="fix-3-docker-httpd-and-phpapache-images">Fix 3: Docker <code>httpd</code> and <code>php:apache</code> images</h2>
+<p>The message appears on every container start. Add the directive in the image:</p>
+<pre><code class="language-dockerfile"># php:*-apache (Debian-based, apache2 layout)
+RUN echo 'ServerName localhost' &gt; /etc/apache2/conf-available/servername.conf \
+ &amp;&amp; a2enconf servername
+</code></pre>
+<pre><code class="language-dockerfile"># official httpd image
+RUN echo 'ServerName localhost' &gt;&gt; /usr/local/apache2/conf/httpd.conf
+</code></pre>
+<h2 id="fix-4-fix-the-hostname-instead">Fix 4: fix the hostname instead</h2>
+<p>If you'd rather have Apache detect the name correctly, give the host a resolvable FQDN:</p>
+<pre><code class="language-bash">hostnamectl                       # current hostname
+sudo hostnamectl set-hostname web1.example.com
+</code></pre>
+<p>and make sure <code>/etc/hosts</code> maps it:</p>
+<pre><code>127.0.1.1   web1.example.com web1
+</code></pre>
+<h2 id="apache-still-doesnt-start">Apache still doesn't start?</h2>
+<p>AH00558 never stops Apache on its own. If <code>systemctl start apache2</code> fails, read the full output:</p>
+<pre><code class="language-bash">sudo apache2ctl configtest
+sudo journalctl -u apache2 -n 50 --no-pager
+</code></pre>
+<p>The usual real causes are a port already in use (<code>AH00072: make_sock: could not bind to address [::]:80</code>), a syntax error in a site config, or a module directive used without the module enabled (e.g. <code>Invalid command 'RewriteEngine'</code> → <code>sudo a2enmod rewrite</code>).</p>
+<p class="upd">Last updated 2026-12-16.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-job-for-service-failed-because-the-control-process-exited-with-error-code/">Job for X.service failed because the control process exited with error code</a></li><li><a href="/linux/linux-sudo-unable-to-resolve-host/">sudo: unable to resolve host</a></li><li><a href="/web/web-nginx-bind-address-already-in-use/">nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

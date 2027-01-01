@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Refused to execute script because its MIME type (&#x27;text/html&#x27;) is not executable — how to fix</title>
+<meta name="description" content="The browser requested a JavaScript file but got back an HTML page, almost always a 404 page or the SPA&#x27;s index.html served by a catch-all fallback. Fix the script URL (base path) or the server routing; the MIME type is just the symptom.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-refused-to-execute-script-mime-type-text-html/">
+<meta property="og:title" content="Refused to execute script because its MIME type (&#x27;text/html&#x27;) is not executable — how to fix"><meta property="og:description" content="The browser requested a JavaScript file but got back an HTML page, almost always a 404 page or the SPA&#x27;s index.html served by a catch-all fallback. Fix the script URL (base path) or the server routing; the MIME type is just the symptom.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-refused-to-execute-script-mime-type-text-html/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Refused to execute script because its MIME type ('text/html') is not executable \u2014 how to fix", "description": "The browser requested a JavaScript file but got back an HTML page, almost always a 404 page or the SPA's index.html served by a catch-all fallback. Fix the script URL (base path) or the server routing; the MIME type is just the symptom.", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/web/web-refused-to-execute-script-mime-type-text-html/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "Refused to execute script because its MIME type ('text/html') is not executable", "item": "https://errorfix-hollis.github.io/web/web-refused-to-execute-script-mime-type-text-html/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>Refused to execute script because its MIME type (&#x27;text/html&#x27;) is not executable — how to fix</h1>
+<pre class="err"><code>Refused to execute script from &#x27;https://example.com/static/js/main.js&#x27; because its MIME type (&#x27;text/html&#x27;) is not executable, and strict MIME type checking is enabled.
+Failed to load module script: Expected a JavaScript module script but the server responded with a MIME type of &quot;text/html&quot;. Strict MIME type checking is enforced for module scripts per HTML spec.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Open the script URL directly (or <code>curl -I &lt;url&gt;</code>): if it returns HTML, the file isn't where the page thinks. Fix the build's base path (Vite <code>base: '/subdir/'</code>, CRA <code>homepage</code>, Angular <code>--base-href</code>), use absolute asset paths, deploy the asset files, and make sure your SPA fallback doesn't catch <code>/assets/</code> or <code>.js</code> requests.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Browsers check the <code>Content-Type</code> of scripts. With <code>X-Content-Type-Options: nosniff</code> (classic scripts) and always for <code>&lt;script type="module"&gt;</code>, a response labeled <code>text/html</code> is not run as JavaScript. Stylesheets get a matching error: <code>Refused to apply style ... because its MIME type ('text/html') is not a supported stylesheet MIME type</code>.</p>
+<p>A real JavaScript file served as <code>text/html</code> is rare. Usually the server returned an <strong>HTML page</strong> for that URL: a 404 page, a login redirect, or your app's <code>index.html</code>. Without strict checking the same problem shows up as <code>Uncaught SyntaxError: Unexpected token '&lt;'</code>.</p>
+<p>Check what the URL actually returns:</p>
+<pre><code class="language-bash">curl -sI https://example.com/static/js/main.js | grep -i -E '^(HTTP|content-type)'
+curl -s https://example.com/static/js/main.js | head -5
+</code></pre>
+<p>Or open DevTools -&gt; Network, click the script and look at Status and Response.</p>
+<h2 id="cause-1-wrong-base-path-app-deployed-in-a-subfolder">Cause 1: wrong base path (app deployed in a subfolder)</h2>
+<p>If the site lives at <code>https://user.github.io/my-app/</code> but the HTML references <code>/assets/index.js</code>, the browser requests <code>https://user.github.io/assets/index.js</code>, which doesn't exist.</p>
+<p>Vite (<code>vite.config.js</code>):</p>
+<pre><code class="language-js">export default defineConfig({
+  base: '/my-app/',
+});
+</code></pre>
+<p>Create React App (<code>package.json</code>):</p>
+<pre><code class="language-json">&quot;homepage&quot;: &quot;https://user.github.io/my-app&quot;
+</code></pre>
+<p>Angular:</p>
+<pre><code class="language-bash">ng build --base-href /my-app/
+</code></pre>
+<p>Rebuild and redeploy after changing it.</p>
+<h2 id="cause-2-relative-script-paths-on-nested-routes">Cause 2: relative script paths on nested routes</h2>
+<p><code>&lt;script src="main.js"&gt;</code> on the page <code>/users/42</code> resolves to <code>/users/main.js</code>. The SPA fallback answers with <code>index.html</code>, hence <code>text/html</code>. Use root-relative paths (<code>/main.js</code>) or the base path setting above, and check <code>&lt;base href&gt;</code> in your HTML.</p>
+<h2 id="cause-3-the-spa-fallback-catches-asset-requests">Cause 3: the SPA fallback catches asset requests</h2>
+<p>A catch-all route that returns <code>index.html</code> for <em>every</em> unknown URL hides missing assets. In nginx, <code>try_files</code> serves real files first and only falls back for misses:</p>
+<pre><code class="language-nginx">location / {
+    try_files $uri $uri/ /index.html;
+}
+</code></pre>
+<p>If assets are still answered with HTML, the files aren't in the <code>root</code> directory. Check that the build output (<code>dist/</code> or <code>build/</code>) was fully deployed. In Express, register <code>express.static</code> <strong>before</strong> the <code>*</code> fallback route.</p>
+<h2 id="cause-4-stale-html-after-a-deploy">Cause 4: stale HTML after a deploy</h2>
+<p>Hashed filenames (<code>index-3f2a1c.js</code>) change on every build. A cached old <code>index.html</code> or a service worker still references files that the new deploy deleted, so they 404 to HTML. Hard-reload, unregister the service worker (DevTools -&gt; Application), and avoid long cache lifetimes on <code>index.html</code>.</p>
+<h2 id="cause-5-the-server-really-sends-the-wrong-type">Cause 5: the server really sends the wrong type</h2>
+<p>If the response body <em>is</em> your JavaScript but the header says <code>text/html</code> or <code>text/plain</code>, the server's MIME mapping is missing. In nginx make sure <code>include mime.types;</code> is in the <code>http</code> block; <code>.mjs</code> files need <code>application/javascript</code> (or <code>text/javascript</code>) as well. You can look up status codes with the <a href="/tools/http-status-codes/">HTTP status codes</a> tool.</p>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-failed-to-resolve-module-specifier/">TypeError: Failed to resolve module specifier</a></li><li><a href="/javascript/js-uncaught-syntaxerror-unexpected-token-lt/">Uncaught SyntaxError: Unexpected token &#x27;&lt;&#x27;</a></li><li><a href="/web/web-nginx-404-not-found-on-refresh-spa-routes/">404 Not Found on page refresh (React/Vue/Angular routes)</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

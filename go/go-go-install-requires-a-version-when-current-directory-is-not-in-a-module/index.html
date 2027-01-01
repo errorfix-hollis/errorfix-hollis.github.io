@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>go: &#x27;go install&#x27; requires a version when current directory is not in a module — how to fix</title>
+<meta name="description" content="Outside a Go module, go install needs an explicit version suffix for remote packages. Add @latest or a tag, or run it inside your module; plus how to get the installed binary on PATH.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-go-install-requires-a-version-when-current-directory-is-not-in-a-module/">
+<meta property="og:title" content="go: &#x27;go install&#x27; requires a version when current directory is not in a module — how to fix"><meta property="og:description" content="Outside a Go module, go install needs an explicit version suffix for remote packages. Add @latest or a tag, or run it inside your module; plus how to get the installed binary on PATH.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-go-install-requires-a-version-when-current-directory-is-not-in-a-module/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "go: 'go install' requires a version when current directory is not in a module \u2014 how to fix", "description": "Outside a Go module, go install needs an explicit version suffix for remote packages. Add @latest or a tag, or run it inside your module; plus how to get the installed binary on PATH.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/go/go-go-install-requires-a-version-when-current-directory-is-not-in-a-module/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "go: 'go install' requires a version when current directory is not in a module", "item": "https://errorfix-hollis.github.io/go/go-go-install-requires-a-version-when-current-directory-is-not-in-a-module/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>go: &#x27;go install&#x27; requires a version when current directory is not in a module — how to fix</h1>
+<pre class="err"><code>$ go install github.com/golangci/golangci-lint/cmd/golangci-lint
+go: &#x27;go install&#x27; requires a version when current directory is not in a module
+	Try &#x27;go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest&#x27; to install the latest version
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add a version: <code>go install github.com/user/tool/cmd/tool@latest</code> (or <code>@v1.2.3</code>). The binary goes to <code>$(go env GOPATH)/bin</code> (or <code>GOBIN</code>), so add that to PATH: <code>export PATH="$PATH:$(go env GOPATH)/bin"</code>. To build a package from your own module, run <code>go install ./cmd/tool</code> inside the module directory.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Since Go 1.16, <code>go install</code> works in two modes:</p>
+<ul>
+<li><strong><code>go install pkg@version</code></strong>: download that version and build it, ignoring any <code>go.mod</code> in the current directory. This is how you install tools.</li>
+<li><strong><code>go install pkg</code></strong> (no version): build the package using the module in the current directory, with the versions from its <code>go.mod</code>.</li>
+</ul>
+<p>You ran the second form in a directory that has no <code>go.mod</code>, so Go has no module to resolve the package from and asks for a version.</p>
+<h2 id="cause-1-installing-a-tool-from-an-old-readme">Cause 1: installing a tool from an old README</h2>
+<p>Many READMEs still say <code>go get -u github.com/...</code> or <code>go install github.com/...</code> without a version.</p>
+<h3 id="fix-1">Fix 1</h3>
+<p>Add <code>@latest</code> or a specific version:</p>
+<pre><code class="language-bash">go install golang.org/x/tools/gopls@latest
+go install honnef.co/go/tools/cmd/staticcheck@latest
+go install golang.org/x/tools/cmd/stringer@latest
+</code></pre>
+<p>Pin a version in scripts and CI so builds are repeatable.</p>
+<p>The path must point to a <code>main</code> package, often under <code>cmd/</code>. If you get <code>not a main package</code>, look in the repository for the <code>cmd/&lt;name&gt;</code> folder.</p>
+<h2 id="cause-2-using-go-get-to-install-binaries">Cause 2: using <code>go get</code> to install binaries</h2>
+<p>In current Go versions, <code>go get</code> only manages dependencies in <code>go.mod</code>; it no longer builds and installs commands. Outside a module it fails.</p>
+<h3 id="fix-2">Fix 2</h3>
+<p>Replace <code>go get -u example.com/tool</code> with <code>go install example.com/tool@latest</code>.</p>
+<h2 id="cause-3-you-meant-to-build-your-own-project">Cause 3: you meant to build your own project</h2>
+<p>You are in the wrong directory, or the project doesn't have a <code>go.mod</code> yet.</p>
+<h3 id="fix-3">Fix 3</h3>
+<pre><code class="language-bash">cd ~/src/myproject       # the folder with go.mod
+go install ./cmd/myapp   # or: go install .
+</code></pre>
+<p>If there is no <code>go.mod</code>, create one first:</p>
+<pre><code class="language-bash">go mod init example.com/myproject
+go mod tidy
+</code></pre>
+<h2 id="cause-4-the-module-uses-replace-directives">Cause 4: the module uses replace directives</h2>
+<p><code>go install pkg@version</code> refuses modules whose <code>go.mod</code> contains <code>replace</code> or <code>exclude</code> directives, because the result would differ from a normal build. The error says so explicitly.</p>
+<h3 id="fix-4">Fix 4</h3>
+<p>Clone the repository and install from inside it:</p>
+<pre><code class="language-bash">git clone https://github.com/user/tool
+cd tool
+go install ./cmd/tool
+</code></pre>
+<h2 id="after-installing-command-not-found">After installing: command not found</h2>
+<p>Installed binaries go to <code>GOBIN</code> if set, otherwise <code>$(go env GOPATH)/bin</code> (usually <code>~/go/bin</code>). Add it to PATH:</p>
+<pre><code class="language-bash">echo 'export PATH=&quot;$PATH:$(go env GOPATH)/bin&quot;' &gt;&gt; ~/.bashrc
+source ~/.bashrc
+</code></pre>
+<p>On Windows the folder is <code>%USERPROFILE%\go\bin</code>; add it in <strong>Environment Variables</strong> and open a new terminal.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li><li><a href="/go/go-command-not-found/">go: command not found</a></li><li><a href="/go/go-no-required-module-provides-package/">no required module provides package</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

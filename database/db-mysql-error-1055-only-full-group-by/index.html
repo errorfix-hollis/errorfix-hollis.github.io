@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1055 (42000): Expression #1 of SELECT list is not in GROUP BY clause ... incompatible with sql_mode=only_full_group_by (MySQL) — how to fix</title>
+<meta name="description" content="Your query selects a column that is neither in GROUP BY nor inside an aggregate function, so MySQL can&#x27;t know which row&#x27;s value to return. `ONLY_FULL_GROUP_BY` is on by default since MySQL 5.7.5.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1055-only-full-group-by/">
+<meta property="og:title" content="ERROR 1055 (42000): Expression #1 of SELECT list is not in GROUP BY clause ... incompatible with sql_mode=only_full_group_by (MySQL) — how to fix"><meta property="og:description" content="Your query selects a column that is neither in GROUP BY nor inside an aggregate function, so MySQL can&#x27;t know which row&#x27;s value to return. `ONLY_FULL_GROUP_BY` is on by default since MySQL 5.7.5.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1055-only-full-group-by/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1055 (42000): Expression #1 of SELECT list is not in GROUP BY clause ... incompatible with sql_mode=only_full_group_by (MySQL) \u2014 how to fix", "description": "Your query selects a column that is neither in GROUP BY nor inside an aggregate function, so MySQL can't know which row's value to return. `ONLY_FULL_GROUP_BY` is on by default since MySQL 5.7.5.", "dateModified": "2026-11-29", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1055-only-full-group-by/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1055 (42000): Expression #1 of SELECT list is not in GROUP BY clause ... incompatible with sql_mode=only_full_group_by", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1055-only-full-group-by/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1055 (42000): Expression #1 of SELECT list is not in GROUP BY clause ... incompatible with sql_mode=only_full_group_by (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1055 (42000): Expression #2 of SELECT list is not in GROUP BY clause and contains nonaggregated column &#x27;shop.orders.created_at&#x27; which is not functionally dependent on columns in GROUP BY clause; this is incompatible with sql_mode=only_full_group_by
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Fix the query: add the column to <code>GROUP BY</code>, wrap it in an aggregate (<code>MAX(created_at)</code>), or use <code>ANY_VALUE(created_at)</code> if any value is fine. Only as a last resort, remove the mode for the session: <code>SET SESSION sql_mode = (SELECT REPLACE(@@sql_mode, 'ONLY_FULL_GROUP_BY', ''));</code></p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>GROUP BY customer_id</code> collapses all rows of one customer into one result row. If you also select <code>created_at</code>, that customer may have many different <code>created_at</code> values, and the query doesn't say which one to show.</p>
+<pre><code class="language-sql">SELECT customer_id, created_at, COUNT(*)
+FROM orders
+GROUP BY customer_id;          -- ERROR 1055
+</code></pre>
+<p>With <code>ONLY_FULL_GROUP_BY</code> (default since MySQL 5.7.5, also in 8.x) MySQL rejects such queries instead of returning an arbitrary value. Older MySQL silently picked one, which is why upgraded apps suddenly break. The PostgreSQL equivalent is "column must appear in the GROUP BY clause".</p>
+<p>Check the active mode:</p>
+<pre><code class="language-sql">SELECT @@GLOBAL.sql_mode, @@SESSION.sql_mode;
+</code></pre>
+<h2 id="fix-1-aggregate-the-column">Fix 1: aggregate the column</h2>
+<p>Decide what you actually want per group:</p>
+<pre><code class="language-sql">SELECT customer_id,
+       MAX(created_at) AS last_order,
+       COUNT(*)        AS orders
+FROM orders
+GROUP BY customer_id;
+</code></pre>
+<p><code>MIN</code>, <code>MAX</code>, <code>SUM</code>, <code>AVG</code>, <code>COUNT</code> and <code>GROUP_CONCAT</code> are all valid.</p>
+<h2 id="fix-2-add-it-to-group-by">Fix 2: add it to GROUP BY</h2>
+<p>If you want one row per combination, group by both:</p>
+<pre><code class="language-sql">SELECT customer_id, status, COUNT(*)
+FROM orders
+GROUP BY customer_id, status;
+</code></pre>
+<p>MySQL also accepts columns that are <em>functionally dependent</em> on the grouped columns. If you group by a table's primary key, you may select any other column of that table:</p>
+<pre><code class="language-sql">SELECT c.id, c.name, COUNT(o.id)
+FROM customers c
+JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id;                 -- c.name is allowed: c.id is the PK
+</code></pre>
+<h2 id="fix-3-any_value-when-any-row-is-fine">Fix 3: <code>ANY_VALUE()</code> when any row is fine</h2>
+<p>If all values in the group are the same anyway, or you really don't care which one you get:</p>
+<pre><code class="language-sql">SELECT customer_id, ANY_VALUE(customer_email), COUNT(*)
+FROM orders
+GROUP BY customer_id;
+</code></pre>
+<p>This keeps <code>ONLY_FULL_GROUP_BY</code> on for everything else.</p>
+<h2 id="fix-4-you-want-the-whole-latest-row-per-group">Fix 4: you want the whole latest row per group</h2>
+<p>"Latest order per customer" is a greatest-n-per-group problem, not a GROUP BY one. On MySQL 8 use a window function:</p>
+<pre><code class="language-sql">SELECT *
+FROM (
+  SELECT o.*,
+         ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY created_at DESC) AS rn
+  FROM orders o
+) t
+WHERE rn = 1;
+</code></pre>
+<h2 id="fix-5-disable-the-mode-legacy-code-only">Fix 5: disable the mode (legacy code only)</h2>
+<p>This restores the old, nondeterministic behaviour. Prefer fixing queries.</p>
+<p>For the current session:</p>
+<pre><code class="language-sql">SET SESSION sql_mode = (SELECT REPLACE(@@sql_mode, 'ONLY_FULL_GROUP_BY', ''));
+</code></pre>
+<p>Permanently, in <code>my.cnf</code> under <code>[mysqld]</code>, list the modes you want without it (copy the rest from <code>SELECT @@GLOBAL.sql_mode</code>), then restart MySQL:</p>
+<pre><code class="language-ini">[mysqld]
+sql_mode = STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+</code></pre>
+<p><code>SET GLOBAL sql_mode = ...</code> works too but is lost on restart.</p>
+<h2 id="laravel">Laravel</h2>
+<p>Laravel's MySQL connection sets a strict <code>sql_mode</code> that includes <code>ONLY_FULL_GROUP_BY</code> when <code>'strict' =&gt; true</code> in <code>config/database.php</code>. Rather than setting <code>strict</code> to <code>false</code> (which also disables other checks), fix the query or set an explicit <code>'modes' =&gt; [...]</code> list without <code>ONLY_FULL_GROUP_BY</code>.</p>
+<p>Long queries are easier to check with the <a href="/tools/sql-formatter/">SQL formatter</a>.</p>
+<p class="upd">Last updated 2026-11-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1054-unknown-column-in-field-list/">ERROR 1054 (42S22): Unknown column in &#x27;field list&#x27;</a></li><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-postgres-column-must-appear-in-the-group-by-clause/">ERROR: column must appear in the GROUP BY clause or be used in an aggregate function</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

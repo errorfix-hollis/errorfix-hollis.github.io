@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: Class constructor X cannot be invoked without &#x27;new&#x27; (JavaScript) — how to fix</title>
+<meta name="description" content="A JavaScript class was called like a normal function. Either `new` is missing in your code, or your code is compiled to ES5 and extends a real ES6 class. Add `new`, or raise the compile target to ES2015 or later.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-class-constructor-cannot-be-invoked-without-new/">
+<meta property="og:title" content="TypeError: Class constructor X cannot be invoked without &#x27;new&#x27; (JavaScript) — how to fix"><meta property="og:description" content="A JavaScript class was called like a normal function. Either `new` is missing in your code, or your code is compiled to ES5 and extends a real ES6 class. Add `new`, or raise the compile target to ES2015 or later.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-class-constructor-cannot-be-invoked-without-new/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: Class constructor X cannot be invoked without 'new' (JavaScript) \u2014 how to fix", "description": "A JavaScript class was called like a normal function. Either `new` is missing in your code, or your code is compiled to ES5 and extends a real ES6 class. Add `new`, or raise the compile target to ES2015 or later.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/javascript/js-class-constructor-cannot-be-invoked-without-new/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: Class constructor X cannot be invoked without 'new'", "item": "https://errorfix-hollis.github.io/javascript/js-class-constructor-cannot-be-invoked-without-new/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TypeError: Class constructor X cannot be invoked without &#x27;new&#x27; (JavaScript) — how to fix</h1>
+<pre class="err"><code>TypeError: Class constructor A cannot be invoked without &#x27;new&#x27;
+TypeError: Class constructor Base cannot be invoked without &#x27;new&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add <code>new</code>: <code>const a = new A()</code>, and in callbacks <code>items.map(v =&gt; new A(v))</code>. If you didn't call it yourself and the error comes from <code>class X extends Y</code>, your build turns classes into ES5 functions: set <code>"target": "ES2015"</code> or later in <code>tsconfig.json</code>, or update Babel to 7.9 or later, then rebuild.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Old-style constructor functions could be called with or without <code>new</code>. ES6 classes can't: calling one without <code>new</code> always throws. The name in the message is the class that was called.</p>
+<h2 id="cause-1-new-is-missing">Cause 1: <code>new</code> is missing</h2>
+<pre><code class="language-js">class User {
+  constructor(name) { this.name = name; }
+}
+
+const u = User('Ada');      // TypeError
+const u = new User('Ada');  // correct
+</code></pre>
+<h2 id="cause-2-the-class-is-passed-as-a-callback">Cause 2: the class is passed as a callback</h2>
+<p><code>map</code> and similar functions call whatever you give them without <code>new</code>:</p>
+<pre><code class="language-js">['Ada', 'Linus'].map(User);                  // TypeError
+['Ada', 'Linus'].map(name =&gt; new User(name)); // correct
+</code></pre>
+<p>The same happens when you hand a class to a library that expects a function or an instance. Check its documentation: it may want <code>new Plugin()</code> or <code>() =&gt; new Plugin()</code> instead of <code>Plugin</code>.</p>
+<h2 id="cause-3-es5-output-extends-an-es6-class">Cause 3: ES5 output extends an ES6 class</h2>
+<p>This is the confusing one, because your source code looks right:</p>
+<pre><code class="language-ts">import { Base } from 'some-library';
+
+class Child extends Base {}
+new Child();   // Class constructor Base cannot be invoked without 'new'
+</code></pre>
+<p>When TypeScript compiles to ES5, <code>class Child</code> becomes a function that calls the parent roughly like <code>Base.call(this)</code>. If the library ships real ES6 classes, that call isn't allowed. The fix is to stop compiling classes away.</p>
+<p><strong>TypeScript</strong>, in <code>tsconfig.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;compilerOptions&quot;: {
+    &quot;target&quot;: &quot;ES2015&quot;
+  }
+}
+</code></pre>
+<p>Any later target works as well. Check that your bundler or test runner really uses this file and doesn't set its own target.</p>
+<p><strong>Babel</strong>: since version 7.9, its ES5 output uses <code>Reflect.construct</code>, which can extend real classes. If you see this error with Babel, update <code>@babel/core</code> and <code>@babel/preset-env</code>. You can also choose targets that support classes, so they aren't compiled at all:</p>
+<pre><code class="language-json">{
+  &quot;presets&quot;: [[&quot;@babel/preset-env&quot;, { &quot;targets&quot;: { &quot;node&quot;: &quot;current&quot; } }]]
+}
+</code></pre>
+<p>Then delete the old build output and build again.</p>
+<p>If you must ship ES5, compile the library too, so that both sides are functions.</p>
+<h2 id="cause-4-old-inheritance-code-with-a-class-as-parent">Cause 4: old inheritance code with a class as parent</h2>
+<pre><code class="language-js">function Child() {
+  Base.call(this);          // TypeError if Base is a class
+}
+Child.prototype = Object.create(Base.prototype);
+</code></pre>
+<p>Rewrite it as a class:</p>
+<pre><code class="language-js">class Child extends Base {
+  constructor() {
+    super();
+  }
+}
+</code></pre>
+<p>If you can't, <code>Reflect.construct</code> creates the parent correctly:</p>
+<pre><code class="language-js">function Child() {
+  return Reflect.construct(Base, [], new.target);
+}
+Object.setPrototypeOf(Child.prototype, Base.prototype);
+Object.setPrototypeOf(Child, Base);
+</code></pre>
+<h2 id="built-in-classes">Built-in classes</h2>
+<p>Built-ins give a slightly different message for the same mistake: <code>Constructor Map requires 'new'</code> or <code>Promise constructor cannot be invoked without 'new'</code>. <code>Constructor Map requires 'new'</code> also appears when ES5 output extends <code>Map</code>, and the fix is the same as in cause 3.</p>
+<h2 id="if-you-want-to-allow-calls-without-new">If you want to allow calls without <code>new</code></h2>
+<p>Export a small factory function next to the class:</p>
+<pre><code class="language-js">export const createUser = (...args) =&gt; new User(...args);
+</code></pre>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-cannot-read-properties-of-undefined/">TypeError: Cannot read properties of undefined (reading &#x27;x&#x27;)</a></li><li><a href="/javascript/js-is-not-a-function/">TypeError: x is not a function</a></li><li><a href="/javascript/js-typeerror-is-not-a-constructor/">TypeError: X is not a constructor</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

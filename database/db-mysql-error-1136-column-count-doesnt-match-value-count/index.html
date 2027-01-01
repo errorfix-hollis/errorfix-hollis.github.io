@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1136 (21S01): Column count doesn&#x27;t match value count at row 1 (MySQL) — how to fix</title>
+<meta name="description" content="An INSERT supplies more or fewer values than the columns it targets. List the columns explicitly and give each row exactly one value per column.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1136-column-count-doesnt-match-value-count/">
+<meta property="og:title" content="ERROR 1136 (21S01): Column count doesn&#x27;t match value count at row 1 (MySQL) — how to fix"><meta property="og:description" content="An INSERT supplies more or fewer values than the columns it targets. List the columns explicitly and give each row exactly one value per column.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1136-column-count-doesnt-match-value-count/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1136 (21S01): Column count doesn't match value count at row 1 (MySQL) \u2014 how to fix", "description": "An INSERT supplies more or fewer values than the columns it targets. List the columns explicitly and give each row exactly one value per column.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1136-column-count-doesnt-match-value-count/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1136 (21S01): Column count doesn't match value count at row 1", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1136-column-count-doesnt-match-value-count/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1136 (21S01): Column count doesn&#x27;t match value count at row 1 (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1136 (21S01): Column count doesn&#x27;t match value count at row 1
+ER_WRONG_VALUE_COUNT_ON_ROW: Column count doesn&#x27;t match value count at row 1
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Name the columns: <code>INSERT INTO users (name, email) VALUES ('Ann', 'ann@example.com');</code>. Count the values in the row number shown in the error. If the INSERT looks right, check the table's triggers with <code>SHOW TRIGGERS</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>MySQL compares the number of target columns with the number of values in each row, and they differ. Nothing was inserted by that statement. The row number counts the value lists in the statement, so <code>at row 2</code> means the second <code>(...)</code> group.</p>
+<p>The examples use this table:</p>
+<pre><code class="language-sql">CREATE TABLE users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(20) NOT NULL,
+  email VARCHAR(50),
+  created TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+</code></pre>
+<h2 id="cause-1-no-column-list">Cause 1: no column list</h2>
+<p>Without a column list, you must supply a value for every column, including the auto-increment id and columns with defaults:</p>
+<pre><code class="language-sql">-- Wrong: 4 columns, 2 values
+INSERT INTO users VALUES ('Ann', 'ann@example.com');
+
+-- Right
+INSERT INTO users (name, email) VALUES ('Ann', 'ann@example.com');
+</code></pre>
+<p>This is also why an old INSERT breaks after someone adds a column. A column list keeps it working, as long as the new column is nullable or has a default. If you really want every column, use <code>DEFAULT</code> as a placeholder:</p>
+<pre><code class="language-sql">INSERT INTO users VALUES (DEFAULT, 'Ann', 'ann@example.com', DEFAULT);
+</code></pre>
+<h2 id="cause-2-one-row-in-a-bulk-insert-is-short">Cause 2: one row in a bulk insert is short</h2>
+<pre><code class="language-sql">-- Error at row 2
+INSERT INTO users (name, email) VALUES
+  ('Ann', 'ann@example.com'),
+  ('Bob');
+
+-- Right
+INSERT INTO users (name, email) VALUES
+  ('Ann', 'ann@example.com'),
+  ('Bob', NULL);
+</code></pre>
+<h2 id="cause-3-quotes-or-parentheses-in-the-wrong-place">Cause 3: quotes or parentheses in the wrong place</h2>
+<p><code>'Al,Bo'</code> is one value; <code>'Al','Bo'</code> is two. An extra pair of parentheses also turns the whole row into a single value:</p>
+<pre><code class="language-sql">-- Wrong
+INSERT INTO users (name, email) VALUES (('Cy', 'cy@example.com'));
+
+-- Right
+INSERT INTO users (name, email) VALUES ('Cy', 'cy@example.com');
+</code></pre>
+<p>If the SQL is built by joining strings, print the final statement and count. The <a href="/tools/sql-formatter/">SQL formatter</a> makes long ones readable. Better still, use placeholders so a comma or quote in the data can't change the number of values.</p>
+<h2 id="cause-4-insert-select-with-different-columns">Cause 4: INSERT ... SELECT with different columns</h2>
+<pre><code class="language-sql">-- Wrong: archive has 2 columns, users has 4
+INSERT INTO archive SELECT * FROM users;
+
+-- Right
+INSERT INTO archive (id, name) SELECT id, name FROM users;
+</code></pre>
+<p>Compare the two tables with <code>SHOW COLUMNS FROM users;</code> and <code>SHOW COLUMNS FROM archive;</code>.</p>
+<h2 id="cause-5-a-trigger-contains-the-broken-insert">Cause 5: a trigger contains the broken INSERT</h2>
+<p>If your statement is correct, a trigger on the table may be running another INSERT that isn't. MySQL reports the same error without naming the trigger:</p>
+<pre><code class="language-sql">SHOW TRIGGERS;
+</code></pre>
+<p>Look at the <code>Statement</code> column for an <code>INSERT INTO log VALUES (...)</code> without a column list. Drop the trigger and create it again with the columns named.</p>
+<h2 id="cause-6-wrong-nesting-in-nodes-mysql2">Cause 6: wrong nesting in Node's mysql2</h2>
+<p>With <code>query()</code> and a bulk <code>VALUES ?</code>, the parameter is an array of rows inside the parameters array:</p>
+<pre><code class="language-js">const rows = [['Ann', 'ann@example.com'], ['Bob', 'bob@example.com']];
+await pool.query('INSERT INTO users (name, email) VALUES ?', [rows]);
+</code></pre>
+<p>For a single row, use one <code>?</code> per value:</p>
+<pre><code class="language-js">await pool.query('INSERT INTO users (name, email) VALUES (?, ?)', ['Ann', 'ann@example.com']);
+</code></pre>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1054-unknown-column-in-field-list/">ERROR 1054 (42S22): Unknown column in &#x27;field list&#x27;</a></li><li><a href="/database/db-mysql-error-1064-you-have-an-error-in-your-sql-syntax/">ERROR 1064 (42000): You have an error in your SQL syntax</a></li><li><a href="/database/db-mysql-error-1364-field-doesnt-have-a-default-value/">ERROR 1364 (HY000): Field doesn&#x27;t have a default value</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

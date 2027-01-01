@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>/usr/bin/ssh-copy-id: ERROR: No identities found — how to fix</title>
+<meta name="description" content="ssh-copy-id couldn&#x27;t find a public key to copy. You haven&#x27;t generated a key pair yet, your key has a non-default name, or you ran it as a different user (e.g. with sudo) whose ~/.ssh is empty.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/ssh/ssh-copy-id-error-no-identities-found/">
+<meta property="og:title" content="/usr/bin/ssh-copy-id: ERROR: No identities found — how to fix"><meta property="og:description" content="ssh-copy-id couldn&#x27;t find a public key to copy. You haven&#x27;t generated a key pair yet, your key has a non-default name, or you ran it as a different user (e.g. with sudo) whose ~/.ssh is empty.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/ssh/ssh-copy-id-error-no-identities-found/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "/usr/bin/ssh-copy-id: ERROR: No identities found \u2014 how to fix", "description": "ssh-copy-id couldn't find a public key to copy. You haven't generated a key pair yet, your key has a non-default name, or you ran it as a different user (e.g. with sudo) whose ~/.ssh is empty.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/ssh/ssh-copy-id-error-no-identities-found/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "SSH", "item": "https://errorfix-hollis.github.io/ssh/"}, {"@type": "ListItem", "position": 3, "name": "/usr/bin/ssh-copy-id: ERROR: No identities found", "item": "https://errorfix-hollis.github.io/ssh/ssh-copy-id-error-no-identities-found/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/ssh/">SSH</a></p>
+<article><h1>/usr/bin/ssh-copy-id: ERROR: No identities found — how to fix</h1>
+<pre class="err"><code>/usr/bin/ssh-copy-id: ERROR: No identities found
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Create a key if you have none: <code>ssh-keygen -t ed25519</code>, then <code>ssh-copy-id user@host</code>. If the key has a custom name, point at it: <code>ssh-copy-id -i ~/.ssh/mykey.pub user@host</code>. Don't run ssh-copy-id with sudo (it looks in /root/.ssh).</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>ssh-copy-id</code> appends a public key to <code>~/.ssh/authorized_keys</code> on the remote host. To find the key, it first asks your ssh-agent (<code>ssh-add -L</code>) for loaded keys and otherwise looks for the default public key files in your <code>~/.ssh</code> (like <code>id_ed25519.pub</code>, <code>id_rsa.pub</code>). If neither gives it anything, it stops with <em>No identities found</em> before connecting.</p>
+<p>Check what you have:</p>
+<pre><code class="language-bash">ls -l ~/.ssh/
+ssh-add -L
+</code></pre>
+<h2 id="cause-1-you-have-no-key-yet">Cause 1: you have no key yet</h2>
+<h3 id="fix-1-generate-one">Fix 1: generate one</h3>
+<pre><code class="language-bash">ssh-keygen -t ed25519 -C &quot;you@example.com&quot;
+</code></pre>
+<p>Accept the default path (<code>~/.ssh/id_ed25519</code>) and optionally set a passphrase. Then:</p>
+<pre><code class="language-bash">ssh-copy-id user@server
+ssh user@server          # should log in without the account password
+</code></pre>
+<p>Use <code>-t rsa -b 4096</code> only if the server is too old to support Ed25519.</p>
+<h2 id="cause-2-the-key-has-a-custom-name-or-location">Cause 2: the key has a custom name or location</h2>
+<p>Keys like <code>~/.ssh/work_key</code> or <code>~/.ssh/aws.pem</code> aren't picked up automatically.</p>
+<h3 id="fix-2-pass-it-with-i">Fix 2: pass it with -i</h3>
+<pre><code class="language-bash">ssh-copy-id -i ~/.ssh/work_key.pub user@server
+</code></pre>
+<p>If you only have the private key (common with <code>.pem</code> files from cloud providers), derive the public key first:</p>
+<pre><code class="language-bash">ssh-keygen -y -f ~/.ssh/aws.pem &gt; ~/.ssh/aws.pub
+ssh-copy-id -i ~/.ssh/aws.pub user@server
+</code></pre>
+<p>For later logins with a non-default key, add it to <code>~/.ssh/config</code>:</p>
+<pre><code>Host server
+    HostName server.example.com
+    User user
+    IdentityFile ~/.ssh/work_key
+</code></pre>
+<h2 id="cause-3-running-with-sudo-or-as-another-user">Cause 3: running with sudo or as another user</h2>
+<p><code>sudo ssh-copy-id user@server</code> runs as root and looks in <code>/root/.ssh/</code>, where you probably have no key. Run it as the user whose key you want to install, without sudo. The remote side doesn't need sudo either: the key goes into the home directory of the <em>remote</em> user you log in as.</p>
+<p>The same applies to scripts run by cron or CI: they use the home directory of whatever user they run as.</p>
+<h2 id="cause-4-windows-has-no-ssh-copy-id">Cause 4: Windows has no ssh-copy-id</h2>
+<p>Windows' built-in OpenSSH client doesn't include <code>ssh-copy-id</code>. In PowerShell, do the same thing manually:</p>
+<pre><code class="language-powershell">ssh-keygen -t ed25519
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh user@server &quot;mkdir -p ~/.ssh &amp;&amp; chmod 700 ~/.ssh &amp;&amp; cat &gt;&gt; ~/.ssh/authorized_keys &amp;&amp; chmod 600 ~/.ssh/authorized_keys&quot;
+</code></pre>
+<p>(This assumes the server is Linux/macOS. For a Windows OpenSSH server, admin accounts use <code>C:\ProgramData\ssh\administrators_authorized_keys</code> instead.)</p>
+<h2 id="after-copying-still-asked-for-a-password">After copying: still asked for a password?</h2>
+<p>If ssh-copy-id succeeded but login still prompts for a password, the server is ignoring the key. Common reasons: wrong permissions on the remote <code>~/.ssh</code> (must be <code>700</code>) or <code>authorized_keys</code> (<code>600</code>), home directory writable by others, or <code>PubkeyAuthentication no</code> in <code>sshd_config</code>. Debug with:</p>
+<pre><code class="language-bash">ssh -v user@server
+</code></pre>
+<p>and look for <code>Offering public key</code> / <code>Server accepts key</code> lines.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/ssh/ssh-agent-refused-operation/">sign_and_send_pubkey: signing failed: agent refused operation</a></li><li><a href="/ssh/ssh-authentication-refused-bad-ownership-or-modes/">Authentication refused: bad ownership or modes for directory /home/user/.ssh</a></li><li><a href="/ssh/ssh-permission-denied-publickey/">Permission denied (publickey)</a></li><li><a href="/ssh/ssh-bad-configuration-option/">Bad configuration option</a></li><li><a href="/ssh/ssh-bad-owner-or-permissions-on-ssh-config/">Bad owner or permissions on ~/.ssh/config</a></li><li><a href="/ssh/ssh-channel-open-failed-administratively-prohibited/">channel 0: open failed: administratively prohibited: open failed</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

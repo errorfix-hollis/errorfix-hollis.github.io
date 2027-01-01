@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>error[E0004]: non-exhaustive patterns (Rust) — how to fix</title>
+<meta name="description" content="A match expression doesn&#x27;t handle every possible value of the type. Rust requires matches to be exhaustive, so a missing enum variant, integer range, None, or slice shape is a compile error.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-e0004-non-exhaustive-patterns/">
+<meta property="og:title" content="error[E0004]: non-exhaustive patterns (Rust) — how to fix"><meta property="og:description" content="A match expression doesn&#x27;t handle every possible value of the type. Rust requires matches to be exhaustive, so a missing enum variant, integer range, None, or slice shape is a compile error.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-e0004-non-exhaustive-patterns/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "error[E0004]: non-exhaustive patterns (Rust) \u2014 how to fix", "description": "A match expression doesn't handle every possible value of the type. Rust requires matches to be exhaustive, so a missing enum variant, integer range, None, or slice shape is a compile error.", "dateModified": "2026-12-03", "url": "https://errorfix-hollis.github.io/rust/rust-e0004-non-exhaustive-patterns/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "error[E0004]: non-exhaustive patterns", "item": "https://errorfix-hollis.github.io/rust/rust-e0004-non-exhaustive-patterns/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>error[E0004]: non-exhaustive patterns (Rust) — how to fix</h1>
+<pre class="err"><code>error[E0004]: non-exhaustive patterns: `Direction::West` not covered
+ --&gt; src/main.rs:9:11
+  |
+9 |     match dir {
+  |           ^^^ pattern `Direction::West` not covered
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add an arm for each value the compiler lists as not covered, or add a catch-all <code>_ =&gt; ...</code> arm at the end. For <code>Option</code>/<code>Result</code> handle both <code>Some</code>/<code>None</code> (<code>Ok</code>/<code>Err</code>); for integers and strings you almost always need <code>_</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In Rust, a <code>match</code> must cover every value its input could have. The compiler checks this and lists the patterns you missed. This is a feature: when you add a new enum variant later, every <code>match</code> that doesn't handle it stops compiling until you decide what to do.</p>
+<h2 id="cause-1-an-enum-variant-isnt-handled">Cause 1: an enum variant isn't handled</h2>
+<pre><code class="language-rust">enum Direction { North, East, South, West }
+
+fn turn(dir: Direction) -&gt; &amp;'static str {
+    match dir {
+        Direction::North =&gt; &quot;up&quot;,
+        Direction::East =&gt; &quot;right&quot;,
+        Direction::South =&gt; &quot;down&quot;,
+    }   // E0004: `Direction::West` not covered
+}
+</code></pre>
+<p>Add the arm:</p>
+<pre><code class="language-rust">        Direction::West =&gt; &quot;left&quot;,
+</code></pre>
+<p>Or group variants with <code>|</code>:</p>
+<pre><code class="language-rust">        Direction::East | Direction::West =&gt; &quot;sideways&quot;,
+</code></pre>
+<p>Prefer listing variants explicitly over <code>_</code> for your own enums, so the compiler flags new variants later.</p>
+<h2 id="cause-2-option-or-result-with-one-side-missing">Cause 2: Option or Result with one side missing</h2>
+<pre><code class="language-rust">match map.get(&quot;key&quot;) {
+    Some(v) =&gt; println!(&quot;{v}&quot;),
+}   // E0004: `None` not covered
+</code></pre>
+<p>Handle the other case, or use a construct that doesn't require it:</p>
+<pre><code class="language-rust">match map.get(&quot;key&quot;) {
+    Some(v) =&gt; println!(&quot;{v}&quot;),
+    None =&gt; println!(&quot;missing&quot;),
+}
+
+if let Some(v) = map.get(&quot;key&quot;) {
+    println!(&quot;{v}&quot;);
+}
+
+let Some(v) = map.get(&quot;key&quot;) else {
+    return;          // let-else (Rust 1.65+): must diverge
+};
+</code></pre>
+<h2 id="cause-3-matching-on-numbers-chars-or-strings">Cause 3: matching on numbers, chars or strings</h2>
+<p>Integer and string types have too many values to list, so any match on them needs a catch-all:</p>
+<pre><code class="language-rust">match code {
+    200 =&gt; &quot;ok&quot;,
+    404 =&gt; &quot;not found&quot;,
+    _ =&gt; &quot;other&quot;,            // required
+}
+
+match cmd.as_str() {
+    &quot;start&quot; =&gt; start(),
+    &quot;stop&quot; =&gt; stop(),
+    other =&gt; eprintln!(&quot;unknown command: {other}&quot;),
+}
+</code></pre>
+<p>Ranges count too: the compiler can verify <code>0..=9 | 10..=u8::MAX</code> covers all of <code>u8</code>, but for signed integers remember the negative values (<code>i32::MIN..=-1</code>).</p>
+<h2 id="cause-4-slices-and-tuples">Cause 4: slices and tuples</h2>
+<pre><code class="language-rust">match items.as_slice() {
+    [] =&gt; println!(&quot;empty&quot;),
+    [one] =&gt; println!(&quot;one: {one}&quot;),
+}   // E0004: `&amp;[_, _, ..]` not covered
+</code></pre>
+<p>Add a rest pattern:</p>
+<pre><code class="language-rust">    [first, rest @ ..] =&gt; println!(&quot;{first} and {} more&quot;, rest.len()),
+</code></pre>
+<p>For tuples, missing combinations are listed, e.g. <code>(true, false)</code> not covered. Add those arms or a <code>_</code> arm.</p>
+<h2 id="cause-5-non_exhaustive-enums-from-other-crates">Cause 5: #[non_exhaustive] enums from other crates</h2>
+<p>Some library enums (for example <code>std::io::ErrorKind</code>) are marked <code>#[non_exhaustive]</code>, meaning more variants may be added later. Outside the defining crate you must include a wildcard even if you listed every current variant:</p>
+<pre><code class="language-rust">match err.kind() {
+    ErrorKind::NotFound =&gt; ...,
+    ErrorKind::PermissionDenied =&gt; ...,
+    _ =&gt; ...,
+}
+</code></pre>
+<h2 id="related-refutable-pattern-in-let-e0005">Related: refutable pattern in let (E0005)</h2>
+<p><code>let Some(x) = opt;</code> gives <code>error[E0005]: refutable pattern in local binding</code> for the same reason: <code>None</code> isn't covered. Use <code>if let</code>, <code>let ... else</code>, or <code>match</code>.</p>
+<p class="upd">Last updated 2026-12-03.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-e0308-mismatched-types/">error[E0308]: mismatched types</a></li><li><a href="/rust/rust-e0599-no-method-named-found/">error[E0599]: no method named `x` found for struct `T` in the current scope</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

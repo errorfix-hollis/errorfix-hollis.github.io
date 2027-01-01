@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error: Cannot find module &#x27;node:fs&#x27; (Node.js) — how to fix</title>
+<meta name="description" content="Your Node.js version is too old to understand the node: prefix for built-in modules, which current packages use. Upgrade Node (or pin an older package version).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-error-cannot-find-module-node-fs/">
+<meta property="og:title" content="Error: Cannot find module &#x27;node:fs&#x27; (Node.js) — how to fix"><meta property="og:description" content="Your Node.js version is too old to understand the node: prefix for built-in modules, which current packages use. Upgrade Node (or pin an older package version).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-error-cannot-find-module-node-fs/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Error: Cannot find module 'node:fs' (Node.js) \u2014 how to fix", "description": "Your Node.js version is too old to understand the node: prefix for built-in modules, which current packages use. Upgrade Node (or pin an older package version).", "dateModified": "2026-12-26", "url": "https://errorfix-hollis.github.io/npm/node-error-cannot-find-module-node-fs/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "Error: Cannot find module 'node:fs'", "item": "https://errorfix-hollis.github.io/npm/node-error-cannot-find-module-node-fs/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>Error: Cannot find module &#x27;node:fs&#x27; (Node.js) — how to fix</h1>
+<pre class="err"><code>internal/modules/cjs/loader.js:888
+  throw err;
+  ^
+
+Error: Cannot find module &#x27;node:fs&#x27;
+Require stack:
+- /app/node_modules/some-package/index.js
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check <code>node -v</code>. <code>require('node:fs')</code> needs Node 14.18+ or 16+, and most packages using it need a much newer Node anyway: install the current LTS (<code>nvm install --lts &amp;&amp; nvm use --lts</code>). If you can't upgrade, pin an older version of the package that triggered it. In browser bundles (webpack <code>UnhandledSchemeError</code>), the package is Node-only: don't import it in client code.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>node:fs</code>, <code>node:path</code>, <code>node:crypto</code> and so on are the built-in modules, imported with the explicit <code>node:</code> scheme. Modern packages (and their own dependencies) use this form. Older Node.js versions don't recognize the prefix in <code>require()</code> and look for a package literally named <code>node:fs</code>, which doesn't exist.</p>
+<p>The prefix is supported for <code>require()</code> from Node 14.18.0 and 16.0.0. If the error appears, the Node running the code is older than that.</p>
+<pre><code class="language-bash">node -v
+which node        # Windows: where node
+</code></pre>
+<h2 id="fix-1-upgrade-nodejs">Fix 1: upgrade Node.js</h2>
+<p>Even when the prefix is the first thing that fails, the package almost certainly needs a newer Node in other ways too. Install a current LTS release.</p>
+<p>With nvm (Linux/macOS):</p>
+<pre><code class="language-bash">nvm install --lts
+nvm use --lts
+nvm alias default 'lts/*'
+</code></pre>
+<p>On Windows use nvm-windows or the installer from nodejs.org. Then reinstall dependencies so native modules are rebuilt:</p>
+<pre><code class="language-bash">rm -rf node_modules
+npm ci         # or npm install
+</code></pre>
+<p>Check the package's <code>engines</code> field to see what it supports:</p>
+<pre><code class="language-bash">npm view &lt;package&gt; engines
+</code></pre>
+<h2 id="fix-2-the-wrong-node-is-used-in-ci-docker-or-the-ide">Fix 2: the wrong Node is used in CI, Docker or the IDE</h2>
+<p>You upgraded locally but the error persists in another place:</p>
+<ul>
+<li><strong>Docker</strong>: the base image is old. Use a current tag, e.g. <code>FROM node:22-alpine</code> or <code>node:lts</code>.</li>
+<li><strong>GitHub Actions</strong>: set the version in <code>actions/setup-node</code> (<code>node-version: 22</code>).</li>
+<li><strong>VS Code / cron / systemd</strong>: they may use a different <code>node</code> on <code>PATH</code> than your shell. Print <code>process.version</code> in the script or call the full path to the correct binary.</li>
+<li><strong><code>.nvmrc</code></strong>: if the project has one, <code>nvm use</code> switches to that version; update it if it's outdated.</li>
+</ul>
+<h2 id="fix-3-you-cant-upgrade-node">Fix 3: you can't upgrade Node</h2>
+<p>Find which package uses the prefix (the <code>Require stack</code> shows the file) and install an older major version of it that still supports your Node. Check its changelog for when it dropped your Node version:</p>
+<pre><code class="language-bash">npm ls &lt;package&gt;
+npm install &lt;package&gt;@&lt;older-major&gt;
+</code></pre>
+<p>This is a stopgap: old Node versions no longer get security fixes.</p>
+<h2 id="fix-4-bundling-for-the-browser">Fix 4: bundling for the browser</h2>
+<p>Webpack 5 shows a different error for the same import:</p>
+<pre><code>UnhandledSchemeError: Reading from &quot;node:fs&quot; is not handled by plugins (Unhandled scheme).
+</code></pre>
+<p><code>fs</code> and friends don't exist in browsers. The import is coming from server-only code that ended up in a client bundle. Keep that code on the server side (in Next.js, inside server components, API routes or <code>getServerSideProps</code>), or replace the package with a browser-compatible one.</p>
+<p class="upd">Last updated 2026-12-26.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-nextjs-module-not-found-cant-resolve-fs/">Module not found: Can&#x27;t resolve &#x27;fs&#x27;</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/npm-warn-ebadengine-unsupported-engine/">npm WARN EBADENGINE Unsupported engine</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li><li><a href="/npm/node-err-invalid-arg-type-path-must-be-of-type-string/">TypeError [ERR_INVALID_ARG_TYPE]: The &quot;path&quot; argument must be of type string. Received undefined</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

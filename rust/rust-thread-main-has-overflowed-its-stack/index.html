@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>thread &#x27;main&#x27; has overflowed its stack (Rust) — how to fix</title>
+<meta name="description" content="Your Rust program used more stack than the thread has, usually through unbounded recursion, a huge array on the stack, or a recursive drop of a long linked list. Find the cause and fix it with heap allocation, iteration or a bigger thread stack.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-thread-main-has-overflowed-its-stack/">
+<meta property="og:title" content="thread &#x27;main&#x27; has overflowed its stack (Rust) — how to fix"><meta property="og:description" content="Your Rust program used more stack than the thread has, usually through unbounded recursion, a huge array on the stack, or a recursive drop of a long linked list. Find the cause and fix it with heap allocation, iteration or a bigger thread stack.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-thread-main-has-overflowed-its-stack/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "thread 'main' has overflowed its stack (Rust) \u2014 how to fix", "description": "Your Rust program used more stack than the thread has, usually through unbounded recursion, a huge array on the stack, or a recursive drop of a long linked list. Find the cause and fix it with heap allocation, iteration or a bigger thread stack.", "dateModified": "2026-12-22", "url": "https://errorfix-hollis.github.io/rust/rust-thread-main-has-overflowed-its-stack/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "thread 'main' has overflowed its stack", "item": "https://errorfix-hollis.github.io/rust/rust-thread-main-has-overflowed-its-stack/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>thread &#x27;main&#x27; has overflowed its stack (Rust) — how to fix</h1>
+<pre class="err"><code>thread &#x27;main&#x27; has overflowed its stack
+fatal runtime error: stack overflow
+Aborted (core dumped)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Look for recursion without a base case (rustc warns <code>function cannot return without recursing</code>). Move big arrays to the heap: <code>vec![0u8; N]</code> instead of <code>[0u8; N]</code>. Make deep recursion iterative, or run it on a thread with a larger stack: <code>std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f)?.join()</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every thread has a fixed-size stack for local variables and function call frames. The main thread's size is set by the OS (commonly 8 MiB on Linux, 1 MiB on Windows); threads spawned with <code>std::thread::spawn</code> default to 2 MiB. When a function call needs more stack than is left, Rust hits a guard page and aborts the process with this message. It is not a panic, so it can't be caught with <code>catch_unwind</code>.</p>
+<p>Debug builds use much more stack per call than release builds, so a program can overflow in <code>cargo run</code> and work in <code>cargo run --release</code>. Don't rely on that.</p>
+<h2 id="cause-1-infinite-recursion">Cause 1: infinite recursion</h2>
+<pre><code class="language-rust">impl std::fmt::Display for Point {
+    fn fmt(&amp;self, f: &amp;mut std::fmt::Formatter) -&gt; std::fmt::Result {
+        write!(f, &quot;{}&quot;, self)   // calls fmt again, forever
+    }
+}
+</code></pre>
+<p>rustc often catches the simple cases with the <code>unconditional_recursion</code> warning: <code>function cannot return without recursing</code>. Don't ignore it.</p>
+<h3 id="fix-1">Fix 1</h3>
+<p>Add a base case, or in trait impls format the fields instead of <code>self</code>:</p>
+<pre><code class="language-rust">write!(f, &quot;({}, {})&quot;, self.x, self.y)
+</code></pre>
+<p>To find the recursive function, run under a debugger (<code>rust-gdb target/debug/app</code>, then <code>bt</code> after the crash); the backtrace repeats the same frame.</p>
+<h2 id="cause-2-a-large-value-on-the-stack">Cause 2: a large value on the stack</h2>
+<pre><code class="language-rust">let grid = [[0u32; 2000]; 2000];   // 16 MB on the stack
+</code></pre>
+<h3 id="fix-2">Fix 2</h3>
+<p>Allocate on the heap:</p>
+<pre><code class="language-rust">let grid = vec![vec![0u32; 2000]; 2000];
+let flat = vec![0u32; 2000 * 2000];          // one allocation, index with y * 2000 + x
+let boxed: Box&lt;[u32]&gt; = vec![0u32; 4_000_000].into_boxed_slice();
+</code></pre>
+<p>Be careful with <code>Box::new([0u32; 4_000_000])</code>: the array may be built on the stack first and then moved, so it can still overflow, especially in debug builds. The <code>vec!</code> forms avoid that.</p>
+<p>Large structs returned by value or passed into functions are also copied on the stack; box them if they are big.</p>
+<h2 id="cause-3-deep-but-finite-recursion">Cause 3: deep but finite recursion</h2>
+<p>Recursive tree walks, DFS on a big graph, or recursive descent parsers on deeply nested input can exceed the stack even with correct logic.</p>
+<h3 id="fix-3a-make-it-iterative">Fix 3a: make it iterative</h3>
+<pre><code class="language-rust">let mut stack = vec![root];
+while let Some(node) = stack.pop() {
+    visit(node);
+    stack.extend(node.children.iter());
+}
+</code></pre>
+<h3 id="fix-3b-run-it-on-a-thread-with-a-bigger-stack">Fix 3b: run it on a thread with a bigger stack</h3>
+<pre><code class="language-rust">fn main() {
+    let child = std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)   // 256 MiB
+        .spawn(run)
+        .unwrap();
+    child.join().unwrap();
+}
+
+fn run() {
+    // your recursive code
+}
+</code></pre>
+<p>This is common in competitive programming. The <code>RUST_MIN_STACK</code> environment variable changes the default for spawned threads, not for the main thread.</p>
+<h2 id="cause-4-dropping-a-long-linked-list">Cause 4: dropping a long linked list</h2>
+<pre><code class="language-rust">struct Node { value: i32, next: Option&lt;Box&lt;Node&gt;&gt; }
+</code></pre>
+<p>Dropping the head drops <code>next</code>, which drops its <code>next</code>, and so on: one stack frame per node. A list with millions of nodes overflows on drop.</p>
+<h3 id="fix-4">Fix 4</h3>
+<p>Implement <code>Drop</code> iteratively:</p>
+<pre><code class="language-rust">impl Drop for Node {
+    fn drop(&amp;mut self) {
+        let mut next = self.next.take();
+        while let Some(mut node) = next {
+            next = node.next.take();
+        }
+    }
+}
+</code></pre>
+<p>Or store nodes in a <code>Vec</code> and link them by index.</p>
+<p class="upd">Last updated 2026-12-22.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/java/java-stackoverflowerror/">Exception in thread &quot;main&quot; java.lang.StackOverflowError</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li><li><a href="/rust/rust-cannot-drop-a-runtime-in-a-context-where-blocking-is-not-allowed/">Cannot drop a runtime in a context where blocking is not allowed</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

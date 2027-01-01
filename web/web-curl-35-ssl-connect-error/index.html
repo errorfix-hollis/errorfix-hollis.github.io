@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>curl: (35) SSL connect error — how to fix</title>
+<meta name="description" content="curl exit code 35 means the TLS handshake failed before any HTTP was exchanged. The detail after the code tells you why: a plain HTTP port, a proxy or firewall cutting the connection, TLS version mismatch, or Windows revocation checks.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-curl-35-ssl-connect-error/">
+<meta property="og:title" content="curl: (35) SSL connect error — how to fix"><meta property="og:description" content="curl exit code 35 means the TLS handshake failed before any HTTP was exchanged. The detail after the code tells you why: a plain HTTP port, a proxy or firewall cutting the connection, TLS version mismatch, or Windows revocation checks.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-curl-35-ssl-connect-error/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "curl: (35) SSL connect error \u2014 how to fix", "description": "curl exit code 35 means the TLS handshake failed before any HTTP was exchanged. The detail after the code tells you why: a plain HTTP port, a proxy or firewall cutting the connection, TLS version mismatch, or Windows revocation checks.", "dateModified": "2027-01-01", "url": "https://errorfix-hollis.github.io/web/web-curl-35-ssl-connect-error/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "curl: (35) SSL connect error", "item": "https://errorfix-hollis.github.io/web/web-curl-35-ssl-connect-error/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>curl: (35) SSL connect error — how to fix</h1>
+<pre class="err"><code>curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to example.com:443
+curl: (35) error:0A00010B:SSL routines::wrong version number
+curl: (35) schannel: next InitializeSecurityContext failed: Unknown error (0x80092012) - The revocation function was unable to check revocation for the certificate.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Run <code>curl -v https://host/</code> and read the line after <code>(35)</code>. <code>wrong version number</code> = you're talking HTTPS to a plain-HTTP port (use <code>http://</code> or the right port). <code>SSL_ERROR_SYSCALL</code> / <code>unexpected eof</code> = the connection was cut (firewall, proxy, wrong SNI, server down); test with <code>openssl s_client -connect host:443 -servername host</code>. Windows schannel revocation errors: add <code>--ssl-no-revoke</code>. Version problems: try <code>--tls-max 1.2</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Error 35 (<code>CURLE_SSL_CONNECT_ERROR</code>) is a failure during the TLS handshake. The TCP connection worked, but curl and the server never agreed on an encrypted session. Certificate <em>validation</em> failures usually show as error 60 instead. The message after <code>(35)</code> comes from the TLS library (OpenSSL, Schannel on Windows, Secure Transport/LibreSSL on macOS) and points to the cause.</p>
+<p>Get the details:</p>
+<pre><code class="language-bash">curl -v https://example.com/
+openssl s_client -connect example.com:443 -servername example.com
+</code></pre>
+<h2 id="cause-1-wrong-version-number-https-to-an-http-port">Cause 1: <code>wrong version number</code> (HTTPS to an HTTP port)</h2>
+<pre><code>curl: (35) error:0A00010B:SSL routines::wrong version number
+</code></pre>
+<p>The server answered with plain HTTP, which OpenSSL can't parse as TLS. Typical cases:</p>
+<ul>
+<li><code>https://localhost:8080</code> when the app serves plain HTTP on 8080: use <code>http://</code></li>
+<li>port 80 with <code>https://</code>, or a custom port that isn't TLS</li>
+<li>an <code>https_proxy</code> value written as <code>https://proxy:3128</code> for a proxy that only speaks HTTP: use <code>http://proxy:3128</code></li>
+</ul>
+<pre><code class="language-bash">curl http://localhost:8080/
+</code></pre>
+<h2 id="cause-2-ssl_error_syscall-or-unexpected-eof-while-reading">Cause 2: <code>SSL_ERROR_SYSCALL</code> or <code>unexpected eof while reading</code></h2>
+<p>The connection was closed mid-handshake. Common reasons:</p>
+<ul>
+<li>a firewall, corporate proxy or DPI box blocking or resetting TLS to that host</li>
+<li>the server requires SNI and you connected by IP: use the hostname, or <code>--resolve example.com:443:1.2.3.4</code> to force an IP while keeping the name</li>
+<li>a load balancer with no certificate configured for that hostname</li>
+<li>the backend is down or overloaded behind the TLS terminator</li>
+</ul>
+<p>Compare from another network, and check with <code>openssl s_client</code> as above: if it also closes immediately, the problem is on the network or server side, not in curl.</p>
+<h2 id="cause-3-tls-version-or-cipher-mismatch">Cause 3: TLS version or cipher mismatch</h2>
+<p>Very old servers only offer TLS 1.0/1.1, which modern OpenSSL builds refuse by default; very new client builds can also refuse weak ciphers. The verbose output shows the attempted version. <code>--tlsv1.2</code> sets the <em>minimum</em> version and <code>--tls-max</code> the maximum, so narrow it down like this:</p>
+<pre><code class="language-bash">curl -v --tls-max 1.2 https://example.com/     # works? the server or a middlebox mishandles TLS 1.3
+curl -v --tlsv1.3 https://example.com/         # TLS 1.3 only
+# test only: allow TLS 1.0/1.1 on an OpenSSL 3 build
+curl -v --tlsv1.0 --ciphers DEFAULT@SECLEVEL=0 https://example.com/
+</code></pre>
+<p>If only legacy TLS works, the real fix is upgrading the server's TLS configuration.</p>
+<h2 id="cause-4-windows-schannel-revocation-check">Cause 4: Windows schannel revocation check</h2>
+<p>curl on Windows uses Schannel and checks certificate revocation. Behind proxies that block CRL/OCSP endpoints you get <code>0x80092012</code> ("unable to check revocation") or <code>0x80092013</code>. Test with:</p>
+<pre><code class="language-bash">curl --ssl-no-revoke https://example.com/
+</code></pre>
+<p>For git on Windows the equivalent setting is <code>git config --global http.schannelCheckRevoke false</code>. Prefer fixing proxy access to the revocation endpoints.</p>
+<h2 id="cause-5-client-certificate-required-mtls">Cause 5: client certificate required (mTLS)</h2>
+<p>If the server demands a client certificate, a TLS 1.2 handshake fails without one (<code>alert handshake failure</code>). With TLS 1.3 you usually get error 56 with <code>alert certificate required</code>, and nginx answers with an HTTP 400 page instead. Provide the certificate:</p>
+<pre><code class="language-bash">curl --cert client.crt --key client.key https://api.example.com/
+</code></pre>
+<h2 id="cause-6-outdated-curlopenssl">Cause 6: outdated curl/OpenSSL</h2>
+<p>Old curl builds (common on old distros and Docker base images) may lack TLS 1.3 or current ciphers. Check <code>curl -V</code> and update the package or base image.</p>
+<p class="upd">Last updated 2027-01-01.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/web/web-curl-60-ssl-certificate-problem/">curl: (60) SSL certificate problem: unable to get local issuer certificate</a></li><li><a href="/web/web-err-ssl-protocol-error/">ERR_SSL_PROTOCOL_ERROR</a></li><li><a href="/web/web-ssl-error-rx-record-too-long/">SSL_ERROR_RX_RECORD_TOO_LONG</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

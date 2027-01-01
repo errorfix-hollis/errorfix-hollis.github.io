@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeError: write() argument must be str, not bytes (Python) — how to fix</title>
+<meta name="description" content="You wrote bytes to a file (or stream) opened in text mode. Open the file in binary mode (&#x27;wb&#x27;) or decode the bytes to str first.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/python/python-typeerror-write-argument-must-be-str-not-bytes/">
+<meta property="og:title" content="TypeError: write() argument must be str, not bytes (Python) — how to fix"><meta property="og:description" content="You wrote bytes to a file (or stream) opened in text mode. Open the file in binary mode (&#x27;wb&#x27;) or decode the bytes to str first.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/python/python-typeerror-write-argument-must-be-str-not-bytes/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TypeError: write() argument must be str, not bytes (Python) \u2014 how to fix", "description": "You wrote bytes to a file (or stream) opened in text mode. Open the file in binary mode ('wb') or decode the bytes to str first.", "dateModified": "2026-12-14", "url": "https://errorfix-hollis.github.io/python/python-typeerror-write-argument-must-be-str-not-bytes/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Python", "item": "https://errorfix-hollis.github.io/python/"}, {"@type": "ListItem", "position": 3, "name": "TypeError: write() argument must be str, not bytes", "item": "https://errorfix-hollis.github.io/python/python-typeerror-write-argument-must-be-str-not-bytes/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/python/">Python</a></p>
+<article><h1>TypeError: write() argument must be str, not bytes (Python) — how to fix</h1>
+<pre class="err"><code>Traceback (most recent call last):
+  File &quot;download.py&quot;, line 7, in &lt;module&gt;
+    f.write(resp.content)
+TypeError: write() argument must be str, not bytes
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> For binary data (images, zips, <code>resp.content</code>) open with <code>open(path, "wb")</code>. For text, decode first: <code>f.write(data.decode("utf-8"))</code> or use <code>resp.text</code>. For stdout use <code>sys.stdout.buffer.write(data)</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>In Python 3, files opened with <code>"w"</code>, <code>"a"</code> or <code>"r+"</code> are <strong>text</strong> files: <code>write()</code> accepts only <code>str</code> and encodes it for you. The value you passed is a <code>bytes</code> object (it prints as <code>b'...'</code>). Python won't guess an encoding, so it raises this error.</p>
+<p>The reverse problem, writing <code>str</code> to a binary file, gives <a href="/python/python-typeerror-a-bytes-like-object-is-required-not-str/">TypeError: a bytes-like object is required, not 'str'</a>.</p>
+<h2 id="cause-1-saving-downloadedbinary-data-in-text-mode">Cause 1: saving downloaded/binary data in text mode</h2>
+<pre><code class="language-python">import requests
+resp = requests.get(&quot;https://example.com/logo.png&quot;)
+with open(&quot;logo.png&quot;, &quot;w&quot;) as f:     # text mode
+    f.write(resp.content)            # bytes -&gt; TypeError
+</code></pre>
+<p>Fix: open in binary mode.</p>
+<pre><code class="language-python">with open(&quot;logo.png&quot;, &quot;wb&quot;) as f:
+    f.write(resp.content)
+</code></pre>
+<p>Or with pathlib: <code>Path("logo.png").write_bytes(resp.content)</code>.</p>
+<p>For large downloads, stream it:</p>
+<pre><code class="language-python">with requests.get(url, stream=True) as r, open(&quot;big.zip&quot;, &quot;wb&quot;) as f:
+    for chunk in r.iter_content(chunk_size=65536):
+        f.write(chunk)
+</code></pre>
+<h2 id="cause-2-the-data-is-really-text-but-arrived-as-bytes">Cause 2: the data is really text, but arrived as bytes</h2>
+<p><code>subprocess</code> output, sockets, <code>base64.b64encode()</code>, <code>urllib</code> responses and <code>.encode()</code> all return bytes. If you want a text file, decode:</p>
+<pre><code class="language-python">import subprocess
+out = subprocess.check_output([&quot;git&quot;, &quot;log&quot;, &quot;-1&quot;])
+with open(&quot;log.txt&quot;, &quot;w&quot;, encoding=&quot;utf-8&quot;) as f:
+    f.write(out.decode(&quot;utf-8&quot;))
+</code></pre>
+<p>Better, ask for text directly:</p>
+<pre><code class="language-python">out = subprocess.run([&quot;git&quot;, &quot;log&quot;, &quot;-1&quot;], capture_output=True, text=True).stdout
+</code></pre>
+<p>With requests, use <code>resp.text</code> instead of <code>resp.content</code> for text responses.</p>
+<p><code>base64.b64encode(data)</code> returns bytes; use <code>base64.b64encode(data).decode("ascii")</code> to get a string.</p>
+<h2 id="cause-3-writing-bytes-to-stdout-or-stderr">Cause 3: writing bytes to stdout or stderr</h2>
+<p><code>sys.stdout</code> is a text stream. For raw bytes use its underlying buffer:</p>
+<pre><code class="language-python">import sys
+sys.stdout.buffer.write(data)
+sys.stdout.flush()
+</code></pre>
+<h2 id="cause-4-python-2-code">Cause 4: Python 2 code</h2>
+<p>In Python 2, <code>str</code> was bytes, so <code>open(path, "w").write(some_bytes)</code> worked. When porting, decide for each file whether it holds text (use <code>"w"</code> plus <code>encoding=</code>) or binary data (use <code>"wb"</code>). The <code>csv</code> module in Python 3 needs text mode: <code>open("out.csv", "w", newline="", encoding="utf-8")</code>.</p>
+<h2 id="quick-check">Quick check</h2>
+<pre><code class="language-python">print(type(data))   # &lt;class 'bytes'&gt; or &lt;class 'str'&gt;
+print(f.mode)       # 'w' (text) vs 'wb' (binary)
+</code></pre>
+<p>Match the two: <code>bytes</code> with <code>"wb"</code>, <code>str</code> with <code>"w"</code>.</p>
+<p class="upd">Last updated 2026-12-14.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/python/python-typeerror-a-bytes-like-object-is-required-not-str/">TypeError: a bytes-like object is required, not &#x27;str&#x27;</a></li><li><a href="/python/python-typeerror-cant-concat-str-to-bytes/">TypeError: can&#x27;t concat str to bytes</a></li><li><a href="/python/python-unicodedecodeerror-utf-8/">UnicodeDecodeError: &#x27;utf-8&#x27; codec can&#x27;t decode byte 0xff in position 0: invalid start byte</a></li><li><a href="/python/python-assertionerror-torch-not-compiled-with-cuda-enabled/">AssertionError: Torch not compiled with CUDA enabled</a></li><li><a href="/python/python-attempted-relative-import-with-no-known-parent-package/">ImportError: attempted relative import with no known parent package</a></li><li><a href="/python/python-attributeerror-dataframe-object-has-no-attribute-append/">AttributeError: &#x27;DataFrame&#x27; object has no attribute &#x27;append&#x27;</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>undefined reference to (Linux) — how to fix</title>
+<meta name="description" content="The code compiled, but the linker can&#x27;t find the body of a function or variable you use. Add the missing source file, object file or -l library to the link command, with libraries after the files that use them.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-undefined-reference-to/">
+<meta property="og:title" content="undefined reference to (Linux) — how to fix"><meta property="og:description" content="The code compiled, but the linker can&#x27;t find the body of a function or variable you use. Add the missing source file, object file or -l library to the link command, with libraries after the files that use them.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-undefined-reference-to/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "undefined reference to (Linux) \u2014 how to fix", "description": "The code compiled, but the linker can't find the body of a function or variable you use. Add the missing source file, object file or -l library to the link command, with libraries after the files that use them.", "dateModified": "2026-12-28", "url": "https://errorfix-hollis.github.io/linux/linux-undefined-reference-to/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "undefined reference to", "item": "https://errorfix-hollis.github.io/linux/linux-undefined-reference-to/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>undefined reference to (Linux) — how to fix</h1>
+<pre class="err"><code>/usr/bin/ld: main.c:(.text+0x27): undefined reference to `sqrt&#x27;
+/usr/bin/ld: (.text+0x1b): undefined reference to `main&#x27;
+/usr/bin/ld: main.cpp:(.text+0x9): undefined reference to `foo()&#x27;
+collect2: error: ld returned 1 exit status
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Add what's missing to the link command, libraries last: <code>gcc main.c util.c -o app -lm</code>. For <code>main</code>, the program has no <code>main</code> function, or its file isn't in the command. For <code>std::</code> symbols, link with <code>g++</code> instead of <code>gcc</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Building a C or C++ program has two stages. The compiler only needs a <em>declaration</em> of each function, normally from a header. The linker then needs the actual code. This error comes from the linker (<code>ld</code>): something is declared and used, but its code isn't in any file or library you gave it. Including the header isn't enough.</p>
+<p><code>collect2: error: ld returned 1 exit status</code> just says that linking failed. The lines above it matter.</p>
+<h2 id="cause-1-a-source-file-isnt-in-the-command">Cause 1: a source file isn't in the command</h2>
+<pre><code class="language-bash">gcc main.c -o app            # undefined reference to `foo'
+gcc main.c foo.c -o app      # works
+</code></pre>
+<p>In a Makefile, add the <code>.o</code> file to the target. In CMake, add the source to the target:</p>
+<pre><code class="language-cmake">add_executable(app main.c foo.c)
+</code></pre>
+<h2 id="cause-2-a-library-isnt-linked">Cause 2: a library isn't linked</h2>
+<p>The maths functions are in a separate library on Linux:</p>
+<pre><code class="language-bash">gcc main.c -o app -lm
+</code></pre>
+<p>With CMake: <code>target_link_libraries(app PRIVATE m)</code>. For other libraries, <code>pkg-config</code> prints the right flags if the development package is installed:</p>
+<pre><code class="language-bash">gcc main.c -o app $(pkg-config --cflags --libs libcurl)
+</code></pre>
+<p>If the message is <code>cannot find -lfoo</code> instead, the flag is there but the library isn't installed or is in a folder that needs <code>-L/path</code>.</p>
+<h2 id="cause-3-the-library-comes-before-the-code-that-uses-it">Cause 3: the library comes before the code that uses it</h2>
+<p>The order matters. On Ubuntu, for example, this fails even though <code>-lm</code> is present:</p>
+<pre><code class="language-bash">gcc -lm main.c -o app        # undefined reference to `sqrt'
+gcc main.c -o app -lm        # works
+</code></pre>
+<p>The linker reads from left to right and takes from a library only what's needed so far. Put libraries at the end, and if library A uses library B, write <code>-lA -lB</code>.</p>
+<h2 id="cause-4-undefined-reference-to-main">Cause 4: undefined reference to `main'</h2>
+<p>The program has no entry point. Check for these:</p>
+<ul>
+<li>The file containing <code>main</code> is missing from the command, or wasn't saved.</li>
+<li>The name is misspelled, such as <code>Main</code> or <code>mian</code>.</li>
+<li>You're compiling one part of a program. Use <code>-c</code> to make an object file without linking: <code>gcc -c foo.c</code>.</li>
+</ul>
+<h2 id="cause-5-c-calling-c-code">Cause 5: C++ calling C code</h2>
+<p>C++ changes function names to include the parameter types; C doesn't. The hint is that the message shows parentheses, as in <code>foo()</code>, while the library contains plain <code>foo</code>:</p>
+<pre><code class="language-bash">nm foo.o | grep foo          # &quot;T foo&quot; = a C function
+</code></pre>
+<p>Wrap the C header in the C++ code:</p>
+<pre><code class="language-cpp">extern &quot;C&quot; {
+#include &quot;foo.h&quot;
+}
+</code></pre>
+<h2 id="cause-6-c-specific-cases">Cause 6: C++ specific cases</h2>
+<ul>
+<li><strong><code>std::cout</code> and other <code>std::</code> names</strong>: you linked with <code>gcc</code>. Use <code>g++</code>, which adds the C++ standard library.</li>
+<li><strong><code>vtable for A</code></strong>: a virtual function of class <code>A</code> is declared but never defined. Write its body, or make it pure virtual with <code>= 0</code>.</li>
+<li><strong>A template function</strong>: its definition is in a <code>.cpp</code> file. Move it to the header, so that every file using it can see it.</li>
+<li><strong>A class method</strong>: the definition lacks the class name. Write <code>void A::run() { }</code>, not <code>void run() { }</code>.</li>
+</ul>
+<p class="upd">Last updated 2026-12-28.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-error-while-loading-shared-libraries/">error while loading shared libraries: cannot open shared object file: No such file or directory</a></li><li><a href="/linux/linux-make-no-rule-to-make-target/">make: *** No rule to make target</a></li><li><a href="/rust/rust-linking-with-cc-failed/">error: linking with `cc` failed: exit status: 1</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

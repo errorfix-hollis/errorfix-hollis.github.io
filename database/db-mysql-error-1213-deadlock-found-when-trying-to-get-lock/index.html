@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction (MySQL) — how to fix</title>
+<meta name="description" content="Two transactions each held a row lock the other needed, so InnoDB rolled one of them back. Retry the whole transaction, then make deadlocks rarer by locking rows in a consistent order and indexing the WHERE columns.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-error-1213-deadlock-found-when-trying-to-get-lock/">
+<meta property="og:title" content="ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction (MySQL) — how to fix"><meta property="og:description" content="Two transactions each held a row lock the other needed, so InnoDB rolled one of them back. Retry the whole transaction, then make deadlocks rarer by locking rows in a consistent order and indexing the WHERE columns.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-error-1213-deadlock-found-when-trying-to-get-lock/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction (MySQL) \u2014 how to fix", "description": "Two transactions each held a row lock the other needed, so InnoDB rolled one of them back. Retry the whole transaction, then make deadlocks rarer by locking rows in a consistent order and indexing the WHERE columns.", "dateModified": "2026-12-29", "url": "https://errorfix-hollis.github.io/database/db-mysql-error-1213-deadlock-found-when-trying-to-get-lock/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction", "item": "https://errorfix-hollis.github.io/database/db-mysql-error-1213-deadlock-found-when-trying-to-get-lock/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction (MySQL) — how to fix</h1>
+<pre class="err"><code>ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction
+ER_LOCK_DEADLOCK: Deadlock found when trying to get lock; try restarting transaction
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Catch error 1213 and run the whole transaction again from the start, not just the last statement. To find the cause, run <code>SHOW ENGINE INNODB STATUS</code> and read <code>LATEST DETECTED DEADLOCK</code>. Then update rows in the same order everywhere and index the columns in your WHERE clauses.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Transaction A holds a lock that B wants, and B holds one that A wants. Neither can continue, so InnoDB picks a victim, rolls back its <strong>entire</strong> transaction and returns error 1213. The other one carries on.</p>
+<p>A simple way to get there:</p>
+<table>
+<thead>
+<tr>
+<th>Session 1</th>
+<th>Session 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UPDATE accounts ... WHERE id = 1</code></td>
+<td></td>
+</tr>
+<tr>
+<td></td>
+<td><code>UPDATE accounts ... WHERE id = 2</code></td>
+</tr>
+<tr>
+<td><code>UPDATE accounts ... WHERE id = 2</code> (waits)</td>
+<td></td>
+</tr>
+<tr>
+<td></td>
+<td><code>UPDATE accounts ... WHERE id = 1</code> (error 1213)</td>
+</tr>
+</tbody>
+</table>
+<p>An occasional deadlock is normal in a busy database, and your code should handle it.</p>
+<h2 id="fix-1-retry-the-whole-transaction">Fix 1: retry the whole transaction</h2>
+<p>Earlier statements in the transaction were undone too, so rerunning only the failed one would lose data. An example for Node with mysql2:</p>
+<pre><code class="language-js">async function withRetry(pool, work, attempts = 3) {
+  for (let i = 1; ; i++) {
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const result = await work(conn);
+      await conn.commit();
+      return result;
+    } catch (err) {
+      await conn.rollback();
+      if (err.code !== 'ER_LOCK_DEADLOCK' || i &gt;= attempts) throw err;
+      await new Promise(r =&gt; setTimeout(r, 50 * i + Math.random() * 50));
+    } finally {
+      conn.release();
+    }
+  }
+}
+</code></pre>
+<p>In other languages, check for error number <code>1213</code>. Keep emails, API calls and other side effects outside the retried function.</p>
+<h2 id="fix-2-find-the-two-statements">Fix 2: find the two statements</h2>
+<pre><code class="language-sql">SHOW ENGINE INNODB STATUS\G
+</code></pre>
+<p>Look for <code>LATEST DETECTED DEADLOCK</code>. For both transactions it shows the last statement, the locks held (<code>HOLDS THE LOCK(S)</code>), the lock it was waiting for and which one was rolled back. The table and index are named in each <code>RECORD LOCKS</code> line.</p>
+<p>Only the most recent deadlock is kept there. To write all of them to the MySQL error log:</p>
+<pre><code class="language-sql">SET GLOBAL innodb_print_all_deadlocks = ON;
+</code></pre>
+<h2 id="fix-3-lock-rows-in-the-same-order">Fix 3: lock rows in the same order</h2>
+<p>If every transaction touches rows in the same order, the cycle above can't form. For a transfer between two accounts, lock both first, sorted by id:</p>
+<pre><code class="language-sql">START TRANSACTION;
+SELECT id, balance FROM accounts WHERE id IN (1, 2) ORDER BY id FOR UPDATE;
+UPDATE accounts SET balance = balance - 10 WHERE id = 2;
+UPDATE accounts SET balance = balance + 10 WHERE id = 1;
+COMMIT;
+</code></pre>
+<p>Do the same in batch jobs: sort the ids before updating. If you use several tables, touch them in the same order everywhere.</p>
+<h2 id="fix-4-index-the-where-columns">Fix 4: index the WHERE columns</h2>
+<p>At the default isolation level (<code>REPEATABLE READ</code>), an <code>UPDATE</code> or <code>DELETE</code> that can't use an index locks every row it scans, not only the matching ones. Check it:</p>
+<pre><code class="language-sql">EXPLAIN UPDATE orders SET status = 'sent' WHERE customer_id = 42;
+</code></pre>
+<p>If <code>key</code> is <code>PRIMARY</code> and <code>rows</code> is close to the table size, it's scanning the whole table. Add an index:</p>
+<pre><code class="language-sql">CREATE INDEX idx_orders_customer ON orders (customer_id);
+</code></pre>
+<h2 id="fix-5-keep-transactions-short">Fix 5: keep transactions short</h2>
+<p>Locks are held until commit or rollback. Do slow work such as HTTP requests before <code>START TRANSACTION</code>, and split huge updates into smaller batches that commit separately.</p>
+<h2 id="is-it-1213-or-1205">Is it 1213 or 1205?</h2>
+<p>Error 1205 (<code>Lock wait timeout exceeded</code>) means a transaction waited too long for a lock, usually because another one stayed open. There's no cycle, so look for the long-running transaction instead.</p>
+<p class="upd">Last updated 2026-12-29.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-error-1205-lock-wait-timeout-exceeded/">ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction</a></li><li><a href="/database/db-postgres-deadlock-detected/">ERROR: deadlock detected</a></li><li><a href="/database/db-sqlite-database-is-locked/">sqlite3.OperationalError: database is locked</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

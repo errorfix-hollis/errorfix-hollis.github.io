@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mysqldump: Error: &#x27;Access denied; you need (at least one of) the PROCESS privilege(s) for this operation&#x27; when trying to dump tablespaces — how to fix</title>
+<meta name="description" content="Newer mysqldump versions query INFORMATION_SCHEMA.FILES to dump tablespace info, which requires the global PROCESS privilege. Your backup user doesn&#x27;t have it.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/database/db-mysql-mysqldump-access-denied-you-need-the-process-privilege/">
+<meta property="og:title" content="mysqldump: Error: &#x27;Access denied; you need (at least one of) the PROCESS privilege(s) for this operation&#x27; when trying to dump tablespaces — how to fix"><meta property="og:description" content="Newer mysqldump versions query INFORMATION_SCHEMA.FILES to dump tablespace info, which requires the global PROCESS privilege. Your backup user doesn&#x27;t have it.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/database/db-mysql-mysqldump-access-denied-you-need-the-process-privilege/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "mysqldump: Error: 'Access denied; you need (at least one of) the PROCESS privilege(s) for this operation' when trying to dump tablespaces \u2014 how to fix", "description": "Newer mysqldump versions query INFORMATION_SCHEMA.FILES to dump tablespace info, which requires the global PROCESS privilege. Your backup user doesn't have it.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/database/db-mysql-mysqldump-access-denied-you-need-the-process-privilege/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Databases", "item": "https://errorfix-hollis.github.io/database/"}, {"@type": "ListItem", "position": 3, "name": "mysqldump: Error: 'Access denied; you need (at least one of) the PROCESS privilege(s) for this operation' when trying to dump tablespaces", "item": "https://errorfix-hollis.github.io/database/db-mysql-mysqldump-access-denied-you-need-the-process-privilege/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/database/">Databases</a></p>
+<article><h1>mysqldump: Error: &#x27;Access denied; you need (at least one of) the PROCESS privilege(s) for this operation&#x27; when trying to dump tablespaces — how to fix</h1>
+<pre class="err"><code>mysqldump: Error: &#x27;Access denied; you need (at least one of) the PROCESS privilege(s) for this operation&#x27; when trying to dump tablespaces
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> If you don't use custom tablespaces (most people don't), add <code>--no-tablespaces</code>: <code>mysqldump --no-tablespaces -u backup -p mydb &gt; mydb.sql</code>. Or grant the privilege as an admin: <code>GRANT PROCESS ON *.* TO 'backup'@'localhost';</code> (PROCESS is global, so it must be <code>*.*</code>).</p>
+<h2 id="what-it-means">What it means</h2>
+<p>By default mysqldump dumps tablespace definitions (<code>CREATE LOGFILE GROUP</code> / <code>CREATE TABLESPACE</code>) by reading <code>INFORMATION_SCHEMA.FILES</code>. Since the MySQL 8.0.21 and 5.7.31 releases, reading that table requires the <strong>PROCESS</strong> privilege. A backup user that only has <code>SELECT</code>, <code>LOCK TABLES</code>, <code>SHOW VIEW</code> etc. on one database doesn't have it, so mysqldump prints this error.</p>
+<p>Tablespace definitions only matter if you created general tablespaces or use NDB Cluster disk data. For normal InnoDB databases there is nothing to dump there.</p>
+<h2 id="fix-1-skip-tablespaces-no-admin-access-needed">Fix 1: skip tablespaces (no admin access needed)</h2>
+<pre><code class="language-bash">mysqldump --no-tablespaces -u backup -p mydb &gt; mydb.sql
+</code></pre>
+<p>Or put it in the user's option file so cron jobs and tools pick it up automatically (<code>~/.my.cnf</code>):</p>
+<pre><code class="language-ini">[mysqldump]
+no-tablespaces
+</code></pre>
+<p><code>--no-tablespaces</code> only skips tablespace statements; tables, data, views and triggers are still dumped normally.</p>
+<h2 id="fix-2-grant-process-to-the-backup-user">Fix 2: grant PROCESS to the backup user</h2>
+<p>If you can log in as an admin and are OK with the user seeing other sessions' queries (that's what PROCESS also allows, via <code>SHOW PROCESSLIST</code>):</p>
+<pre><code class="language-sql">GRANT PROCESS ON *.* TO 'backup'@'localhost';
+</code></pre>
+<p>PROCESS is a <strong>global</strong> privilege. Granting it on one database fails:</p>
+<pre><code class="language-sql">GRANT PROCESS ON mydb.* TO 'backup'@'localhost';
+-- ERROR 1221 (HY000): Incorrect usage of DB GRANT and GLOBAL PRIVILEGES
+</code></pre>
+<p>Check what the user has:</p>
+<pre><code class="language-sql">SHOW GRANTS FOR 'backup'@'localhost';
+</code></pre>
+<h2 id="managed-hosting-cloud-databases">Managed hosting / cloud databases</h2>
+<p>On shared hosting (cPanel) or some managed services you can't grant global privileges. Use <code>--no-tablespaces</code>. GUI tools that call mysqldump (MySQL Workbench, phpMyAdmin exports via CLI, backup plugins) often have an "extra options" field where you can add it.</p>
+<h2 id="other-privilege-errors-from-mysqldump">Other privilege errors from mysqldump</h2>
+<p>The same backup user may hit related errors; these need different privileges:</p>
+<table>
+<thead>
+<tr>
+<th>Message mentions</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>when using LOCK TABLES</code></td>
+<td><code>GRANT LOCK TABLES ON mydb.*</code>, or use <code>--single-transaction</code> for InnoDB</td>
+</tr>
+<tr>
+<td><code>SHOW VIEW</code></td>
+<td><code>GRANT SHOW VIEW ON mydb.*</code></td>
+</tr>
+<tr>
+<td><code>TRIGGER</code></td>
+<td><code>GRANT TRIGGER ON mydb.*</code></td>
+</tr>
+<tr>
+<td><code>RELOAD</code> / <code>FLUSH</code> (with <code>--master-data</code>/<code>--source-data</code> or <code>--flush-logs</code>)</td>
+<td><code>GRANT RELOAD ON *.*</code> or drop those options</td>
+</tr>
+</tbody>
+</table>
+<p>A typical least-privilege InnoDB backup command:</p>
+<pre><code class="language-bash">mysqldump --single-transaction --no-tablespaces --routines --triggers \
+  -u backup -p mydb &gt; mydb.sql
+</code></pre>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/database/db-mysql-access-denied-for-user-root-localhost/">ERROR 1045 (28000): Access denied for user &#x27;root&#x27;@&#x27;localhost&#x27;</a></li><li><a href="/database/db-mysql-error-1044-access-denied-for-user-to-database/">ERROR 1044 (42000): Access denied for user &#x27;user&#x27;@&#x27;localhost&#x27; to database &#x27;db&#x27;</a></li><li><a href="/database/db-mysql-error-1290-secure-file-priv/">ERROR 1290 (HY000): The MySQL server is running with the --secure-file-priv option so it cannot execute this statement</a></li><li><a href="/database/db-mongodb-bad-auth-authentication-failed/">MongoServerError: bad auth : authentication failed</a></li><li><a href="/database/db-mongodb-connect-econnrefused-27017/">MongooseServerSelectionError: connect ECONNREFUSED ::1:27017</a></li><li><a href="/database/db-mongodb-e11000-duplicate-key-error-collection/">E11000 duplicate key error collection</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

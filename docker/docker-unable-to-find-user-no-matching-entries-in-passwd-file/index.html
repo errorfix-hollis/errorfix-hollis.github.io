@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>unable to find user app: no matching entries in passwd file (Docker) — how to fix</title>
+<meta name="description" content="Docker was told to run the container as a user name (via `USER`, `--user` or `user:` in Compose) that doesn&#x27;t exist in the image&#x27;s /etc/passwd. Here&#x27;s how to create the user in the Dockerfile or switch to a numeric UID.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-unable-to-find-user-no-matching-entries-in-passwd-file/">
+<meta property="og:title" content="unable to find user app: no matching entries in passwd file (Docker) — how to fix"><meta property="og:description" content="Docker was told to run the container as a user name (via `USER`, `--user` or `user:` in Compose) that doesn&#x27;t exist in the image&#x27;s /etc/passwd. Here&#x27;s how to create the user in the Dockerfile or switch to a numeric UID.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-unable-to-find-user-no-matching-entries-in-passwd-file/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "unable to find user app: no matching entries in passwd file (Docker) \u2014 how to fix", "description": "Docker was told to run the container as a user name (via `USER`, `--user` or `user:` in Compose) that doesn't exist in the image's /etc/passwd. Here's how to create the user in the Dockerfile or switch to a numeric UID.", "dateModified": "2026-12-27", "url": "https://errorfix-hollis.github.io/docker/docker-unable-to-find-user-no-matching-entries-in-passwd-file/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "unable to find user app: no matching entries in passwd file", "item": "https://errorfix-hollis.github.io/docker/docker-unable-to-find-user-no-matching-entries-in-passwd-file/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>unable to find user app: no matching entries in passwd file (Docker) — how to fix</h1>
+<pre class="err"><code>docker: Error response from daemon: unable to find user app: no matching entries in passwd file.
+Error response from daemon: unable to find user node: no matching entries in passwd file
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Either create the user in the image before <code>USER</code>: Debian/Ubuntu <code>RUN useradd -m -u 1000 app</code>, Alpine <code>RUN adduser -D -u 1000 app</code>; or run with a numeric ID that needs no passwd entry: <code>docker run --user 1000:1000 ...</code> / Compose <code>user: "1000:1000"</code>. Check the image's users with <code>docker run --rm --entrypoint cat IMAGE /etc/passwd</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>When a container starts with a <em>user name</em> (not a number), Docker looks that name up in the image's own <code>/etc/passwd</code> to get the UID, GID and home directory. Your host's users don't matter. If the name isn't in the image's file, the container never starts and you get this error.</p>
+<p>The name comes from one of these:</p>
+<ul>
+<li><code>USER app</code> in the Dockerfile (or a base image)</li>
+<li><code>docker run --user app</code> / <code>-u app</code></li>
+<li><code>user: app</code> in <code>docker-compose.yml</code></li>
+<li><code>docker exec -u app &lt;container&gt; ...</code></li>
+</ul>
+<p>See which users the image has:</p>
+<pre><code class="language-bash">docker run --rm --entrypoint cat myimage /etc/passwd
+</code></pre>
+<p>(For images without <code>cat</code>, such as distroless or scratch, use <code>docker create</code> + <code>docker cp &lt;id&gt;:/etc/passwd -</code>.)</p>
+<h2 id="fix-1-create-the-user-in-the-dockerfile">Fix 1: create the user in the Dockerfile</h2>
+<p>Create it before the <code>USER</code> line, in the same stage you run:</p>
+<pre><code class="language-dockerfile"># Debian / Ubuntu based
+FROM python:3.12-slim
+RUN groupadd -g 1000 app &amp;&amp; useradd -m -u 1000 -g app app
+USER app
+</code></pre>
+<pre><code class="language-dockerfile"># Alpine based (BusyBox adduser)
+FROM node:20-alpine
+RUN addgroup -g 1001 -S app &amp;&amp; adduser -S -D -u 1001 -G app app
+USER app
+</code></pre>
+<p>On Alpine, <code>useradd</code> isn't available unless you install the <code>shadow</code> package, so use <code>adduser</code>/<code>addgroup</code>. Note that the official <code>node</code> images already include a <code>node</code> user with UID 1000, so <code>USER node</code> works there without creating anything, and creating another user with UID 1000 fails.</p>
+<h2 id="fix-2-user-created-in-another-build-stage">Fix 2: user created in another build stage</h2>
+<p>In a multi-stage build, a user created in the <code>builder</code> stage does not exist in the final stage. Each <code>FROM</code> starts with that base image's <code>/etc/passwd</code>. Repeat the <code>useradd</code>/<code>adduser</code> in the final stage, or copy the files:</p>
+<pre><code class="language-dockerfile">FROM debian:12-slim AS base
+RUN useradd -u 10001 app
+
+FROM scratch
+COPY --from=base /etc/passwd /etc/passwd
+COPY --from=base /etc/group /etc/group
+COPY --chown=10001:10001 app /app
+USER app
+ENTRYPOINT [&quot;/app&quot;]
+</code></pre>
+<h2 id="fix-3-use-a-numeric-uidgid-instead">Fix 3: use a numeric UID:GID instead</h2>
+<p>A numeric user needs no passwd entry at all:</p>
+<pre><code class="language-bash">docker run --user 1000:1000 myimage
+docker run --user &quot;$(id -u):$(id -g)&quot; -v &quot;$PWD:/work&quot; myimage
+</code></pre>
+<pre><code class="language-yaml">services:
+  app:
+    image: myimage
+    user: &quot;1000:1000&quot;
+</code></pre>
+<pre><code class="language-dockerfile">USER 10001:10001
+</code></pre>
+<p>The process runs fine, but tools that look up the user (shells showing <code>I have no name!</code>, programs that need <code>$HOME</code>) may complain. Set <code>HOME</code> explicitly if needed: <code>-e HOME=/tmp</code>. Make sure files the app writes to are owned by or writable for that UID.</p>
+<h2 id="fix-4-a-typo-or-a-user-on-the-host-only">Fix 4: a typo or a user on the host only</h2>
+<p><code>--user www</code> vs <code>www-data</code>, or a name that exists on your host (<code>--user $USER</code>) but not in the image. Use the numeric form from Fix 3 for "same user as on the host".</p>
+<h2 id="fix-5-compose-user-overriding-the-dockerfile">Fix 5: Compose <code>user:</code> overriding the Dockerfile</h2>
+<p>If the image works with <code>docker run</code> but not with Compose, check for a <code>user:</code> key in the Compose file (or an override file). Compose's setting replaces the Dockerfile's <code>USER</code>.</p>
+<p>After changing the Dockerfile, rebuild: <code>docker build --no-cache -t myimage .</code> or <code>docker compose up --build</code>.</p>
+<p class="upd">Last updated 2026-12-27.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-exec-entrypoint-permission-denied/">exec /usr/local/bin/docker-entrypoint.sh: permission denied</a></li><li><a href="/docker/docker-oci-runtime-create-failed-executable-file-not-found/">OCI runtime create failed: exec: executable file not found in $PATH</a></li><li><a href="/linux/linux-useradd-user-already-exists/">useradd: user &#x27;name&#x27; already exists</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

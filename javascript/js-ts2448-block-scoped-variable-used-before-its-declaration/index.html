@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TS2448: Block-scoped variable &#x27;x&#x27; used before its declaration. (TypeScript) — how to fix</title>
+<meta name="description" content="TypeScript caught code that reads a let or const variable before the line that declares it, which would throw a ReferenceError at runtime. Move the declaration up or defer the access.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/javascript/js-ts2448-block-scoped-variable-used-before-its-declaration/">
+<meta property="og:title" content="TS2448: Block-scoped variable &#x27;x&#x27; used before its declaration. (TypeScript) — how to fix"><meta property="og:description" content="TypeScript caught code that reads a let or const variable before the line that declares it, which would throw a ReferenceError at runtime. Move the declaration up or defer the access.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/javascript/js-ts2448-block-scoped-variable-used-before-its-declaration/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "TS2448: Block-scoped variable 'x' used before its declaration. (TypeScript) \u2014 how to fix", "description": "TypeScript caught code that reads a let or const variable before the line that declares it, which would throw a ReferenceError at runtime. Move the declaration up or defer the access.", "dateModified": "2026-12-26", "url": "https://errorfix-hollis.github.io/javascript/js-ts2448-block-scoped-variable-used-before-its-declaration/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "JavaScript", "item": "https://errorfix-hollis.github.io/javascript/"}, {"@type": "ListItem", "position": 3, "name": "TS2448: Block-scoped variable 'x' used before its declaration.", "item": "https://errorfix-hollis.github.io/javascript/js-ts2448-block-scoped-variable-used-before-its-declaration/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/javascript/">JavaScript</a></p>
+<article><h1>TS2448: Block-scoped variable &#x27;x&#x27; used before its declaration. (TypeScript) — how to fix</h1>
+<pre class="err"><code>error TS2448: Block-scoped variable &#x27;config&#x27; used before its declaration.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Declare the variable before you use it: move <code>const x = ...</code> above the first line that reads it. If two values depend on each other, compute them in order or wrap the access in a function that runs later. For classes (TS2449), define the class before code that instantiates it.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>let</code> and <code>const</code> are hoisted to the top of their block but stay uninitialized until their declaration line runs (the <em>temporal dead zone</em>). Reading them earlier throws <code>ReferenceError: Cannot access 'x' before initialization</code> at runtime. TypeScript detects the obvious cases at compile time and reports TS2448.</p>
+<pre><code class="language-ts">console.log(config.port);   // TS2448
+const config = { port: 3000 };
+</code></pre>
+<h2 id="fix-1-move-the-declaration-above-its-first-use">Fix 1: move the declaration above its first use</h2>
+<pre><code class="language-ts">const config = { port: 3000 };
+console.log(config.port);
+</code></pre>
+<p>This also applies inside a single declaration that refers to itself:</p>
+<pre><code class="language-ts">const total = total + 1;   // TS2448: 'total' is read while being declared
+</code></pre>
+<p>Use a different source value or a separate variable.</p>
+<h2 id="cause-2-objects-whose-properties-refer-to-each-other">Cause 2: objects whose properties refer to each other</h2>
+<pre><code class="language-ts">const theme = {
+  primary: &quot;#06c&quot;,
+  button: { color: theme.primary },   // TS2448
+};
+</code></pre>
+<p><code>theme</code> doesn't exist yet while its own initializer runs. Pull the shared value out first:</p>
+<pre><code class="language-ts">const primary = &quot;#06c&quot;;
+const theme = {
+  primary,
+  button: { color: primary },
+};
+</code></pre>
+<p>Or use a getter, which is evaluated later:</p>
+<pre><code class="language-ts">const theme = {
+  primary: &quot;#06c&quot;,
+  get button() {
+    return { color: this.primary };
+  },
+};
+</code></pre>
+<h2 id="cause-3-access-that-is-really-deferred">Cause 3: access that is really deferred</h2>
+<p>Code inside a function body is fine, because it runs later:</p>
+<pre><code class="language-ts">function start() {
+  console.log(config.port);   // OK: runs after config exists
+}
+const config = { port: 3000 };
+start();
+</code></pre>
+<p>If TypeScript still flags something like a callback that you know runs later, restructure so the declaration comes first rather than suppressing the error: if the callback ever runs synchronously, it will crash.</p>
+<h2 id="cause-4-classes-used-before-definition-ts2449">Cause 4: classes used before definition (TS2449)</h2>
+<p>The class version of the same problem:</p>
+<pre><code class="language-ts">const s = new Service();   // TS2449: Class 'Service' used before its declaration.
+class Service {}
+</code></pre>
+<p>Classes are not usable before their declaration either. Move the class above, or into its own module and import it.</p>
+<h2 id="cause-5-circular-imports">Cause 5: circular imports</h2>
+<p>When module A imports B and B imports A, one of them sees the other's <code>const</code> exports before they're initialized. TypeScript usually can't see this, so you get the runtime <code>ReferenceError</code> instead. Break the cycle by moving the shared code into a third module that both import.</p>
+<h2 id="related-ts2454">Related: TS2454</h2>
+<p><code>TS2454: Variable 'x' is used before being assigned.</code> is different: the variable is declared (<code>let x: string;</code>) but not assigned on every code path. Initialize it at declaration (<code>let x = "";</code>) or make sure every branch assigns it.</p>
+<p class="upd">Last updated 2026-12-26.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-referenceerror-cannot-access-before-initialization/">ReferenceError: Cannot access &#x27;x&#x27; before initialization</a></li><li><a href="/javascript/js-ts2304-cannot-find-name/">error TS2304: Cannot find name</a></li><li><a href="/javascript/js-ts2451-cannot-redeclare-block-scoped-variable/">TS2451: Cannot redeclare block-scoped variable</a></li><li><a href="/javascript/js-a-component-is-changing-an-uncontrolled-input-to-be-controlled/">Warning: A component is changing an uncontrolled input to be controlled.</a></li><li><a href="/javascript/js-adjacent-jsx-elements-must-be-wrapped-in-an-enclosing-tag/">Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment &lt;&gt;...&lt;/&gt;?</a></li><li><a href="/javascript/js-cannot-read-properties-of-null/">TypeError: Cannot read properties of null (reading &#x27;...&#x27;)</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

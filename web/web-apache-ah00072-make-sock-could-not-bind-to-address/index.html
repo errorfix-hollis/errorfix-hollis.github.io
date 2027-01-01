@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AH00072: make_sock: could not bind to address — how to fix</title>
+<meta name="description" content="Apache could not open its listening port. Either another process (nginx, another Apache, Skype/IIS on Windows) already holds the port, Apache&#x27;s config has the same Listen twice, or it lacks permission to bind (SELinux or a non-root user on a port below 1024).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/web/web-apache-ah00072-make-sock-could-not-bind-to-address/">
+<meta property="og:title" content="AH00072: make_sock: could not bind to address — how to fix"><meta property="og:description" content="Apache could not open its listening port. Either another process (nginx, another Apache, Skype/IIS on Windows) already holds the port, Apache&#x27;s config has the same Listen twice, or it lacks permission to bind (SELinux or a non-root user on a port below 1024).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/web/web-apache-ah00072-make-sock-could-not-bind-to-address/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "AH00072: make_sock: could not bind to address \u2014 how to fix", "description": "Apache could not open its listening port. Either another process (nginx, another Apache, Skype/IIS on Windows) already holds the port, Apache's config has the same Listen twice, or it lacks permission to bind (SELinux or a non-root user on a port below 1024).", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/web/web-apache-ah00072-make-sock-could-not-bind-to-address/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Web & HTTP", "item": "https://errorfix-hollis.github.io/web/"}, {"@type": "ListItem", "position": 3, "name": "AH00072: make_sock: could not bind to address", "item": "https://errorfix-hollis.github.io/web/web-apache-ah00072-make-sock-could-not-bind-to-address/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/web/">Web &amp; HTTP</a></p>
+<article><h1>AH00072: make_sock: could not bind to address — how to fix</h1>
+<pre class="err"><code>(98)Address already in use: AH00072: make_sock: could not bind to address [::]:80
+(98)Address already in use: AH00072: make_sock: could not bind to address 0.0.0.0:80
+no listening sockets available, shutting down
+AH00015: Unable to open logs
+Action &#x27;start&#x27; failed.
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find what owns the port: <code>sudo ss -ltnp 'sport = :80'</code>. Stop it (<code>sudo systemctl stop nginx</code>) or move Apache to another port in <code>/etc/apache2/ports.conf</code>. Remove duplicate <code>Listen 80</code> lines (<code>grep -rn '^\s*Listen' /etc/apache2 /etc/httpd</code>). For <code>(13)Permission denied</code> on a custom port with SELinux: <code>sudo semanage port -a -t http_port_t -p tcp 8081</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>At startup Apache opens a socket for every <code>Listen</code> directive. <code>AH00072</code> means one of those <code>bind()</code> calls failed. The number in parentheses is the OS error and tells you why:</p>
+<ul>
+<li><code>(98)Address already in use</code> (Linux) / <code>(OS 10048)Only one usage of each socket address...</code> (Windows): something already listens on that address and port.</li>
+<li><code>(13)Permission denied</code>: Apache isn't allowed to bind that port.</li>
+<li><code>(99)Cannot assign requested address</code>: the IP in <code>Listen 192.0.2.10:80</code> isn't configured on this machine.</li>
+</ul>
+<p><code>no listening sockets available, shutting down</code> and <code>AH00015: Unable to open logs</code> are follow-on messages. Fix the bind error and they go away.</p>
+<h2 id="cause-1-another-program-owns-the-port">Cause 1: another program owns the port</h2>
+<pre><code class="language-bash">sudo ss -ltnp 'sport = :80'
+sudo ss -ltnp 'sport = :443'
+# or
+sudo lsof -i :80
+</code></pre>
+<p>Common culprits are nginx, a second Apache instance, Docker containers that publish port 80, Caddy, or a dev server.</p>
+<h3 id="fix-1">Fix 1</h3>
+<p>Stop and disable the other service, or move one of them:</p>
+<pre><code class="language-bash">sudo systemctl stop nginx
+sudo systemctl disable nginx
+sudo systemctl restart apache2     # httpd on RHEL/Fedora
+</code></pre>
+<p>If an old Apache process is stuck (for example after a failed reload), <code>sudo systemctl stop apache2</code>, check <code>ss</code> again, and kill any remaining <code>apache2</code>/<code>httpd</code> PIDs before starting.</p>
+<p>To run Apache on another port, edit <code>/etc/apache2/ports.conf</code> (Debian/Ubuntu) or <code>/etc/httpd/conf/httpd.conf</code> (RHEL), change <code>Listen 80</code> to e.g. <code>Listen 8080</code>, and update the matching <code>&lt;VirtualHost *:8080&gt;</code>.</p>
+<h2 id="cause-2-the-same-listen-appears-twice">Cause 2: the same Listen appears twice</h2>
+<p>Apache tries to bind each <code>Listen</code> line. Two identical lines means it binds once, then fails on the second with "Address already in use", even though nothing else is running.</p>
+<pre><code class="language-bash">grep -rn '^\s*Listen' /etc/apache2/ 2&gt;/dev/null
+grep -rn '^\s*Listen' /etc/httpd/  2&gt;/dev/null
+</code></pre>
+<p>Typical duplicates: <code>Listen 443</code> in both <code>ports.conf</code> and a site file, or <code>Listen 80</code> added to <code>httpd.conf</code> <em>and</em> a file under <code>conf.d/</code>. Keep one, then:</p>
+<pre><code class="language-bash">sudo apachectl configtest
+sudo systemctl restart apache2
+</code></pre>
+<h2 id="cause-3-permission-denied">Cause 3: permission denied</h2>
+<h3 id="ports-below-1024-as-a-normal-user">Ports below 1024 as a normal user</h3>
+<p>Only root (or a process with <code>CAP_NET_BIND_SERVICE</code>) can bind ports under 1024. Start Apache through systemd/<code>sudo</code>, not as your own user, or use a port such as 8080.</p>
+<h3 id="selinux-rhel-centos-fedora-rocky-alma">SELinux (RHEL, CentOS, Fedora, Rocky, Alma)</h3>
+<p>SELinux only lets httpd bind ports labelled <code>http_port_t</code>. For a custom port:</p>
+<pre><code class="language-bash">sudo semanage port -l | grep http_port_t
+sudo semanage port -a -t http_port_t -p tcp 8081
+sudo systemctl restart httpd
+</code></pre>
+<p><code>semanage</code> is in the <code>policycoreutils-python-utils</code> package.</p>
+<h2 id="cause-4-windows-xampp-wamp">Cause 4: Windows / XAMPP / WAMP</h2>
+<p>On Windows, port 80 is often taken by IIS (World Wide Web Publishing Service), Skype (older versions) or another web stack. Find the PID:</p>
+<pre><code class="language-bat">netstat -ano | findstr :80
+tasklist /FI &quot;PID eq 1234&quot;
+</code></pre>
+<p>Stop that service, or in XAMPP change <code>Listen 80</code> in <code>httpd.conf</code> and <code>Listen 443</code> in <code>httpd-ssl.conf</code> to free ports. If <code>netstat</code> shows PID 4 (System), it's usually IIS or <code>http.sys</code>; stopping the <em>World Wide Web Publishing Service</em> frees it.</p>
+<h2 id="check">Check</h2>
+<pre><code class="language-bash">sudo apachectl configtest
+sudo systemctl status apache2 --no-pager
+sudo journalctl -u apache2 -n 30 --no-pager
+</code></pre>
+<p>Once the port is free and Listen lines are unique, Apache starts normally.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/web/web-apache-ah00558-could-not-reliably-determine-the-servers-fully-qualified-domain-name/">AH00558: apache2: Could not reliably determine the server&#x27;s fully qualified domain name</a></li><li><a href="/web/web-nginx-bind-address-already-in-use/">nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)</a></li><li><a href="/web/web-400-bad-request/">400 Bad Request</a></li><li><a href="/web/web-401-unauthorized/">401 Unauthorized</a></li><li><a href="/web/web-403-forbidden/">403 Forbidden</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

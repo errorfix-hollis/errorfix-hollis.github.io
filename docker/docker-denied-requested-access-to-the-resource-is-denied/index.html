@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>denied: requested access to the resource is denied (Docker) — how to fix</title>
+<meta name="description" content="The registry refused your `docker push`. Usually you&#x27;re not logged in, or the image name doesn&#x27;t include a namespace you&#x27;re allowed to write to (e.g. `myapp` instead of `yourname/myapp`).">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-denied-requested-access-to-the-resource-is-denied/">
+<meta property="og:title" content="denied: requested access to the resource is denied (Docker) — how to fix"><meta property="og:description" content="The registry refused your `docker push`. Usually you&#x27;re not logged in, or the image name doesn&#x27;t include a namespace you&#x27;re allowed to write to (e.g. `myapp` instead of `yourname/myapp`).">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-denied-requested-access-to-the-resource-is-denied/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "denied: requested access to the resource is denied (Docker) \u2014 how to fix", "description": "The registry refused your `docker push`. Usually you're not logged in, or the image name doesn't include a namespace you're allowed to write to (e.g. `myapp` instead of `yourname/myapp`).", "dateModified": "2026-12-20", "url": "https://errorfix-hollis.github.io/docker/docker-denied-requested-access-to-the-resource-is-denied/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "denied: requested access to the resource is denied", "item": "https://errorfix-hollis.github.io/docker/docker-denied-requested-access-to-the-resource-is-denied/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>denied: requested access to the resource is denied (Docker) — how to fix</h1>
+<pre class="err"><code>The push refers to repository [docker.io/library/myapp]
+5f70bf18a086: Preparing
+denied: requested access to the resource is denied
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Log in (<code>docker login</code>), tag the image with your own namespace (<code>docker tag myapp yourname/myapp:1.0</code>) and push that name (<code>docker push yourname/myapp:1.0</code>). For GHCR/ECR/GitLab, log in to that registry host and include it in the tag; the token needs write/push permission.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>docker push</code> sends the image to the registry encoded in its name. The registry checked your credentials against that repository and said no. Look at the first line of the output: <code>The push refers to repository [docker.io/library/myapp]</code> tells you exactly where Docker tried to push.</p>
+<p><code>docker.io/library/...</code> is the namespace of <strong>official images</strong>; nobody except Docker can push there. That's what you get when the image name has no <code>user/</code> prefix.</p>
+<h2 id="cause-1-image-not-tagged-with-your-namespace">Cause 1: image not tagged with your namespace</h2>
+<pre><code class="language-bash">docker build -t myapp .
+docker push myapp                  # -&gt; docker.io/library/myapp: denied
+</code></pre>
+<p>Tag it with your Docker Hub username (or organization) and push that:</p>
+<pre><code class="language-bash">docker tag myapp yourname/myapp:1.0
+docker push yourname/myapp:1.0
+</code></pre>
+<p>Or build with the right name from the start: <code>docker build -t yourname/myapp:1.0 .</code></p>
+<p>The namespace must match your username <strong>exactly</strong> (it's case-sensitive and image names must be lowercase), or an organization where you have write access.</p>
+<h2 id="cause-2-not-logged-in-or-logged-in-as-someone-else">Cause 2: not logged in, or logged in as someone else</h2>
+<pre><code class="language-bash">docker login                       # Docker Hub
+docker login -u yourname
+</code></pre>
+<p>Docker Hub prefers a personal access token instead of your password. If a credential helper stores a different account, <code>docker logout</code> and log in again. In CI, make sure the login step runs before the push and in the same job.</p>
+<h2 id="cause-3-pushing-to-github-container-registry-ghcrio">Cause 3: pushing to GitHub Container Registry (ghcr.io)</h2>
+<p>The tag must include the registry host and owner, and the token needs the <code>write:packages</code> scope:</p>
+<pre><code class="language-bash">echo &quot;$CR_PAT&quot; | docker login ghcr.io -u USERNAME --password-stdin
+docker tag myapp ghcr.io/username/myapp:1.0
+docker push ghcr.io/username/myapp:1.0
+</code></pre>
+<p>In GitHub Actions with <code>GITHUB_TOKEN</code>, the workflow needs <code>permissions: packages: write</code>.</p>
+<h2 id="cause-4-pushing-to-aws-ecr">Cause 4: pushing to AWS ECR</h2>
+<p>Log in with a fresh token (valid 12 hours) and make sure the repository exists, because ECR does not create it on push:</p>
+<pre><code class="language-bash">aws ecr get-login-password --region us-east-1 \
+  | docker login --username AWS --password-stdin 123456789012.dkr.ecr.us-east-1.amazonaws.com
+aws ecr create-repository --repository-name myapp --region us-east-1
+docker tag myapp 123456789012.dkr.ecr.us-east-1.amazonaws.com/myapp:1.0
+docker push 123456789012.dkr.ecr.us-east-1.amazonaws.com/myapp:1.0
+</code></pre>
+<p>The IAM identity also needs push permissions (e.g. <code>ecr:PutImage</code>, <code>ecr:InitiateLayerUpload</code>) on that repository.</p>
+<h2 id="cause-5-private-registry-or-gitlab">Cause 5: private registry or GitLab</h2>
+<p>Use the full host in both the login and the tag (<code>registry.gitlab.com/group/project/myapp:1.0</code>). A deploy token or access token with only read scope can pull but not push.</p>
+<h2 id="check-what-youre-logged-in-to">Check what you're logged in to</h2>
+<pre><code class="language-bash">cat ~/.docker/config.json     # lists registries under &quot;auths&quot; (secrets may be in a credential store)
+docker image ls | grep myapp  # confirm the exact repository name you're pushing
+</code></pre>
+<p class="upd">Last updated 2026-12-20.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-error-getting-credentials/">error getting credentials - err: exec: &quot;docker-credential-desktop&quot;: executable file not found in $PATH</a></li><li><a href="/docker/docker-pull-access-denied-repository-does-not-exist/">pull access denied for X, repository does not exist or may require &#x27;docker login&#x27;</a></li><li><a href="/docker/docker-unauthorized-authentication-required/">unauthorized: authentication required</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

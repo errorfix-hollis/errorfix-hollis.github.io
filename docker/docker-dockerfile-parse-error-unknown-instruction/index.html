@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dockerfile parse error on line 5: unknown instruction — how to fix</title>
+<meta name="description" content="A line in the Dockerfile doesn&#x27;t start with a valid instruction (FROM, RUN, COPY, ...). Almost always a multi-line RUN is missing a trailing backslash, or the file passed to the build isn&#x27;t a Dockerfile at all.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/docker/docker-dockerfile-parse-error-unknown-instruction/">
+<meta property="og:title" content="dockerfile parse error on line 5: unknown instruction — how to fix"><meta property="og:description" content="A line in the Dockerfile doesn&#x27;t start with a valid instruction (FROM, RUN, COPY, ...). Almost always a multi-line RUN is missing a trailing backslash, or the file passed to the build isn&#x27;t a Dockerfile at all.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/docker/docker-dockerfile-parse-error-unknown-instruction/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "dockerfile parse error on line 5: unknown instruction \u2014 how to fix", "description": "A line in the Dockerfile doesn't start with a valid instruction (FROM, RUN, COPY, ...). Almost always a multi-line RUN is missing a trailing backslash, or the file passed to the build isn't a Dockerfile at all.", "dateModified": "2026-12-18", "url": "https://errorfix-hollis.github.io/docker/docker-dockerfile-parse-error-unknown-instruction/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Docker", "item": "https://errorfix-hollis.github.io/docker/"}, {"@type": "ListItem", "position": 3, "name": "dockerfile parse error on line 5: unknown instruction", "item": "https://errorfix-hollis.github.io/docker/docker-dockerfile-parse-error-unknown-instruction/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/docker/">Docker</a></p>
+<article><h1>dockerfile parse error on line 5: unknown instruction — how to fix</h1>
+<pre class="err"><code>ERROR: failed to solve: dockerfile parse error on line 5: unknown instruction: apt-get
+Error response from daemon: dockerfile parse error line 1: unknown instruction: SERVICES:
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Look at the line number: if it shows a shell command (<code>apt-get</code>, <code>&amp;&amp;</code>, <code>npm</code>), the previous line needs a trailing <code>\</code> with nothing after it (no spaces, no comment). Fix typos in instruction names. If it shows <code>SERVICES:</code> or <code>VERSION:</code>, you passed a compose file: use <code>docker compose build</code> instead of <code>docker build -f compose.yaml</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every non-comment line of a Dockerfile must begin with an instruction: <code>FROM</code>, <code>RUN</code>, <code>CMD</code>, <code>LABEL</code>, <code>EXPOSE</code>, <code>ENV</code>, <code>ADD</code>, <code>COPY</code>, <code>ENTRYPOINT</code>, <code>VOLUME</code>, <code>USER</code>, <code>WORKDIR</code>, <code>ARG</code>, <code>ONBUILD</code>, <code>STOPSIGNAL</code>, <code>HEALTHCHECK</code>, <code>SHELL</code>, plus the deprecated <code>MAINTAINER</code> (instructions are case-insensitive). A line only belongs to the previous instruction when that instruction ends with a line-continuation backslash. The error names the line and the word Docker didn't recognise.</p>
+<h2 id="cause-1-missing-backslash-in-a-multi-line-run">Cause 1: missing backslash in a multi-line RUN</h2>
+<pre><code class="language-dockerfile">RUN apt-get update &amp;&amp;
+    apt-get install -y curl      # line 5: unknown instruction: apt-get
+</code></pre>
+<p>Each continued line needs <code>\</code> at the very end:</p>
+<pre><code class="language-dockerfile">RUN apt-get update &amp;&amp; \
+    apt-get install -y curl &amp;&amp; \
+    rm -rf /var/lib/apt/lists/*
+</code></pre>
+<h2 id="cause-2-something-after-the-backslash">Cause 2: something after the backslash</h2>
+<p>The backslash must be the last character on the line. A trailing space or tab, or an inline comment, breaks the continuation:</p>
+<pre><code class="language-dockerfile">RUN apt-get update &amp;&amp; \   # install curl      &lt;- breaks it
+    apt-get install -y curl
+</code></pre>
+<p>Find trailing whitespace after backslashes:</p>
+<pre><code class="language-bash">grep -nE '\\[[:space:]]+$' Dockerfile
+</code></pre>
+<p>Comments on their own line inside a continued RUN are fine; <code>#</code> only starts a comment at the beginning of a line.</p>
+<p>You can also check line endings and whitespace with the <a href="/tools/line-ending-whitespace-inspector/">line ending and whitespace inspector</a>.</p>
+<h2 id="cause-3-a-typo-in-the-instruction">Cause 3: a typo in the instruction</h2>
+<pre><code class="language-dockerfile">COPPY . /app          # unknown instruction: COPPY
+ENTRY_POINT [&quot;node&quot;]  # unknown instruction: ENTRY_POINT
+</code></pre>
+<p>Also check for instructions that don't exist, like <code>ENV_FILE</code> or <code>MKDIR</code>, and lines that were meant to be shell commands without <code>RUN</code> in front.</p>
+<h2 id="cause-4-you-built-a-compose-file-or-other-yaml">Cause 4: you built a compose file or other YAML</h2>
+<pre><code class="language-bash">docker build -f docker-compose.yml .
+# dockerfile parse error line 1: unknown instruction: SERVICES:
+</code></pre>
+<p><code>docker build</code> only reads Dockerfiles. Build compose services with:</p>
+<pre><code class="language-bash">docker compose build
+</code></pre>
+<p>and point compose at the Dockerfile with <code>build: { context: ., dockerfile: Dockerfile }</code>.</p>
+<h2 id="cause-5-heredocs-on-an-old-builder">Cause 5: heredocs on an old builder</h2>
+<p>Heredoc syntax needs BuildKit:</p>
+<pre><code class="language-dockerfile"># syntax=docker/dockerfile:1
+RUN &lt;&lt;EOT
+apt-get update
+apt-get install -y curl
+EOT
+</code></pre>
+<p>The legacy builder (<code>DOCKER_BUILDKIT=0</code>, or very old Docker versions) doesn't understand it and reports the lines inside as unknown instructions. Use BuildKit (<code>docker buildx build</code>, default in current Docker) or rewrite as a normal <code>RUN</code> with backslashes.</p>
+<h2 id="cause-6-a-stray-arg-env-value-on-its-own-line">Cause 6: a stray ARG / ENV value on its own line</h2>
+<p>Long <code>ENV</code> or <code>LABEL</code> values split across lines need backslashes too:</p>
+<pre><code class="language-dockerfile">LABEL org.opencontainers.image.title=&quot;api&quot; \
+      org.opencontainers.image.version=&quot;1.2.0&quot;
+</code></pre>
+<p class="upd">Last updated 2026-12-18.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/docker/docker-build-copy-failed-file-not-found/">COPY failed: file not found in build context</a></li><li><a href="/docker/docker-failed-to-read-dockerfile/">failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory</a></li><li><a href="/docker/docker-failed-to-solve-did-not-complete-successfully/">failed to solve: process &quot;/bin/sh -c ...&quot; did not complete successfully: exit code: 1</a></li><li><a href="/docker/docker-are-you-trying-to-mount-a-directory-onto-a-file/">Are you trying to mount a directory onto a file (or vice-versa)?</a></li><li><a href="/docker/docker-bind-source-path-does-not-exist/">invalid mount config for type &quot;bind&quot;: bind source path does not exist</a></li><li><a href="/docker/docker-buildx-build-requires-exactly-1-argument/">ERROR: &quot;docker buildx build&quot; requires exactly 1 argument.</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

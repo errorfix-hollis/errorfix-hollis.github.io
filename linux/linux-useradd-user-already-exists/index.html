@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>useradd: user &#x27;name&#x27; already exists (Linux) — how to fix</title>
+<meta name="description" content="useradd refuses to create an account whose name is already in /etc/passwd. Check the existing user, then modify it with usermod, remove it with userdel, or make your script skip creation when it exists.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/linux/linux-useradd-user-already-exists/">
+<meta property="og:title" content="useradd: user &#x27;name&#x27; already exists (Linux) — how to fix"><meta property="og:description" content="useradd refuses to create an account whose name is already in /etc/passwd. Check the existing user, then modify it with usermod, remove it with userdel, or make your script skip creation when it exists.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/linux/linux-useradd-user-already-exists/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "useradd: user 'name' already exists (Linux) \u2014 how to fix", "description": "useradd refuses to create an account whose name is already in /etc/passwd. Check the existing user, then modify it with usermod, remove it with userdel, or make your script skip creation when it exists.", "dateModified": "2026-12-26", "url": "https://errorfix-hollis.github.io/linux/linux-useradd-user-already-exists/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Linux & shell", "item": "https://errorfix-hollis.github.io/linux/"}, {"@type": "ListItem", "position": 3, "name": "useradd: user 'name' already exists", "item": "https://errorfix-hollis.github.io/linux/linux-useradd-user-already-exists/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/linux/">Linux &amp; shell</a></p>
+<article><h1>useradd: user &#x27;name&#x27; already exists (Linux) — how to fix</h1>
+<pre class="err"><code>useradd: user &#x27;deploy&#x27; already exists
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Check it: <code>id deploy</code> or <code>getent passwd deploy</code>. Change the existing account with <code>sudo usermod</code> (e.g. <code>sudo usermod -aG docker deploy</code>) instead of recreating it. Recreate only if you mean it: <code>sudo userdel -r deploy &amp;&amp; sudo useradd -m deploy</code>. In scripts/Dockerfiles: <code>id -u deploy &gt;/dev/null 2&gt;&amp;1 || useradd -m deploy</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p><code>useradd</code> adds a line to <code>/etc/passwd</code> (and <code>/etc/shadow</code>, <code>/etc/group</code>). If an account with that name is already there, it stops without changing anything. On Debian/Ubuntu, <code>adduser</code> reports the same situation as <code>The user 'deploy' already exists.</code></p>
+<p>Inspect the existing account:</p>
+<pre><code class="language-bash">id deploy
+getent passwd deploy        # name:x:UID:GID:comment:home:shell
+getent group deploy
+</code></pre>
+<p><code>getent</code> also finds users from LDAP/SSSD, which aren't in <code>/etc/passwd</code>.</p>
+<h2 id="fix-1-modify-the-existing-user-instead">Fix 1: modify the existing user instead</h2>
+<p>Usually you wanted to change something about the account, not create it:</p>
+<pre><code class="language-bash">sudo usermod -aG docker deploy          # add to a supplementary group (-a = append)
+sudo usermod -s /bin/bash deploy        # change login shell
+sudo usermod -d /srv/deploy -m deploy   # move home directory
+sudo passwd deploy                      # set a password
+</code></pre>
+<p>Without <code>-a</code>, <code>usermod -G</code> replaces the user's supplementary groups. Group changes apply at the user's next login.</p>
+<h2 id="fix-2-delete-and-recreate">Fix 2: delete and recreate</h2>
+<p>Only if you really want a clean account:</p>
+<pre><code class="language-bash">sudo userdel -r deploy      # -r also removes home and mail spool
+sudo useradd -m -s /bin/bash deploy
+</code></pre>
+<p><code>userdel</code> refuses if the user has running processes; stop them first (<code>sudo pkill -u deploy</code>). Files owned by the old UID outside the home directory stay behind; find them with <code>sudo find / -xdev -uid &lt;old-uid&gt;</code>.</p>
+<h2 id="fix-3-make-scripts-idempotent">Fix 3: make scripts idempotent</h2>
+<p>Provisioning scripts fail on their second run if they create users blindly:</p>
+<pre><code class="language-bash">if ! id -u deploy &gt;/dev/null 2&gt;&amp;1; then
+    sudo useradd -m -s /bin/bash deploy
+fi
+</code></pre>
+<p>In Ansible, the <code>user</code> module is already idempotent; use it instead of <code>command: useradd</code>.</p>
+<h2 id="cause-4-dockerfile-on-a-base-image-that-already-has-the-user-or-uid">Cause 4: Dockerfile on a base image that already has the user (or UID)</h2>
+<p>Some base images ship a non-root user. For example, recent <code>ubuntu</code> images include a user <code>ubuntu</code> with UID 1000, and the official <code>node</code> images include <code>node</code> (UID 1000). Creating a user with the same name or UID fails:</p>
+<pre><code>useradd: UID 1000 is not unique
+</code></pre>
+<p>Options:</p>
+<pre><code class="language-dockerfile"># Reuse the existing user
+USER node
+
+# Or create yours only if missing, with a free UID
+RUN id -u app &gt;/dev/null 2&gt;&amp;1 || useradd -m -u 1001 app
+</code></pre>
+<p>If you need UID 1000 (to match host file ownership), remove or rename the existing user first:</p>
+<pre><code class="language-dockerfile">RUN userdel -r ubuntu &amp;&amp; useradd -m -u 1000 app
+</code></pre>
+<h2 id="related-a-group-with-that-name-exists">Related: a group with that name exists</h2>
+<pre><code>useradd: group deploy exists - if you want to add this user to that group, use -g.
+</code></pre>
+<p>By default <code>useradd</code> tries to create a group with the same name as the user. If that group already exists (left over from an earlier user), tell useradd to use it:</p>
+<pre><code class="language-bash">sudo useradd -m -g deploy deploy
+</code></pre>
+<p>or delete the stale group first with <code>sudo groupdel deploy</code>.</p>
+<p class="upd">Last updated 2026-12-26.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/linux/linux-chown-invalid-user/">chown: invalid user: &#x27;www-data&#x27;</a></li><li><a href="/linux/linux-systemd-status-217-user/">Main process exited, code=exited, status=217/USER</a></li><li><a href="/linux/linux-user-is-not-in-the-sudoers-file/">user is not in the sudoers file. This incident will be reported.</a></li><li><a href="/linux/linux-address-already-in-use/">Error: listen EADDRINUSE: address already in use</a></li><li><a href="/linux/linux-apt-certificate-verification-failed-the-certificate-is-not-trusted/">Certificate verification failed: The certificate is NOT trusted</a></li><li><a href="/linux/linux-apt-expkeysig/">The following signatures were invalid: EXPKEYSIG</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

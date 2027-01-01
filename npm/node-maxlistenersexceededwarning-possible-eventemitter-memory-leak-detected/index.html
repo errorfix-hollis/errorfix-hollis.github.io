@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MaxListenersExceededWarning: Possible EventEmitter memory leak detected (Node.js) — how to fix</title>
+<meta name="description" content="More than 10 listeners were attached to the same event on one EventEmitter. Node warns because that pattern usually means listeners are added repeatedly (in a loop, per request or per render) and never removed.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/npm/node-maxlistenersexceededwarning-possible-eventemitter-memory-leak-detected/">
+<meta property="og:title" content="MaxListenersExceededWarning: Possible EventEmitter memory leak detected (Node.js) — how to fix"><meta property="og:description" content="More than 10 listeners were attached to the same event on one EventEmitter. Node warns because that pattern usually means listeners are added repeatedly (in a loop, per request or per render) and never removed.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/npm/node-maxlistenersexceededwarning-possible-eventemitter-memory-leak-detected/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MaxListenersExceededWarning: Possible EventEmitter memory leak detected (Node.js) \u2014 how to fix", "description": "More than 10 listeners were attached to the same event on one EventEmitter. Node warns because that pattern usually means listeners are added repeatedly (in a loop, per request or per render) and never removed.", "dateModified": "2026-12-21", "url": "https://errorfix-hollis.github.io/npm/node-maxlistenersexceededwarning-possible-eventemitter-memory-leak-detected/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "npm & Node.js", "item": "https://errorfix-hollis.github.io/npm/"}, {"@type": "ListItem", "position": 3, "name": "MaxListenersExceededWarning: Possible EventEmitter memory leak detected", "item": "https://errorfix-hollis.github.io/npm/node-maxlistenersexceededwarning-possible-eventemitter-memory-leak-detected/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/npm/">npm &amp; Node.js</a></p>
+<article><h1>MaxListenersExceededWarning: Possible EventEmitter memory leak detected (Node.js) — how to fix</h1>
+<pre class="err"><code>(node:12345) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 exit listeners added to [process]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit
+(Use `node --trace-warnings ...` to show where the warning was created)
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Find where listeners are added: <code>node --trace-warnings app.js</code>. Register the listener once (outside the loop/handler), use <code>emitter.once()</code> for one-shot listeners, and remove listeners with <code>emitter.off(event, fn)</code> when done. Only if many listeners are legitimate, raise the limit: <code>emitter.setMaxListeners(20)</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>Every <code>EventEmitter</code> (streams, sockets, <code>process</code>, HTTP servers, many library objects) has a soft limit of 10 listeners per event name. When the 11th is added, Node prints this warning once. It is a warning, not an error: nothing crashes. But it usually points at a real leak: each added listener (and whatever its closure references) stays in memory forever.</p>
+<p>The message tells you the event name and the emitter: <code>11 exit listeners added to [process]</code>, <code>11 error listeners added to [Socket]</code>, <code>11 abort listeners added to [AbortSignal]</code>, and so on.</p>
+<h2 id="step-1-find-the-code-that-adds-them">Step 1: find the code that adds them</h2>
+<pre><code class="language-bash">node --trace-warnings app.js
+# or for an npm script:
+NODE_OPTIONS=--trace-warnings npm run dev
+</code></pre>
+<p>The warning now includes a stack trace pointing to the <code>.on()</code> / <code>addListener()</code> call.</p>
+<h2 id="cause-1-adding-a-listener-inside-a-loop-or-request-handler">Cause 1: adding a listener inside a loop or request handler</h2>
+<pre><code class="language-js">// leaks: one new listener per request
+app.get(&quot;/&quot;, (req, res) =&gt; {
+  process.on(&quot;SIGTERM&quot;, () =&gt; cleanup());
+  res.send(&quot;ok&quot;);
+});
+</code></pre>
+<p>Register once at startup:</p>
+<pre><code class="language-js">process.on(&quot;SIGTERM&quot;, () =&gt; cleanup());
+
+app.get(&quot;/&quot;, (req, res) =&gt; res.send(&quot;ok&quot;));
+</code></pre>
+<p>The same applies to <code>setInterval</code> callbacks, retry loops and React effects that subscribe on every render.</p>
+<h2 id="cause-2-listeners-never-removed">Cause 2: listeners never removed</h2>
+<p>If a listener is only needed for a while, remove it:</p>
+<pre><code class="language-js">function onData(chunk) { /* ... */ }
+stream.on(&quot;data&quot;, onData);
+// later
+stream.off(&quot;data&quot;, onData);       // must be the same function reference
+</code></pre>
+<p>For one-shot events, <code>once</code> removes itself after the first call:</p>
+<pre><code class="language-js">socket.once(&quot;connect&quot;, () =&gt; console.log(&quot;connected&quot;));
+</code></pre>
+<p>Or await the event with <code>events.once</code>:</p>
+<pre><code class="language-js">import { once } from &quot;node:events&quot;;
+await once(server, &quot;listening&quot;);
+</code></pre>
+<p>In React, return a cleanup function from <code>useEffect</code> that unsubscribes.</p>
+<h2 id="cause-3-reusing-one-abortsignal-for-many-requests">Cause 3: reusing one AbortSignal for many requests</h2>
+<p>Passing the same <code>AbortSignal</code> to many <code>fetch()</code> calls or timers adds an <code>abort</code> listener each time. Create a signal per operation, or use <code>AbortSignal.timeout(ms)</code> per call:</p>
+<pre><code class="language-js">await fetch(url, { signal: AbortSignal.timeout(5000) });
+</code></pre>
+<h2 id="cause-4-dev-tools-and-test-runners">Cause 4: dev tools and test runners</h2>
+<p>Watchers, hot reload, <code>nodemon</code> and test runners sometimes register <code>exit</code>/<code>SIGINT</code> handlers per file or per reload; the warning then comes from tooling, not your code. Updating the tool often fixes it. In Jest/Mocha, also make sure each test closes the servers and DB connections it opens.</p>
+<h2 id="fix-4-raise-the-limit-only-when-its-legitimate">Fix 4: raise the limit (only when it's legitimate)</h2>
+<p>If you really have many independent listeners (e.g. a pub/sub hub with one listener per subscriber), raise the limit on that emitter:</p>
+<pre><code class="language-js">emitter.setMaxListeners(50);     // 0 means unlimited
+</code></pre>
+<p>Or the default for all emitters:</p>
+<pre><code class="language-js">import { EventEmitter } from &quot;node:events&quot;;
+EventEmitter.defaultMaxListeners = 20;
+</code></pre>
+<p>Raising the limit just hides the warning. Do it only after confirming the listener count stays bounded.</p>
+<p class="upd">Last updated 2026-12-21.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/javascript/js-uncaught-in-promise/">Uncaught (in promise) Error</a></li><li><a href="/javascript/node-err-http-headers-sent-cannot-set-headers-after-they-are-sent/">Error [ERR_HTTP_HEADERS_SENT]: Cannot set headers after they are sent to the client</a></li><li><a href="/npm/node-javascript-heap-out-of-memory/">FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory</a></li><li><a href="/npm/node-cannot-find-module-rollup-rollup-linux-x64-gnu/">Error: Cannot find module @rollup/rollup-linux-x64-gnu</a></li><li><a href="/npm/node-cannot-find-module/">Error: Cannot find module</a></li><li><a href="/npm/node-enospc-system-limit-for-number-of-file-watchers-reached/">Error: ENOSPC: System limit for number of file watchers reached</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

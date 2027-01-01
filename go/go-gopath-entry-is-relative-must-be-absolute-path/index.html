@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>go: GOPATH entry is relative; must be absolute path — how to fix</title>
+<meta name="description" content="The GOPATH environment variable (or the value saved with `go env -w`) contains a relative path. Go requires every GOPATH entry to be absolute. Usually a `~` that the shell never expanded, or a path like `go` or `./go`.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/go/go-gopath-entry-is-relative-must-be-absolute-path/">
+<meta property="og:title" content="go: GOPATH entry is relative; must be absolute path — how to fix"><meta property="og:description" content="The GOPATH environment variable (or the value saved with `go env -w`) contains a relative path. Go requires every GOPATH entry to be absolute. Usually a `~` that the shell never expanded, or a path like `go` or `./go`.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/go/go-gopath-entry-is-relative-must-be-absolute-path/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "go: GOPATH entry is relative; must be absolute path \u2014 how to fix", "description": "The GOPATH environment variable (or the value saved with `go env -w`) contains a relative path. Go requires every GOPATH entry to be absolute. Usually a `~` that the shell never expanded, or a path like `go` or `./go`.", "dateModified": "2026-12-15", "url": "https://errorfix-hollis.github.io/go/go-gopath-entry-is-relative-must-be-absolute-path/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Go", "item": "https://errorfix-hollis.github.io/go/"}, {"@type": "ListItem", "position": 3, "name": "go: GOPATH entry is relative; must be absolute path", "item": "https://errorfix-hollis.github.io/go/go-gopath-entry-is-relative-must-be-absolute-path/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/go/">Go</a></p>
+<article><h1>go: GOPATH entry is relative; must be absolute path — how to fix</h1>
+<pre class="err"><code>go: GOPATH entry is relative; must be absolute path: &quot;~/go&quot;.
+For more details see: &#x27;go help gopath&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Set an absolute path, using <code>$HOME</code> instead of a quoted <code>~</code>: <code>export GOPATH="$HOME/go"</code> in ~/.bashrc / ~/.zshrc. If it was saved with <code>go env -w</code>, reset it: <code>go env -u GOPATH</code>. Check with <code>go env GOPATH</code>. Usually you can just unset GOPATH; Go defaults to <code>$HOME/go</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>GOPATH is where Go keeps downloaded modules (<code>$GOPATH/pkg/mod</code>) and installed binaries (<code>$GOPATH/bin</code>). Go refuses any entry that isn't an absolute path, because a relative one would point somewhere different depending on the current directory.</p>
+<p>See the value Go actually uses and where it comes from:</p>
+<pre><code class="language-bash">go env GOPATH
+echo &quot;$GOPATH&quot;
+cat &quot;$(go env GOENV)&quot; 2&gt;/dev/null     # values saved with go env -w
+</code></pre>
+<h2 id="cause-1-a-quoted">Cause 1: a quoted <code>~</code></h2>
+<p>The shell only expands <code>~</code> when it is unquoted at the start of a word. These leave a literal <code>~</code>:</p>
+<pre><code class="language-bash">export GOPATH=&quot;~/go&quot;       # wrong: Go sees the characters ~/go
+export GOPATH='~/go'       # wrong
+</code></pre>
+<p>Use <code>$HOME</code>, which expands inside double quotes:</p>
+<pre><code class="language-bash">export GOPATH=&quot;$HOME/go&quot;
+export PATH=&quot;$PATH:$GOPATH/bin&quot;
+</code></pre>
+<p>Put that in <code>~/.bashrc</code>, <code>~/.zshrc</code> or <code>~/.profile</code>, then open a new terminal (or <code>source</code> the file).</p>
+<p>The same applies to <code>.env</code> files, Dockerfiles (<code>ENV GOPATH=~/go</code> is not expanded) and CI YAML. In a Dockerfile, write the full path:</p>
+<pre><code class="language-dockerfile">ENV GOPATH=/go
+</code></pre>
+<h2 id="cause-2-a-value-saved-with-go-env-w">Cause 2: a value saved with <code>go env -w</code></h2>
+<p><code>go env -w</code> writes to Go's own config file (shown by <code>go env GOENV</code>) and that value applies even when the shell variable is unset. If a relative value got in there, remove it:</p>
+<pre><code class="language-bash">go env -u GOPATH
+go env GOPATH
+</code></pre>
+<p>An environment variable set in the shell overrides the file, so check both.</p>
+<h2 id="cause-3-just-unset-it">Cause 3: just unset it</h2>
+<p>Since modules became the default, most people don't need to set GOPATH at all. If it is unset, Go uses <code>$HOME/go</code> on Linux and macOS and <code>%USERPROFILE%\go</code> on Windows:</p>
+<pre><code class="language-bash">unset GOPATH
+go env GOPATH     # /home/you/go
+</code></pre>
+<p>Remove the line from your shell startup file if you don't need a custom location.</p>
+<h2 id="cause-4-multiple-entries-with-one-bad-element">Cause 4: multiple entries with one bad element</h2>
+<p>GOPATH can be a list separated by <code>:</code> (Linux/macOS) or <code>;</code> (Windows). Every element must be absolute:</p>
+<pre><code class="language-bash">export GOPATH=&quot;$HOME/go:$HOME/work/go&quot;
+</code></pre>
+<p>A list such as <code>GOPATH=go:$HOME/go</code> fails because of the first element.</p>
+<h2 id="editors-and-windows">Editors and Windows</h2>
+<ul>
+<li><strong>VS Code</strong>: check the <code>go.gopath</code> setting and the <code>go.toolsEnvVars</code> setting; a relative path there produces the same error when the extension runs Go tools. Removing the setting is usually best.</li>
+<li><strong>Windows</strong>: set it under <em>System Properties &gt; Environment Variables</em> to a full path such as <code>C:\Users\you\go</code>. In PowerShell: <code>$env:GOPATH = "$env:USERPROFILE\go"</code>.</li>
+</ul>
+<p>Then confirm with <code>go env GOPATH</code> and run your command again.</p>
+<p class="upd">Last updated 2026-12-15.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/go/go-cannot-find-goroot-directory/">go: cannot find GOROOT directory</a></li><li><a href="/go/go-cannot-find-main-module/">go: cannot find main module, but found .git/config</a></li><li><a href="/go/go-command-not-found/">go: command not found</a></li><li><a href="/go/go-all-goroutines-are-asleep-deadlock/">fatal error: all goroutines are asleep - deadlock!</a></li><li><a href="/go/go-build-constraints-exclude-all-go-files/">build constraints exclude all Go files in /path/to/package</a></li><li><a href="/go/go-cannot-run-non-main-package/">package command-line-arguments is not a main package</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>

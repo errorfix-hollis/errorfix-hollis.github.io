@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks. (Rust) — how to fix</title>
+<meta name="description" content="Code already running inside a Tokio runtime tried to block on a future, by calling Runtime::block_on, Handle::block_on, creating a new runtime, or using a blocking client like reqwest::blocking. Tokio panics because that would stall its worker thread.">
+<link rel="canonical" href="https://errorfix-hollis.github.io/rust/rust-cannot-start-a-runtime-from-within-a-runtime/">
+<meta property="og:title" content="Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks. (Rust) — how to fix"><meta property="og:description" content="Code already running inside a Tokio runtime tried to block on a future, by calling Runtime::block_on, Handle::block_on, creating a new runtime, or using a blocking client like reqwest::blocking. Tokio panics because that would stall its worker thread.">
+<meta property="og:url" content="https://errorfix-hollis.github.io/rust/rust-cannot-start-a-runtime-from-within-a-runtime/"><meta property="og:type" content="article"><meta property="og:site_name" content="errorfix">
+<link rel="stylesheet" href="/style.css?v=aa4aa5d7"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks. (Rust) \u2014 how to fix", "description": "Code already running inside a Tokio runtime tried to block on a future, by calling Runtime::block_on, Handle::block_on, creating a new runtime, or using a blocking client like reqwest::blocking. Tokio panics because that would stall its worker thread.", "dateModified": "2026-12-19", "url": "https://errorfix-hollis.github.io/rust/rust-cannot-start-a-runtime-from-within-a-runtime/", "author": {"@type": "Organization", "name": "errorfix"}}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "errorfix", "item": "https://errorfix-hollis.github.io/"}, {"@type": "ListItem", "position": 2, "name": "Rust", "item": "https://errorfix-hollis.github.io/rust/"}, {"@type": "ListItem", "position": 3, "name": "Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks.", "item": "https://errorfix-hollis.github.io/rust/rust-cannot-start-a-runtime-from-within-a-runtime/"}]}</script></head><body>
+<header><div class="wrap"><a class="logo" href="/">error<b>fix</b></a>
+<form class="search" action="/search/" role="search"><input name="q" type="search" placeholder="Paste an error message…" aria-label="Search errors"></form></div>
+<nav class="wrap cats"><a href="/tools/" class="navtools">Tools</a><a href="/git/">Git</a><a href="/npm/">npm &amp; Node.js</a><a href="/python/">Python</a><a href="/docker/">Docker</a><a href="/ssh/">SSH</a><a href="/linux/">Linux &amp; shell</a><a href="/javascript/">JavaScript</a><a href="/java/">Java</a><a href="/database/">Databases</a><a href="/web/">Web &amp; HTTP</a><a href="/rust/">Rust</a><a href="/go/">Go</a><a href="/kubernetes/">Kubernetes</a></nav></header>
+<main class="wrap"><p class="crumbs"><a href="/">Home</a> › <a href="/rust/">Rust</a></p>
+<article><h1>Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks. (Rust) — how to fix</h1>
+<pre class="err"><code>thread &#x27;tokio-runtime-worker&#x27; panicked at &#x27;Cannot start a runtime from within a runtime. This happens because a function (like `block_on`) attempted to block the current thread while the thread is being used to drive asynchronous tasks.&#x27;
+</code></pre>
+<p class="tldr"><strong>Quick fix:</strong> Inside async code, <code>.await</code> the future instead of calling <code>block_on</code>. Run blocking/sync code with <code>tokio::task::spawn_blocking(move || ...).await</code>. Don't use <code>reqwest::blocking</code> inside <code>#[tokio::main]</code>; use the async <code>reqwest::Client</code>. As a last resort on the multi-thread runtime: <code>tokio::task::block_in_place(|| Handle::current().block_on(fut))</code>.</p>
+<h2 id="what-it-means">What it means</h2>
+<p>A Tokio worker thread runs many async tasks by switching between them at each <code>.await</code>. <code>block_on</code> parks the <em>current</em> thread until a future finishes. If that thread is itself a runtime thread, every other task on it stops, and it can deadlock. Tokio detects this and panics with this message instead.</p>
+<p>The panic is the opposite of <code>there is no reactor running</code>: that one means you're <em>outside</em> a runtime when you need one; this one means you're <em>inside</em> one and tried to start or block on another.</p>
+<h2 id="cause-1-calling-block_on-inside-async-code">Cause 1: calling block_on inside async code</h2>
+<pre><code class="language-rust">#[tokio::main]
+async fn main() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let data = rt.block_on(fetch());   // panics
+}
+</code></pre>
+<h3 id="fix-1-just-await">Fix 1: just await</h3>
+<pre><code class="language-rust">#[tokio::main]
+async fn main() {
+    let data = fetch().await;
+}
+</code></pre>
+<p>If the <code>block_on</code> is buried in a sync helper that async code calls, make the helper <code>async</code> and await it all the way up.</p>
+<h2 id="cause-2-reqwestblocking-or-another-blocking-client-inside-tokio">Cause 2: reqwest::blocking (or another blocking client) inside Tokio</h2>
+<p><code>reqwest::blocking</code> starts its own internal runtime. Using it from an async function, or from <code>#[tokio::main]</code>, triggers this panic, or the related "Cannot drop a runtime in a context where blocking is not allowed" panic when the client is dropped.</p>
+<h3 id="fix-2-use-the-async-client">Fix 2: use the async client</h3>
+<pre><code class="language-rust">let client = reqwest::Client::new();
+let body = client.get(url).send().await?.text().await?;
+</code></pre>
+<p>The same applies to other crates that offer a "blocking" wrapper around async code.</p>
+<h2 id="cause-3-sync-code-that-has-to-call-async-code">Cause 3: sync code that has to call async code</h2>
+<p>Some APIs force a sync callback (a trait method, a library hook). If that callback runs on a runtime thread, you can't <code>block_on</code> there directly.</p>
+<h3 id="fix-3a-move-the-sync-code-to-a-blocking-thread">Fix 3a: move the sync code to a blocking thread</h3>
+<pre><code class="language-rust">let handle = tokio::runtime::Handle::current();
+let result = tokio::task::spawn_blocking(move || {
+    // this runs on Tokio's blocking pool, not a worker thread
+    handle.block_on(fetch())
+})
+.await?;
+</code></pre>
+<p>Calling <code>Handle::block_on</code> from a <code>spawn_blocking</code> thread is allowed.</p>
+<h3 id="fix-3b-block_in_place-multi-thread-runtime-only">Fix 3b: block_in_place (multi-thread runtime only)</h3>
+<pre><code class="language-rust">let data = tokio::task::block_in_place(|| {
+    tokio::runtime::Handle::current().block_on(fetch())
+});
+</code></pre>
+<p><code>block_in_place</code> tells Tokio to move other tasks off this worker first. It <strong>panics on the current-thread runtime</strong>, which is what <code>#[tokio::test]</code> and <code>#[tokio::main(flavor = "current_thread")]</code> use by default. In tests, use <code>#[tokio::test(flavor = "multi_thread")]</code> if you rely on it.</p>
+<h2 id="cause-4-a-library-creates-its-own-runtime">Cause 4: a library creates its own runtime</h2>
+<p>If a dependency calls <code>Runtime::new().block_on(...)</code> internally and you call it from async code, you get the panic from inside the library. Options: check whether it has an async API, or call it from <code>spawn_blocking</code> as in Fix 3a.</p>
+<h2 id="related-panic-dropping-a-runtime">Related panic: dropping a runtime</h2>
+<pre><code>Cannot drop a runtime in a context where blocking is not allowed.
+</code></pre>
+<p>This happens when a <code>Runtime</code> you created is dropped inside async code. Avoid creating runtimes inside async functions at all; if you must, drop them from a <code>spawn_blocking</code> thread or use <code>shutdown_background()</code>.</p>
+<h2 id="rule-of-thumb">Rule of thumb</h2>
+<p>Use exactly one runtime, created at the top (<code>#[tokio::main]</code>). Async code awaits; blocking code goes into <code>spawn_blocking</code>; <code>block_on</code> is only for the boundary between sync <code>main</code> and the async world.</p>
+<p class="upd">Last updated 2026-12-19.</p></article>
+<aside><h2>Related errors</h2><ul class="list"><li><a href="/rust/rust-called-result-unwrap-on-an-err-value/">thread &#x27;main&#x27; panicked at &#x27;called `Result::unwrap()` on an `Err` value&#x27;</a></li><li><a href="/rust/rust-e0752-main-function-is-not-allowed-to-be-async/">error[E0752]: `main` function is not allowed to be `async`</a></li><li><a href="/rust/rust-there-is-no-reactor-running/">there is no reactor running, must be called from the context of a Tokio 1.x runtime</a></li><li><a href="/rust/rust-borrow-of-moved-value/">error[E0382]: borrow of moved value</a></li><li><a href="/rust/rust-called-option-unwrap-on-a-none-value/">thread &#x27;main&#x27; panicked at called `Option::unwrap()` on a `None` value</a></li><li><a href="/rust/rust-cannot-borrow-as-mutable/">error[E0502]: cannot borrow as mutable because it is also borrowed as immutable</a></li></ul></aside></main>
+<footer><div class="wrap"><p>errorfix — plain fixes for confusing error messages. No ads, no tracking cookies. <a href="/about/">About</a> · <a href="/all/">All errors</a> · <a href="/tools/">Developer tools</a> · <a href="https://github.com/errorfix-hollis/errorfix/issues">Report a wrong fix</a> · <a href="https://github.com/errorfix-hollis/errorfix">Source</a></p></div></footer>
+<script src="/app.js" defer></script><script data-goatcounter="https://errorfix.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body></html>
